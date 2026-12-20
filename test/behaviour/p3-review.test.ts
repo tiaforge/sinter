@@ -1,4 +1,4 @@
-// Phase-3 review: behaviour that differs from main's (each test passes on main, fails with SINTER_BACKEND=next).
+// Phase-3 review: behaviour the review found differing from the main back end's, fixed on next (each test was red on next when written).
 import { expect, test } from 'vitest';
 
 import { mockRequests, mockStream, render, type RecordedCall } from '../../src/testing/index.js';

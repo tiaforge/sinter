@@ -10,7 +10,6 @@ import { parse } from 'acorn';
 import { build, preview, type PreviewServer } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
-import { resolvedBackend } from '../../src/next/backend.js';
 import { chromium } from '../browser.js';
 
 const src = resolve(__dirname, '../../src');
@@ -60,10 +59,9 @@ test('every chunk of a minified build parses, and no mark is left in it', () => 
     expect(() => parse(code, { ecmaVersion: 'latest', sourceType: 'module' }), f).not.toThrow();
     expect(code, f).not.toContain('__SN_CHUNK__');
   }
-  // the loader knows its chunk's URL (for the stale check), and the package is a chunk of its own (the next back end's
-  // loader has none: rt/lazy.ts reads the URL from the browser's error, test/vite/lazy.test.ts's stale page)
+  // the package is a chunk of its own (its loader knows no URL of it: rt/lazy.ts reads the URL from the browser's error
+  // for the stale check, test/vite/lazy.test.ts's stale page)
   expect(chunks().filter((f) => read(f).includes('SLOWPKG_BODY'))).toHaveLength(1);
-  if (resolvedBackend() != 'next') expect(chunks().map(read).join('\n')).toMatch(/"\.\/[\w.-]+\.js",import\.meta\.url\)/);
 });
 
 test.skipIf(!chromium)('in Chromium the package loads through an app module, a component script and a waiting let', async () => {

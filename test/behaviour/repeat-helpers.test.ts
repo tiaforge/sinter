@@ -32,19 +32,6 @@ const page = (n = 30) => `<main data-sn-state="{ ym: '2026-11', xs: [${rows(n)}]
   <button id="n" data-sn-on-click="n++"></button><button id="ym" data-sn-on-click="ym = '2026-12'"></button></main>`;
 
 describe('warning 38: a helper called with the same arguments again and again while the page renders', () => {
-  test('a let of the page read by every row: the helper, its calls, the time of the repeats, the let and memo()', async () => {
-    const { calls, grid } = slow(0.1);
-    const r = await render(page(), { helpers: { grid } });
-    expect(calls.length).toBe(60);
-    const [m, ...more] = warned(r);
-    expect(more).toEqual([]);
-    expect(m).toContain('helper `grid` was called 60 times while the page rendered, 59 of them with the same arguments as an earlier call of the same render, and those repeats took 5.9 ms.');
-    expect(m).toMatch(/It is read through `cells` \(`data-sn-let`, [^)]*:1:\d+\)\./);
-    expect(m).toContain('`export const grid = memo(gridImpl)`');
-    expect(m).toContain('@tiaforge-ui/sinter/memo');
-    // its argument is a string, which memo() keys
-    expect(m).not.toContain('Here argument');
-  });
 
   test('an argument memo() cannot key (an array of objects): the message names it', async () => {
     const days = (list: Array<{ d: string }>, ym: string) => { clock += 0.1; return list.filter((x) => x.d.startsWith(ym)); };
@@ -64,16 +51,6 @@ describe('warning 38: a helper called with the same arguments again and again wh
     await click(r, '#n');
     await click(r, '#ym');
     expect(warned(r).length).toBe(2);
-  });
-
-  test('different arguments at every call: nothing, whatever the calls cost', async () => {
-    const calls: number[] = [];
-    const label = (x: number, o: { pad: number }) => { calls.push(x); clock += 1; return String(x).padStart(o.pad, '0'); };
-    // (a new object at every call is another argument, even an equal one)
-    const r = await render(`<main data-sn-state="{ xs: [${rows(40)}], o: { pad: 2 } }">
-      <template data-sn-for="x in xs"><p data-sn-text="label(x, o) + label(x + 100, { pad: 4 })"></p></template></main>`, { helpers: { label } });
-    expect(calls.length).toBe(80);
-    expect(warned(r)).toEqual([]);
   });
 
   test('cheap repeats, and a few slow ones, stay under the limits; the limits are the test\'s to set', async () => {

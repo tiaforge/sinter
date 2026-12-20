@@ -200,14 +200,14 @@ export interface NextMount {
 
 /**
  * What the generator does with what a later task generates: `throw` (the test fails, naming the task), or `skip` (left
- * out) for a test test/next/skips.ts lets run without it (its setup sets `globalThis[TODO]` for that test), or for a
- * whole run with `SINTER_NEXT_TODO=skip` (to review the skip list).
+ * out) for a test that sets `globalThis[TODO]` (test/next/testing.test.ts), or for a whole run with
+ * `SINTER_NEXT_TODO=skip`.
  */
 export const TODO = Symbol.for('sinter.next.todo');
 const todoMode = (): 'throw' | 'skip' =>
   (globalThis as { [TODO]?: 'skip' })[TODO] ?? (globalThis.process?.env?.SINTER_NEXT_TODO === 'skip' ? 'skip' : 'throw');
 
-/** The error a page that needs what the next back end does not generate yet throws: the test belongs in test/next/skips.ts. */
+/** The error a page that needs what the next back end does not generate yet throws. */
 export class NotGenerated extends Error {}
 
 /**
@@ -246,7 +246,7 @@ function start(doc: Document, o: NextMount, only: boolean, gen?: (html: string) 
     g = generatePage(parts, { format: 'function', helpers: genHelpers, actions: genActions, apis: o.apis, origins: config.origins, todo: todoMode(), split: true, ahead: true, ...(o.draw ? { draw: true, shareT: true } : {}), ...(o.locale ? { locale: o.locale } : {}), ...(o.appLocale ? { appLocale: true } : {}), ...(o.contentNs ? { contentNs: o.contentNs } : {}) });
   } catch (e) {
     const m = (e as Error).message;
-    if (/does not generate .* yet/.test(m)) throw new NotGenerated(`${m}\n(render() on the next back end: list the test in test/next/skips.ts with this task, docs/proposals/next-backend.md §4.1)`);
+    if (/does not generate .* yet/.test(m)) throw new NotGenerated(`${m}\n(render() on the next back end: docs/proposals/next-backend.md §4.1)`);
     throw e;
   }
   // the templates the page's HTML holds, as a build's page has them (`<template id="sn-t-N">`; a build's are at the

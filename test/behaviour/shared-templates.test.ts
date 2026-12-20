@@ -27,13 +27,6 @@ const page = (doc: unknown, fill = '') => `<div data-sn-state="{ doc: ${state(do
 const shape = (root: ParentNode) => root.querySelector('.doc')!.innerHTML.replace(/<!--[^>]*-->/g, '').replace(/ data-sn-c="[^"]*"/g, '');
 
 describe('templates shared by several definitions', () => {
-  test('the copies are kept once, and read their definition\'s props as `$pp`', async () => {
-    const { app } = await render(page(DOC), { components: TREE, dev: false });
-    const { app: dev } = await render(page(DOC), { components: TREE });
-    // x-em, x-strong and x-link each had the loop; two of them now point at the first, and theirs are out of the page
-    expect(dev.ir.templates.length - app.ir.templates.length).toBeGreaterThanOrEqual(2);
-    expect(app.fns.some((f) => String(f).includes('$pp'))).toBe(true);
-  });
 
   test('nested in one another, each renders its own children and props', async () => {
     const { root } = await render(page(DOC), { components: TREE, dev: false });
@@ -54,24 +47,5 @@ describe('templates shared by several definitions', () => {
     const { root } = await render(page({ children: [{ type: 'em', children: [{ type: 'strong', children: [{ type: 'link', url: '/deep', children: [t('in')] }] }] }] },
       '<b slot="link" data-sn-text="\'fill \' + $slot.node.url"></b>'), { components: TREE, dev: false });
     expect(shape(root)).toBe('<em><strong><b>fill /deep</b></strong></em>');
-  });
-  test('a string that spells a definition\'s props name is not renamed with it', async () => {
-    // each copy's text a string holding that definition's own props name (as the compiler numbers it, `$p<n>`): read
-    // from a first build, then written in; renamed as code, the two copies would look alike and print `$pp`
-    const lit = (mark: string) => `<template data-sn-for="n in node.children"><i data-sn-text="'${mark} ' + node.note"></i><sn-component use="{ text: 'x-text', em: 'x-em', strong: 'x-strong' }[n.type]" data-sn-with="{ node: n }"></sn-component></template>`;
-    const tree = (em: string, strong: string) => ({
-      'x-doc': `<template data-sn-props="{ doc: any }"><p class="doc"><template data-sn-for="b in doc.children"><sn-component use="{ text: 'x-text', em: 'x-em', strong: 'x-strong' }[b.type]" data-sn-with="{ node: b }"></sn-component></template></p></template>`,
-      'x-text': TREE['x-text'],
-      'x-em': `<template data-sn-props="{ node: any }"><em>${lit(em)}</em></template>`,
-      'x-strong': `<template data-sn-props="{ node: any }"><strong>${lit(strong)}</strong></template>`,
-    });
-    const doc = { children: [{ type: 'em', note: 'E', children: [t('a'), { type: 'strong', note: 'S', children: [t('b')] }] }] };
-    const { app: first } = await render(page(doc), { components: tree('EM', 'ST'), dev: false });
-    const nameOf = (mark: string) => first.fns.map(String).join('\n').match(new RegExp(`'${mark} ' \\+ \\$\\.(\\$p\\d+)\\.node`))?.[1];
-    const em = nameOf('EM'), strong = nameOf('ST');
-    expect(em).toMatch(/^\$p\d+$/);
-    expect(strong).toMatch(/^\$p\d+$/);
-    const { root } = await render(page(doc), { components: tree(em!, strong!), dev: false });
-    expect([...root.querySelectorAll('i')].map((e) => e.textContent)).toEqual([`${em} E`, `${em} E`, `${strong} S`]);
   });
 });

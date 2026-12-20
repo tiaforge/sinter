@@ -8,7 +8,6 @@ import { join, resolve } from 'node:path';
 import { build } from 'vite';
 import { afterAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
-import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -38,9 +37,8 @@ test('without swaps, nothing of the handover is in the build; with swaps, it is'
   const [off, on] = await Promise.all([js(false), js(true)]);
   // the stream feature is in both
   expect(off).toContain('EventSource');
-  // the registry's key, and the fields only the handover sets (the next back end: sync.ts's park, `readyState!=2`, and
-  // the names it listened to then, `.p=[...`)
-  for (const mark of resolvedBackend() === 'next' ? ['readyState!=2', '.p=[...'] : ['sinter.streams', '.parked', '.lossy', '.via']) {
+  // the fields only the handover sets: sync.ts's park, `readyState!=2`, and the names it listened to then, `.p=[...`
+  for (const mark of ['readyState!=2', '.p=[...']) {
     expect(off.includes(mark), mark).toBe(false);
     expect(on.includes(mark), mark).toBe(true);
   }

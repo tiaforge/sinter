@@ -1,8 +1,8 @@
 // @vitest-environment node
-// Bindings in the head (`<title>` text, a `<meta>`'s `content`; test/vite/head-bindings.test.ts is main's early
-// script, skipped on next) in a built app on the next back end, opened in Chromium: the draw script paints the ones
-// it can before the first-render script runs (embedded data, `$url`, a helper the draw runs), the literal content
-// stays for scrapers in the HTML, and with every script the page's API data reaches the head too.
+// Bindings in the head (`<title>` text, a `<meta>`'s `content`) in a built app on the next back end, opened in
+// Chromium: the draw script paints the ones it can before the first-render script runs (embedded data, `$url`, a
+// helper the draw runs), the literal content stays for scrapers in the HTML, and with every script the page's API data
+// reaches the head too.
 import { createServer as httpServer, type Server } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +10,6 @@ import { extname, join } from 'node:path';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import sinter from '../../../src/vite.js';
-import './on-next.js';
 import { chromium } from '../../browser.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'sinter-next-head-draw-'));

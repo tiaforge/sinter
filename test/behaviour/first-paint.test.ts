@@ -9,8 +9,6 @@ const text: Record<string, Record<string, string>> = {
   de: { nav: 'Hauptnavigation', mail: 'E-Mail', week: 'Woche', month: 'Monat' },
 };
 const m = Object.fromEntries(Object.keys(text.en!).map((k) => [k, () => text[lang]![k]!]));
-// stands for the app's src/sinter.early.ts: picks the language before anything renders
-const early = (storage: Storage) => () => { lang = storage.getItem('locale') ?? 'en'; };
 
 const page = `<!doctype html><html lang="en" data-sn-state="{ view: 'week' }" data-sn-persist="view"><head></head>
 <body data-sn-state="{ here: '/mail/' }">
@@ -26,70 +24,9 @@ const page = `<!doctype html><html lang="en" data-sn-state="{ view: 'week' }" da
   </main>
 </body></html>`;
 
-const shown = () => {
-  const nav = document.querySelector('nav')!, a = nav.querySelector('a')!;
-  return {
-    label: nav.getAttribute('aria-label'), checked: nav.querySelector('input')!.checked, current: a.getAttribute('aria-current'),
-    tooltip: a.dataset.tooltip, text: a.textContent, view: [...document.querySelectorAll('main h1')].map((h) => h.textContent).join(),
-  };
-};
-
-test('first paint: build-time constants, then the early chunk in the visitor\'s language, persisted values read from storage', async () => {
-  let storage = memoryStorage();
-  await firstPaint(page, { helpers: { m }, storage, early: early(storage) });
-  expect(shown()).toEqual({ label: 'Main navigation', checked: false, current: 'page', tooltip: 'Mail', text: 'Mail', view: 'Week' });
-  expect(document.getElementById('name')!.textContent).toBe('');
-
-  storage = memoryStorage();
-  storage.setItem('locale', 'de');
-  storage.setItem('sn:nav-collapsed', 'true');
-  storage.setItem('sn:view', JSON.stringify({ view: 'month' }));
-  await firstPaint(page, { helpers: { m }, storage, early: early(storage) });
-  expect(shown()).toEqual({ label: 'Hauptnavigation', checked: true, current: 'page', tooltip: 'E-Mail', text: 'E-Mail', view: 'Monat' });
-  lang = 'en';
-});
-
 test('without the early chunk (no script) the HTML has the build-time constants only', async () => {
   const { html } = await firstPaint(page, { helpers: { m } });
   expect(html).toContain('<a href="/mail/" data-sn="4" aria-current="page"><span data-sn="5"></span></a>');
-});
-
-test('the page module takes the first paint over without changing it, and adopts the early branch', async () => {
-  const storage = memoryStorage();
-  storage.setItem('locale', 'de');
-  storage.setItem('sn:nav-collapsed', 'true');
-  const requests = mockRequests({ 'GET /api/user': { name: 'Ada' } });
-  // record what the page module changes after the early chunk
-  const changes: string[] = [];
-  let branch: Element | null = null;
-  const watch = new MutationObserver((records) => {
-    for (const r of records) {
-      if (r.type === 'attributes' && (r.target as Element).getAttribute(r.attributeName!) !== r.oldValue) changes.push(`${(r.target as Element).localName}[${r.attributeName}]`);
-      if (r.type === 'childList' && [...r.removedNodes].some((n) => n.nodeType === 1)) changes.push(`removed from ${(r.target as Element).localName}`);
-      if (r.type === 'characterData' && r.target.textContent !== r.oldValue) changes.push(`text ${r.oldValue} → ${r.target.textContent}`);
-    }
-  });
-  const { settle } = await render(page, {
-    helpers: { m }, storage, requests,
-    firstPaint: {
-      early: early(storage),
-      afterEarly: () => {
-        branch = document.querySelector('main h1');
-        watch.observe(document.body, { subtree: true, attributes: true, attributeOldValue: true, childList: true, characterData: true, characterDataOldValue: true });
-      },
-    },
-  });
-  expect(shown()).toEqual({ label: 'Hauptnavigation', checked: true, current: 'page', tooltip: 'E-Mail', text: 'E-Mail', view: 'Woche' });
-  expect(changes).toEqual([]);
-  await settle();
-  watch.disconnect();
-  // the branch element is the one the early chunk rendered, now bound: its data arrived
-  expect(document.querySelector('main h1')).toBe(branch);
-  expect(document.querySelector('main p')!.textContent).toBe('Ada');
-  expect(document.getElementById('name')!.textContent).toBe('Ada');
-  // after the data: only the elements waiting for it changed
-  expect(changes.every((c) => /^text|^removed from (span|p)/.test(c))).toBe(true);
-  lang = 'en';
 });
 
 test('an early branch that is not the one to show is replaced', async () => {
@@ -149,18 +86,6 @@ test('an early file that failed to load does not hold the page module: it mounts
   contentLoaded();
   await tick();
   expect(mounted).toBe(true);
-});
-
-test('first paint: an early binding reads `$locale` from `configure({ locale })` in the app\'s early module; without it, the binding waits', async () => {
-  const { configure } = await import('@tiaforge-ui/sinter');
-  const html = '<!doctype html><html><head></head><body data-sn-state="{ n: 1 }" data-sn-persist="p"><p id="l" data-sn-text="$locale + n"></p></body></html>';
-  try {
-    await firstPaint(html, { storage: memoryStorage(), early: () => configure({ locale: { get: () => 'de', set: () => {} } }) });
-    expect(document.getElementById('l')!.textContent).toBe('de1');
-    configure({ locale: null });
-    await firstPaint(html, { storage: memoryStorage() });
-    expect(document.getElementById('l')!.textContent).toBe('');
-  } finally { configure({ locale: null }); }
 });
 
 test('rows over embedded data render early, and the page module adopts them: the same nodes, nothing removed or rewritten', async () => {

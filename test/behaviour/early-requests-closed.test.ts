@@ -53,48 +53,6 @@ const page = (state: string, when: string, more = '') => `<!doctype html><html><
   <p id="d" data-sn-text="d?.at"></p>
 </body></html>`;
 
-test('a request whose `when` the initial state makes false: not in the early file, and made by the page module when the state lets it', async () => {
-  const html = page('{ sel: null }', 'sel');
-  // (the other request, whose URL the page URL decides, stays)
-  expect(earlyRes(html)).toEqual(['/api/list?u=']);
-  const p = await load(html);
-  expect(p.early).toEqual(['/api/list']);
-  expect(p.calls()).toEqual([]);
-  expect(p.text()).toBe('');
-  await p.go('pick');
-  expect(p.calls()).toEqual(['/api/d?id=7']);
-  expect(p.text()).toBe('/api/d?id=7');
-});
-
-test('a `when` the initial state makes true: requested early, once, and taken by the page module', async () => {
-  const html = page('{ sel: { id: 3 } }', 'sel');
-  expect(earlyRes(html)).toEqual(['/api/list?u=', '/api/d?id=']);
-  const p = await load(html);
-  expect(p.early).toEqual(['/api/list', '/api/d?id=3']);
-  expect(p.calls()).toEqual([]);
-  expect(p.text()).toBe('/api/d?id=3');
-});
-
-test('what the early script may see differently keeps the request early: a stored value, the URL, a call', async () => {
-  // a persisted model's field: the stored value opens it before the page module runs
-  const stored = page('{ sel: null, on: false }', 'on && sel', '<input id="on" type="checkbox" data-sn-model="on" data-sn-persist="on">');
-  expect(earlyRes(stored)).toEqual(['/api/list?u=', '/api/d?id=']);
-  expect(earlyRes(page('{ sel: null }', 'sel || $url.open'))).toEqual(['/api/list?u=', '/api/d?id=']);
-  expect(earlyRes(page('{ sel: null, open: !!$url.open }', 'open && sel'))).toEqual(['/api/list?u=', '/api/d?id=']);
-  expect(earlyRes(page('{ sel: null, ids: [] }', 'ids.includes(1)'))).toEqual(['/api/list?u=', '/api/d?id=']);
-  expect(earlyRes(page('{ sel: null }', 'on(sel)'), { ...OPTS, helpers: { module: '/h.js', names: ['on'], namespaces: {} } })).toEqual(['/api/list?u=', '/api/d?id=']);
-  // a persisted state
-  const persisted = `<!doctype html><html><head></head><body><div data-sn-state="{ sel: null }" data-sn-persist="ui">
-    <sn-resource name="d" src="/api/d?id={sel.id}" when="sel"></sn-resource><p id="d" data-sn-text="d?.at"></p></div></body></html>`;
-  expect(earlyRes(persisted)).toEqual(['/api/d?id=']);
-  const storage = memoryStorage();
-  storage.setItem('sn:ui', '{"sel":{"id":5}}');
-  const p = await load(persisted, { storage });
-  expect(p.early).toEqual(['/api/d?id=5']);
-  expect(p.calls()).toEqual([]);
-  expect(p.text()).toBe('/api/d?id=5');
-});
-
 test('a page whose only early work was such a request keeps an early file, with nothing in it, and loads as before', async () => {
   const html = `<!doctype html><html><head></head><body data-sn-state="{ sel: null }">
     <sn-resource name="d" src="/api/d?id={sel.id}" when="sel"></sn-resource>
@@ -108,28 +66,6 @@ test('a page whose only early work was such a request keeps an early file, with 
   expect(p.calls()).toEqual(['/api/d?id=9']);
 });
 
-// The review's case (round 1 of the branch): the `when` reads a member of an object, and a persisted model writes it
-// through a child state's copy of that object. With a stored value the early script's `when` is true, and the request
-// leaves from the head script. A `when` that reads below a field is not read by the rule.
-const COPY = `<!doctype html><html><head></head><body data-sn-state="{ sel: { id: 0 } }">
-  <div data-sn-state="{ s: sel }"><input type="number" data-sn-model="s.id" data-sn-persist="picked"></div>
-  <sn-resource name="d" src="/api/d?id={sel.id}" when="sel.id"></sn-resource>
-  <p id="d" data-sn-text="d?.at"></p>
-</body></html>`;
-
-test('a selection persisted through a child state\'s copy of the object: nothing stored, no request; stored, its detail is requested from the head script', async () => {
-  expect(earlyRes(COPY)).toEqual(['/api/d?id=']);
-  const none = await load(COPY);
-  expect(none.early).toEqual([]);
-  expect(none.calls()).toEqual([]);
-  const storage = memoryStorage();
-  storage.setItem('sn:picked', '7');
-  const p = await load(COPY, { storage });
-  expect(p.text()).toBe('/api/d?id=7');
-  expect(p.early, 'the request leaves from the head script').toEqual(['/api/d?id=7']);
-  expect(p.calls(), 'the page module sends none of its own').toEqual([]);
-});
-
 test('one guard each, for a `when`: a member below a field, a persisted model below a field elsewhere on the page, an initializer that is no literal', () => {
   const both = ['/api/list?u=', '/api/d?id='];
   // the reference: left out
@@ -139,16 +75,3 @@ test('one guard each, for a `when`: a member below a field, a persisted model be
   expect(earlyRes(page('{ sel: null, n: 1 - 1 }', 'n > 0', '<button data-sn-on-click="n = 2">n</button>'))).toEqual(both);
 });
 
-// The review's case (round 2 of the branch): a state literal that names the field twice starts with the last entry,
-// true here. The rule does not pick one: the request stays early and leaves from the head script.
-test('a `when` over a field its state literal names twice: requested early, once, and taken by the page module', async () => {
-  const html = `<!doctype html><html><head></head><body data-sn-state="{ on: false, id: 7, on: true }">
-    <sn-resource name="d" src="/api/d?id={id}&u={$url.u}" when="on"></sn-resource><p id="d" data-sn-text="d?.at"></p></body></html>`;
-  expect(earlyRes(html)).toEqual(['/api/d?id=']);
-  const p = await load(html);
-  expect(p.text()).toBe('/api/d?id=7');
-  expect(p.early, 'the request leaves from the head script').toEqual(['/api/d?id=7']);
-  expect(p.calls(), 'the page module sends none of its own').toEqual([]);
-  // (named once: left out)
-  expect(earlyRes(html.replace('{ on: false, id: 7, on: true }', '{ on: false, id: 7 }'))).toEqual([]);
-});

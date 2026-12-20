@@ -9,7 +9,6 @@ import { join, relative } from 'node:path';
 import { build, type Alias, type Logger, type Rollup } from 'vite';
 import { afterAll, expect, test } from 'vitest';
 import sinter from '../../../src/vite.js';
-import './on-next.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'sinter-next-lazy-order-'));
 afterAll(() => { if (!process.env.SN_KEEP) rmSync(dir, { recursive: true, force: true }); });

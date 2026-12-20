@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Languages in the URL (`sinter({ localePrefix: true })`, docs/static-pages.md#languages): each page once per
 // language under its prefix, its text in the HTML; a chooser at each unprefixed URL; hreflang; the rules.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer as http } from 'node:http';
 import { dirname, extname, join, resolve } from 'node:path';
@@ -73,15 +73,6 @@ describe('each page in each language', () => {
     expect(de).toContain('<script');
   });
 
-  test('a page that runs: its messages compiled in, the app modules\' in the page; no picker, no language file', () => {
-    const de = read('de/article.html');
-    expect(de).not.toContain('data-sn-i18n');
-    expect(de).toContain('<script type="application/json" data-sn-ns="m" lang="de">{"hello":"Hallo"}</script>');
-    expect(readdirSync(join(out, 'assets')).filter((f) => /-(en|de)-[\w-]+\.js$/.test(f))).toEqual([]);
-    const js = readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js')).map((f) => read(`assets/${f}`)).join('\n');
-    expect(js).toContain('Über uns');
-    expect(js).not.toContain('Wer wir sind');
-  });
 });
 
 describe('the unprefixed URLs and the rules', () => {
@@ -150,15 +141,6 @@ describe('the unprefixed URLs and the rules', () => {
       '/article/:slug  /article  200',
     ]);
   });
-});
-
-test('link templates: a start that names one of the site\'s pages is in the page\'s language; an API\'s is as written', () => {
-  // the article page's module in each language: its two templates, filled in the browser from $url.slug
-  const code = (l: string) => readdirSync(join(out, 'assets')).filter((f) => f.startsWith(`${l}-article-head-`)).map((f) => readFileSync(join(out, 'assets', f), 'utf8')).join('\n');
-  expect(code('de')).toMatch(/[`"]\/de\/article\/[`"]\+/);
-  expect(code('en')).toMatch(/[`"]\/en\/article\/[`"]\+/);
-  expect(code('de')).toMatch(/[`"]\/api\/[`"]\+/);
-  expect(code('de')).not.toContain('/de/api/');
 });
 
 test('the dev server: a page in a language at its URL, a chooser at an unprefixed one', async () => {

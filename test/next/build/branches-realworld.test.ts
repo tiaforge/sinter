@@ -44,16 +44,12 @@ function recorder() {
 describe.skipIf(!chromium || !installed)('RealWorld home on the next back end, cold and throttled', () => {
   beforeAll(async () => {
     const { apis } = await import(join(rw, 'apis.js'));
-    const env = process.env.SINTER_BACKEND;
-    process.env.SINTER_BACKEND = 'next';
-    try {
-      await build({
-        root: rw, configFile: false, logLevel: 'silent', define: { __CONDUIT_SESSION__: 'false' },
-        plugins: [sinter({ apis, libraries: ['@tiaforge-ui/sinter-markdown'], strict: true, typecheck: false })],
-        resolve: { dedupe: ['@tiaforge-ui/sinter'] },
-        build: { outDir: out, emptyOutDir: true },
-      });
-    } finally { if (env === undefined) delete process.env.SINTER_BACKEND; else process.env.SINTER_BACKEND = env; }
+    await build({
+      root: rw, configFile: false, logLevel: 'silent', define: { __CONDUIT_SESSION__: 'false' },
+      plugins: [sinter({ apis, libraries: ['@tiaforge-ui/sinter-markdown'], strict: true, typecheck: false })],
+      resolve: { dedupe: ['@tiaforge-ui/sinter'] },
+      build: { outDir: out, emptyOutDir: true },
+    });
     server = createServer((req, res) => {
       const p = new URL(req.url!, 'http://x').pathname, file = join(out, p.endsWith('/') ? p + 'index.html' : p);
       if (!existsSync(file)) { res.statusCode = 404; res.end(''); return; }

@@ -11,7 +11,6 @@ import { build } from 'vite';
 import { afterAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
-import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -20,7 +19,7 @@ afterAll(() => { if (!process.env.SN_KEEP) rmSync(dir, { recursive: true, force:
 
 const page = (body: string, html = '<html>') => `<!doctype html>${html}<head><meta charset="utf-8"><title>x</title></head><body>\n${body}\n</body></html>\n`;
 
-test.skipIf(!chromium || resolvedBackend() != 'next')('a swap sends the next page\'s early requests as it starts, once; the HTML and the first-render file when the pointer rests on the link', async () => {
+test.skipIf(!chromium)('a swap sends the next page\'s early requests as it starts, once; the HTML and the first-render file when the pointer rests on the link', async () => {
   const put = (f: string, s: string) => { mkdirSync(join(dir, f, '..'), { recursive: true }); writeFileSync(join(dir, f), s); };
   put('index.html', page('<button id="home" data-sn-state="{ n: 1 }" data-sn-text="n" data-sn-on-click="n++"></button><a id="go" href="/post/a%20b">post</a><a id="far" href="/post/c" style="display:block;margin-top:200px">far</a>'));
   put('post.html', page('<sn-resource name="post" src="/api/post/{$url.slug}" select="post" type="any"></sn-resource><h1 id="title" data-sn-text="post.title"></h1>', '<html data-sn-path="/post/:slug">'));
@@ -97,7 +96,7 @@ test.skipIf(!chromium || resolvedBackend() != 'next')('a swap sends the next pag
 // next-page data on the next back end (default on in a build, as on main): the rest module loads the module of the
 // pages (a chunk every page shares) and a link the pointer rests on requests its page's data ahead; that page shows it
 // at once, before its own request answers. `prefetch: { data: false }`: no module, no request ahead
-test.skipIf(!chromium || resolvedBackend() != 'next')('a build requests the next page\'s data ahead by default; the page shows it at once; `data: false` leaves it out', async () => {
+test.skipIf(!chromium)('a build requests the next page\'s data ahead by default; the page shows it at once; `data: false` leaves it out', async () => {
   const root = mkdtempSync(join(tmpdir(), 'sinter-prefetch-data-'));
   const put = (f: string, s: string) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), s); };
   put('index.html', page('<button id="home" data-sn-state="{ n: 1 }" data-sn-text="n" data-sn-on-click="n++"></button><a id="go" href="/post/a">post</a>'));
@@ -169,7 +168,7 @@ test.skipIf(!chromium || resolvedBackend() != 'next')('a build requests the next
 
 // swaps and next-page data: a page that swaps is left out of the module of the pages (as from the Speculation Rules):
 // a link to it is the swap's, which requests its data as the navigation starts. Nothing ahead, one request
-test.skipIf(!chromium || resolvedBackend() != 'next')('a page that swaps is not requested ahead: the swap requests its data, once', async () => {
+test.skipIf(!chromium)('a page that swaps is not requested ahead: the swap requests its data, once', async () => {
   const root = mkdtempSync(join(tmpdir(), 'sinter-swap-prefetch-'));
   const put = (f: string, s: string) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), s); };
   put('index.html', page('<button id="home" data-sn-state="{ n: 1 }" data-sn-text="n" data-sn-on-click="n++"></button><a id="go" href="/post/a">post</a>'));

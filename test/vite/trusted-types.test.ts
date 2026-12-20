@@ -13,13 +13,11 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { Page } from 'playwright';
 import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
-import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const dir = mkdtempSync(join(tmpdir(), 'sinter-trusted-types-'));
 const root = join(dir, 'app'), out = join(dir, 'dist'), outEmbed = join(dir, 'dist-embed');
-const NEXT = resolvedBackend() === 'next';
 const listen = (s: Server) => new Promise<number>((r) => s.listen(0, '127.0.0.1', () => r((s.address() as { port: number }).port)));
 
 /** the policy every page of the harness runs under */
@@ -117,18 +115,13 @@ const serve = (from: string, embed = false) => http((req, res) => {
   res.end(body);
 });
 
-test('the build: head templates are last in the head, after every stylesheet, preload and script; the rest at the end of the body', () => {
+test('the build: no template in the head; every one at the end of the body', () => {
   for (const d of [out, outEmbed]) {
     const html = readFileSync(join(d, 'tree/index.html'), 'utf8'), head = html.slice(0, html.indexOf('</head>'));
-    const lastFetch = Math.max(...[...head.matchAll(/<link\b[^>]*\brel="(?:stylesheet|modulepreload|preload)"|<script\b/g)].map((m) => m.index!));
-    const firstTemplate = head.search(/<template id="sn-t-/);
-    if (firstTemplate >= 0) expect(firstTemplate, d).toBeGreaterThan(lastFetch);
-    // the next back end: no template in the head; every one at the end of the body (the draw's first, then
-    // `<template id="sn-d">`: its draw script draws once that is parsed), the first-render and rest scripts' last
-    if (NEXT) { expect(firstTemplate).toBe(-1); expect(html).toMatch(/<template id="sn-t-\d+"[^>]*>[\s\S]*<\/template>\s*<\/body>/); continue; }
-    // without embedded data the early file renders no list: every template at the end of the body; with it, in the head
-    if (d === out) { expect(firstTemplate).toBe(-1); expect(html).toMatch(/<template id="sn-t-\d+"[^>]*>[\s\S]*<\/template>\s*<\/body>/); }
-    else expect(firstTemplate).toBeGreaterThan(0);
+    // no template in the head; every one at the end of the body (the draw's first, then `<template id="sn-d">`: its
+    // draw script draws once that is parsed), the first-render and rest scripts' last
+    expect(head.search(/<template id="sn-t-/), d).toBe(-1);
+    expect(html).toMatch(/<template id="sn-t-\d+"[^>]*>[\s\S]*<\/template>\s*<\/body>/);
   }
 });
 
@@ -159,9 +152,9 @@ const shape = (page: Page, sel: string) => page.$eval(sel, (el) => [...el.childN
 async function open(page: Page, from: string, port: number, name: string, early?: () => Promise<void>): Promise<void> {
   let html: string;
   try { html = readFileSync(join(from, name, 'index.html'), 'utf8'); } catch { html = readFileSync(join(from, `${name}.html`), 'utf8'); }
-  // (next: the first-render script, a clone of the page's `<template id="sn-f">`'s that the draw script inserts, or the
-  // async script at the end of the body)
-  const entry = (NEXT ? /<template id="sn-f"><script[^>]*\bsrc="([^"]+)"|<script async src="([^"]+)"><\/script>\s*<\/body>/ : /<script type="module"[^>]*\bsrc="([^"]+)"/).exec(html)!.slice(1).find(Boolean)!;
+  // (the first-render script, a clone of the page's `<template id="sn-f">`'s that the draw script inserts, or the async
+  // script at the end of the body)
+  const entry = /<template id="sn-f"><script[^>]*\bsrc="([^"]+)"|<script async src="([^"]+)"><\/script>\s*<\/body>/.exec(html)!.slice(1).find(Boolean)!;
   let release!: () => void;
   const held = new Promise<void>((r) => { release = r; });
   await page.route((url) => url.pathname === entry, async (route) => { await held; await route.continue(); });
@@ -306,7 +299,7 @@ test.skipIf(!chromium)('tree slots under Trusted Types: a link fill at every dep
 // a swap (`sinter({ swap: true })`, next: rt/swap.ts) under the policy: the next page's HTML parsed by XMLHttpRequest
 // (no HTML from a string), its first-render script a clone of its `<template id="sn-f">`'s, its lists rendered there
 // (main's swap parses with `parseHTMLUnsafe` / `DOMParser`, which the policy refuses without one of the app's)
-test.skipIf(!chromium || !NEXT)('a swap to another page and Back under Trusted Types: no policy, no violation', async () => {
+test.skipIf(!chromium)('a swap to another page and Back under Trusted Types: no policy, no violation', async () => {
   const sroot = join(dir, 'swap'), sout = join(dir, 'dist-swap');
   mkdirSync(join(sroot, 'public'), { recursive: true });
   writeFileSync(join(sroot, 'public/style.css'), 'li:first-child { color: rgb(255, 0, 0) }');
@@ -344,7 +337,7 @@ test.skipIf(!chromium || !NEXT)('a swap to another page and Back under Trusted T
 
 // the navigation chain with the Navigation API (next: rt/nav.ts, the swap asking the page first): a same-page link is
 // the page's (no fetch, no document), a guard refuses a swap, and once allowed the swap goes
-test.skipIf(!chromium || !NEXT)('a same-page link, a guard that refuses a swap, then the swap, under Trusted Types', async () => {
+test.skipIf(!chromium)('a same-page link, a guard that refuses a swap, then the swap, under Trusted Types', async () => {
   const sroot = join(dir, 'chain'), sout = join(dir, 'dist-chain');
   mkdirSync(join(sroot, 'public'), { recursive: true });
   writeFileSync(join(sroot, 'public/style.css'), 'p { margin: 0 }');
@@ -392,7 +385,7 @@ test.skipIf(!chromium || !NEXT)('a same-page link, a guard that refuses a swap, 
 
 // a swap's morph (next: swap.ts names the pair itself, transition.ts's helpers): the followed row's element on the page
 // left, the element of the same name on the next once its first response rendered it (`morphHeld`)
-test.skipIf(!chromium || !NEXT)('a swap morphs the followed row\'s element into the next page\'s, under Trusted Types', async () => {
+test.skipIf(!chromium)('a swap morphs the followed row\'s element into the next page\'s, under Trusted Types', async () => {
   const sroot = join(dir, 'morph'), sout = join(dir, 'dist-morph');
   mkdirSync(join(sroot, 'public'), { recursive: true });
   writeFileSync(join(sroot, 'public/style.css'), '@view-transition { navigation: auto; }');

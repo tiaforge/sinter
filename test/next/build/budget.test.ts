@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { build } from 'vite';
 import { afterAll, expect, test } from 'vitest';
 import sinter from '../../../src/vite.js';
-import './on-next.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'sinter-next-budget-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));

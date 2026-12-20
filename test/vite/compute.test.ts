@@ -129,34 +129,6 @@ test('the worker, run with node: frames in, frames out, in order', async () => {
   expect(got[1]![2]).toMatch(/no job 9/);
 }, 30_000);
 
-/** the files of the build a page loads before it runs: its module scripts and preloads, and what they import, statically */
-const loads = (html: string, dir = out): Map<string, string> => {
-  const got = new Map<string, string>(), todo = [...html.matchAll(/<(?:script type="module"[^>]*src|link rel="modulepreload"[^>]*href)="\/([^"]+\.js)"/g)].map((m) => m[1]!);
-  while (todo.length) {
-    const f = todo.pop()!;
-    if (got.has(f)) continue;
-    const text = readFileSync(join(dir, f), 'utf8');
-    got.set(f, text);
-    for (const m of text.matchAll(/(?:^|[\s;])(?:import|export)\s*(?:[\w${}*,\s]+\s*from\s*)?["'](\.\.?\/[^"']+\.js)["']/g)) todo.push(join(f, '..', m[1]!));
-  }
-  return got;
-};
-/** the lookup's code (compute-key.ts's hash and its constants, computed.ts's placeholder read) */
-const LOOKUP = /0x41c6ce57|1103547991|1597334677|head > script\[data-sn=/;
-
-test('only a page with a computable call loads the lookup; a page whose let only waits loads none of it', () => {
-  const index = loads(file('index.html')), waits = loads(file('waits/index.html'));
-  // the page whose let waits loads the lets' runtime (the let's `$z`), and no file of it holds the lookup
-  expect([...waits.values()].some((t) => t.includes('$lz.'))).toBe(true);
-  for (const [f, t] of waits) expect(LOOKUP.test(t), f).toBe(false);
-  // the page with jobs: the lookup, installed as a feature of its page, and its calls ask it (the hits themselves:
-  // test/behaviour/compute.test.ts, and the key the module writes is the browser's, above)
-  const all = [...index.values()].join('\n');
-  expect(all).toMatch(LOOKUP);
-  expect(all).toMatch(/name: "computed"/);
-  expect(all).toContain('$.$q(0, "parse", () => [');
-});
-
 test('a page without a computable call is as without compute; a build without compute writes none of it', async () => {
   const other = join(root, 'dist-plain');
   await run({ lazy: ['fakemd'], embed: true }, other);

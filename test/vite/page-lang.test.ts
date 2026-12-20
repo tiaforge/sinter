@@ -11,7 +11,6 @@ import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
-import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -83,14 +82,9 @@ async function texts(out: string, early: boolean) {
 }
 const long = (l: string) => new Intl.DateTimeFormat(l, { dateStyle: 'long' }).format(new Date('2026-01-26T10:00:00Z'));
 
-test.skipIf(!chromium)('the head scripts\' first paint and the page module write German; $locale is "de"', async () => {
+test.skipIf(!chromium)('the page writes German; $locale is "de"', async () => {
   const want = { c: '11. November 2026', d: long('de'), n: '1.234,5', l: 'de' };
-  // (the next back end: no head script paints this page, its draw script does not cover it; the first-render script
-  // writes it, in German)
-  if (resolvedBackend() == 'next') return void expect((await texts(plain, false)).got).toEqual(want);
-  const first = await texts(plain, true);
-  expect(first.heads).toBeGreaterThan(0);
-  expect(first.got).toEqual(want);
+  // (its draw script does not cover this page: the first-render script writes it, in German)
   expect((await texts(plain, false)).got).toEqual(want);
 }, 60_000);
 

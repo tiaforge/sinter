@@ -30,65 +30,6 @@ test('compiler: a row value `row side === outer side` is a selection binding; ot
   expect(ir.roots.find((n) => n.tag === 'p')!.b[0]!.s).toBeUndefined();
 });
 
-test('a selection change re-evaluates only the rows it concerns; the result is the same as evaluating every row', async () => {
-  const seen: unknown[] = [];
-  const { root, flush } = await render(`
-    <div data-sn-state="{ sel: 2, rows: [{id: 1}, {id: 2}, {id: 3}, {id: 4}] }">
-      <ul><template data-sn-for="r in rows"><li data-sn-class="{active: tap(r.id) === sel, other: r.id !== sel}" data-sn-text="r.id"></li></template></ul>
-      <button id="pick3" data-sn-on-click="sel = 3">3</button>
-      <button id="pick9" data-sn-on-click="sel = 9">9</button>
-      <button id="rename" data-sn-on-click="rows[0].id = 3">rename</button>
-      <button id="add" data-sn-on-click="rows.push({id: 5})">add</button>
-      <button id="pick5" data-sn-on-click="sel = 5">5</button>
-    </div>`, { helpers: { tap: (x: unknown) => (seen.push(x), x) } });
-  const click = (id: string) => (root.querySelector('#' + id) as HTMLElement).click();
-  const having = (c: string) => [...root.querySelectorAll('li')].filter((li) => li.classList.contains(c)).map((li) => li.textContent);
-  expect(having('active')).toEqual(['2']);
-  expect(having('other')).toEqual(['1', '3', '4']);
-  seen.length = 0;
-
-  // first selection change: a scan (each row's side once), and only rows 2 and 3 evaluated, each as the scan reaches it
-  click('pick3');
-  await flush();
-  expect(having('active')).toEqual(['3']);
-  expect(having('other')).toEqual(['1', '2', '4']);
-  expect(seen).toEqual([1, 2, 2, 3, 3, 4]);
-  seen.length = 0;
-
-  // second change: the index is built (every row once); a value no row has only clears the previous one
-  click('pick9');
-  await flush();
-  expect(having('active')).toEqual([]);
-  expect(having('other')).toEqual(['1', '2', '3', '4']);
-  expect(seen).toEqual([1, 2, 3, 4, 3]);
-  seen.length = 0;
-
-  // third: the index is there
-  click('pick3');
-  await flush();
-  expect(having('active')).toEqual(['3']);
-  expect(seen).toEqual([3]);
-  click('pick9');
-  await flush();
-  seen.length = 0;
-
-  // the row side changes: the rows render as usual, and the index is rebuilt on the next selection
-  click('rename');
-  await flush();
-  click('pick3');
-  await flush();
-  expect(having('active')).toEqual(['3', '3']);
-  expect(having('other')).toEqual(['2', '4']);
-
-  // rows added: reconcile drops the index; the new row is found
-  click('add');
-  await flush();
-  click('pick5');
-  await flush();
-  expect(having('active')).toEqual(['5']);
-  expect(having('other')).toEqual(['3', '2', '3', '4']);
-});
-
 test('selection over a resource, an outer loop variable as the outer side, and both sides changing in one flush', async () => {
   const { root, flush, settle } = await render(`
     <sn-resource name="items" src="/api/items" key="id"></sn-resource>

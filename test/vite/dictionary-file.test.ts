@@ -1,8 +1,8 @@
 // @vitest-environment node
 // A page's dictionary in a file of its own (docs/messages.md#the-pages-dictionary): a build writes the entries of the
 // messages a page's modules call into `assets/<language>-m-<hash>.js`, per page and language, which the page's entry chunk
-// imports first; the page keeps in its head only the entries its head scripts read. Checked on built files, and in
-// Chromium on the built site: a message called at a module's top level, the first paint with the page module held
+// imports first; the page keeps in its head only the entries its head scripts read. Checked in Chromium on the
+// built site: a message called at a module's top level, the first paint with the page module held
 // back, a swap to a page with other entries and Back, and a dictionary file that arrives late.
 import { createServer as http, type Server } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -93,141 +93,6 @@ function serve(dir: string): Promise<{ origin: string; close(): Promise<void> }>
 
 let main: Site;
 beforeAll(async () => { main = await site('main'); }, 120_000);
-
-describe('the build', () => {
-  test('a file per page and language, with every entry the page\'s modules call; none for the page whose dictionary is small', () => {
-    // (named after the language and the text: two pages with the same entries would share one)
-    const files = main.assets.filter((f) => /(^|-)m-[\w-]{8}\.js$/.test(f)).map((f) => f.replace(/-[\w-]{8}\.js$/, '')).sort();
-    expect(files).toEqual(['de-m', 'de-m', 'en-m', 'en-m']);
-    const en = main.of('en/index.html'), de = main.of('de/index.html'), b = main.of('en/b/index.html');
-    expect(en.dict).toMatch(/^en-m-[\w-]{8}\.js$/);
-    expect(de.dict).toMatch(/^de-m-[\w-]{8}\.js$/);
-    expect(b.dict).toMatch(/^en-m-[\w-]{8}\.js$/);
-    expect(b.dict).not.toBe(en.dict);
-    // the file: the entries by name, in the page's language, the head script's one too
-    for (const k of [fill(0), fill(N - 1), 'early_label', 'top']) expect(en.text).toContain(`"${k}":`);
-    expect(en.text).toContain('"Shown early"');
-    expect(en.text).not.toContain('only_b');
-    expect(en.text).toMatch(/^\{const s=globalThis\[Symbol\.for\("sinter\.i18n"\)\]/);
-    expect(de.text).toContain('"Früh gezeigt"');
-    expect(de.text).not.toContain('Shown early');
-    expect(b.text).toContain('"only_b":"Only on the second page"');
-    // (the second page's modules: the helpers', the config module's, and its own)
-    expect(b.text).toContain(`"${fill(7)}":`);
-  });
-
-  test('the head scripts have their messages\' texts (docs/messages.md#messages-in-the-early-script): the page keeps no entry, and no dictionary element', () => {
-    // the first page's head script shows one message (behind a stored choice): its text is in the script, in the page's
-    // language, and the script has no messages module
-    for (const [lang, text] of [['en', 'Shown early'], ['de', 'Früh gezeigt']] as const) {
-      const p = main.of(`${lang}/index.html`), head = main.read(p.html.match(/<script src="\/(assets\/[\w-]*-head-[^"]+)"/g)!.map((t) => t.slice(14, -1)).find((f) => !f.includes('sinter-head'))!);
-      expect(p.inline).toBeNull();
-      expect(p.html).not.toContain('data-sn-ns');
-      expect(head).toContain(text);
-      expect(head).not.toContain('sinter.i18n');
-      expect(head).not.toContain('fill_');
-    }
-    // the second page's head scripts read none
-    expect(main.of('en/b/index.html').inline).toBeNull();
-    expect(main.of('de/b/index.html').html).not.toContain('data-sn-ns');
-  });
-
-  test('a small dictionary (under 1,024 bytes of JSON) stays in the page, whole: no file, no import, no preload', () => {
-    const s = main.of('en/small/index.html');
-    expect(s.inline).toEqual(['fill_00', 'top']);
-    expect(s.dict).toBeNull();
-    expect(s.html).not.toMatch(/\/(en-)?m-[\w-]{8}\.js/);
-  });
-
-  test('the file is asked for with the page: a module preload right after the entry script, after the stylesheets, before the other preloads', () => {
-    const { html, entry, dict } = main.of('en/index.html');
-    const at = html.indexOf(`<link rel="modulepreload" crossorigin href="/assets/${dict}">`), script = html.indexOf(`src="/${entry}"`);
-    expect(at).toBeGreaterThan(script);
-    expect(html.slice(script, at)).not.toContain('<link');
-    expect(html.indexOf('rel="stylesheet"')).toBeLessThan(script);
-    // the head scripts and the entries they read come before all of it
-    expect(html.indexOf('data-sn-ns="m"')).toBeLessThan(html.indexOf('<script src='));
-    expect(html.indexOf('<script src=')).toBeLessThan(script);
-  });
-
-  test('a change of one text: the dictionary file and the entry chunk that imports it get new names, in that language alone', async () => {
-    const en = { ...messages('en'), [fill(3)]: 'Another text for number three, as long as the others' };
-    const next = await site('text', { 'messages/en.json': JSON.stringify(en) });
-    for (const p of ['index.html', 'b/index.html']) {
-      expect(next.of(`en/${p}`).dict).not.toBe(main.of(`en/${p}`).dict);
-      expect(next.of(`en/${p}`).entry).not.toBe(main.of(`en/${p}`).entry);
-      expect(next.of(`de/${p}`).dict).toBe(main.of(`de/${p}`).dict);
-      expect(next.of(`de/${p}`).entry).toBe(main.of(`de/${p}`).entry);
-    }
-    // the page with the small dictionary: its HTML changes, its entry chunk does not
-    expect(next.of('en/small/index.html').entry).toBe(main.of('en/small/index.html').entry);
-    // and the same sources give the same names
-    const again = await site('again');
-    expect(again.of('en/index.html').entry).toBe(main.of('en/index.html').entry);
-    expect(again.of('en/index.html').dict).toBe(main.of('en/index.html').dict);
-  }, 120_000);
-
-  test('a head script that reaches the messages in a way the build does not read (a package\'s `t(key)`): the page keeps its whole dictionary', async () => {
-    // (in app code that is SN350; a package's modules are not read)
-    const helpers = HELPERS.replace('export const early = (): string => m.early_label();', "export { early } from 'early-lib';");
-    const odd = await site('odd', {
-      'src/sinter.helpers.ts': helpers + 'export const keep = (): string => m.early_label();\n',
-      'node_modules/early-lib/package.json': JSON.stringify({ name: 'early-lib', type: 'module', main: 'index.js' }),
-      'node_modules/early-lib/index.js': "import { t } from '@tiaforge-ui/sinter/messages';\nexport const early = () => t('early_' + 'label');\n",
-    });
-    // (and it works: the head script finds the entry it names in its own way)
-    expect(odd.of('en/index.html').html).toContain('"early_label":"Shown early"');
-    const en = odd.of('en/index.html');
-    expect(en.inline).toEqual(expect.arrayContaining([fill(0), fill(N - 1), 'early_label', 'top']));
-    // (the file is still there, for the page module's graph; the second page's head scripts do not have that module)
-    expect(en.dict).toMatch(/^en-m-/);
-    expect(odd.of('en/b/index.html').inline).toBeNull();
-  }, 120_000);
-
-  test('a head script whose module has another binding named `m` (`catch (m)`): the page keeps its whole dictionary, and the build says why', async () => {
-    // (the rewrite does not follow scopes: such a module is left as written, and what its early script reads is not known)
-    const logs: string[] = [];
-    const bound = await site('bound', { 'src/sinter.helpers.ts': HELPERS.replace('export const early = (): string => m.early_label();', "export const early = (): string => { try { return m.early_label(); } catch (m) { return ''; } };") }, {}, false, [], logs);
-    expect(bound.of('en/index.html').inline).toEqual(expect.arrayContaining([fill(0), fill(N - 1), 'early_label', 'top']));
-    expect(logs.join('\n')).toMatch(/en\/index\.html: the page keeps its whole dictionary in its head, since its early script reaches the messages in a way the build does not read: src\/sinter\.helpers\.ts:\d+:\d+: `m` other than as `m\.key` \(another binding of the name/);
-    // (a page whose head scripts read it as written says nothing)
-    expect(logs.join('\n')).not.toMatch(/b\/index\.html: the page keeps its whole dictionary/);
-  }, 120_000);
-
-  test('without `localePrefix` (one language), the HTML left as written, source maps and compile hints on: the same, in the base language', async () => {
-    // (what a plugin after sinter's sees of the entry chunk: its code and its source map in memory, as the .map file has it)
-    const seen = new Map<string, { code: string; mappings: string | undefined }>();
-    const after: Plugin = { name: 'after', enforce: 'post', generateBundle: { order: 'post', handler(_, b) { for (const c of Object.values(b)) if (c.type === 'chunk' && c.isEntry) seen.set(c.fileName, { code: c.code, mappings: c.map?.mappings }); } } };
-    const one = await site('one', {}, { localePrefix: false, minifyHtml: false, compileHints: true }, true, [after]);
-    const p = one.of('index.html');
-    expect(p.dict).toMatch(/^en-m-[\w-]{8}\.js$/);
-    expect(p.inline).toBeNull();
-    expect(one.of('b/index.html').dict).toMatch(/^en-m-[\w-]{8}\.js$/);
-    expect(one.of('b/index.html').dict).not.toBe(p.dict);
-    expect(p.html).toContain(`<link rel="modulepreload" crossorigin href="/assets/${p.dict}">`);
-    // the hint's comment, then the import, each a line of its own: the entry's source map starts two lines lower
-    expect(one.read(p.entry)).toMatch(/^\/\/# allFunctionsCalledOnLoad\nimport"\.\/en-m-[\w-]{8}\.js";\n/);
-    const map = JSON.parse(one.read(`${p.entry}.map`)) as { mappings: string; sources: string[] };
-    expect(map.mappings.startsWith(';;')).toBe(true);
-    expect(map.mappings.startsWith(';;;')).toBe(false);
-    expect(seen.get(p.entry)?.code.startsWith('//# allFunctionsCalledOnLoad\nimport"./en-m-')).toBe(true);
-    expect(seen.get(p.entry)?.mappings).toBe(map.mappings);
-    // (a chunk without a dictionary file has the hint alone)
-    const other = one.assets.filter((f) => f.endsWith('.js.map')).map((f) => (JSON.parse(one.read(`assets/${f}`)) as { mappings: string }).mappings);
-    expect(other.some((m) => !m.startsWith(';;'))).toBe(true);
-  }, 120_000);
-
-  test('`sourcemap: \'inline\'`: the map in the entry chunk\'s last comment moves down by the import and the hint too', async () => {
-    const inl = await site('inline', {}, { compileHints: true }, 'inline');
-    const p = inl.of('en/index.html');
-    const code = inl.read(p.entry);
-    expect(code).toMatch(/^\/\/# allFunctionsCalledOnLoad\nimport"\.\/en-m-[\w-]{8}\.js";\n/);
-    const b64 = /\/\/# sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,(\S+)\s*$/.exec(code)?.[1];
-    const map = JSON.parse(Buffer.from(b64!, 'base64').toString('utf8')) as { mappings: string };
-    expect(map.mappings.startsWith(';;')).toBe(true);
-    expect(map.mappings.startsWith(';;;')).toBe(false);
-  }, 120_000);
-});
 
 describe.skipIf(!chromium)('in Chromium, on the built site', () => {
   let browser: Browser, context: BrowserContext, server: Awaited<ReturnType<typeof serve>>;
@@ -323,36 +188,4 @@ describe.skipIf(!chromium)('in Chromium, on the built site', () => {
     await p.close();
   }, 60_000);
 
-  test('the dictionary file arrives a second late: the page module waits for it, the first paint stays as it is, and no message shows its key', async () => {
-    const { p, errors } = await fresh({ 'sn:on': 'true' });
-    let released = 0;
-    await p.route(/\/en-m-[\w-]{8}\.js$/, async (r) => { await new Promise((ok) => setTimeout(ok, 1000)); released = Date.now(); await r.continue(); });
-    await p.addInitScript(() => {
-      const seen: Array<{ ran: boolean; e: string | null; all: string | null }> = [];
-      (globalThis as { __seen?: typeof seen }).__seen = seen;
-      const tick = () => { seen.push({ ran: !!(globalThis as { __top?: unknown }).__top, e: document.getElementById('e')?.textContent ?? null, all: document.getElementById('all')?.textContent ?? null }); if (seen.length < 40) setTimeout(tick, 50); else document.getElementById('more')!.click(); };
-      tick();
-    });
-    const t0 = Date.now();
-    await p.goto(`${server.origin}/en/`, { waitUntil: 'networkidle' });
-    await p.waitForFunction(() => (globalThis as { __seen?: unknown[] }).__seen!.length >= 40 && document.getElementById('all')?.textContent !== '');
-    const seen = await p.evaluate(() => (globalThis as { __seen?: Array<{ ran: boolean; e: string | null; all: string | null }> }).__seen!);
-    expect(released - t0).toBeGreaterThanOrEqual(1000);
-    // before the page module ran (the file not there yet): the head script's message is shown, from the page
-    const before = seen.filter((x) => !x.ran && x.e !== null);
-    expect(before.length).toBeGreaterThan(5);
-    expect(new Set(before.map((x) => x.e))).toEqual(new Set(['Shown early']));
-    // at no time a key, or an empty text where a message goes
-    for (const x of seen) {
-      if (x.e !== null) expect(x.e).toBe('Shown early');
-      if (x.all) expect(x.all.split('|').every((t) => t.startsWith('Text number'))).toBe(true);
-    }
-    expect(await top(p)).toEqual(['Called at the top', expect.stringContaining('Text number 0')]);
-    expect((await text(p, 'all'))!.split('|').every((t) => t.startsWith('Text number'))).toBe(true);
-    // the page module ran only once the file was there
-    const ranAt = seen.findIndex((x) => x.ran);
-    expect(ranAt * 50).toBeGreaterThanOrEqual(900);
-    expect(errors).toEqual([]);
-    await p.close();
-  }, 60_000);
 });

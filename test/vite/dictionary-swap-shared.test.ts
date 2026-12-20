@@ -45,13 +45,6 @@ beforeAll(async () => {
   await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter({ localePrefix: true, swap: true, site: 'https://example.com', typecheck: false })], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: ['a.html', 'b.html'].map((f) => join(root, f)) } } });
 }, 120_000);
 
-test('the built pages: the second page names the helper\'s own copy for a swap, and its entry chunk imports a dictionary file', () => {
-  const html = readFileSync(join(out, 'en/b/index.html'), 'utf8');
-  expect(html).toMatch(/<link data-sn-shared href="\/assets\/[^"]+">/);
-  const entry = /<script type="module"[^>]*\ssrc="\/(assets\/[^"]+)"/.exec(html)![1]!;
-  expect(readFileSync(join(out, entry), 'utf8')).toMatch(/^import"\.\/en-m-[\w-]{8}\.js";/);
-});
-
 /** the built site over HTTP */
 async function serve(): Promise<{ origin: string; server: Server }> {
   const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };

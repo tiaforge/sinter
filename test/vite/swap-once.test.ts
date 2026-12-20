@@ -12,9 +12,7 @@ import { build, createServer } from 'vite';
 import { afterAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
-import { resolvedBackend } from '../../src/next/backend.js';
 
-const NEXT = resolvedBackend() == 'next';
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const dirs: string[] = [];
@@ -57,7 +55,7 @@ async function built(root: string, swap: boolean) {
   return { out, logs: logs.filter((l) => l.includes('SN549')) };
 }
 
-test.skipIf(!chromium || !NEXT)('swaps: an island runs once per document, a module with exports or a stateful import per page; an island\'s configure() reaches each page', async () => {
+test.skipIf(!chromium)('swaps: an island runs once per document, a module with exports or a stateful import per page; an island\'s configure() reaches each page', async () => {
   const root = app(), { out } = await built(root, true);
   let api = 0;
   const server: Server = httpServer((req, res) => {
@@ -102,7 +100,7 @@ test.skipIf(!chromium || !NEXT)('swaps: an island runs once per document, a modu
   }
 }, 120_000);
 
-test.skipIf(!NEXT)('SN549: a module with exports whose top level does something, and an island that imports state; none without swaps', async () => {
+test('SN549: a module with exports whose top level does something, and an island that imports state; none without swaps', async () => {
   const root = app();
   const on = (await built(root, true)).logs;
   expect(on.filter((l) => l.includes('src/common.js runs again on each page a link swaps in'))).toHaveLength(1);
@@ -115,7 +113,7 @@ test.skipIf(!NEXT)('SN549: a module with exports whose top level does something,
   expect((await built(root, false)).logs).toEqual([]);
 }, 120_000);
 
-test.skipIf(!NEXT)('SN549 in dev, swaps on: the first form as the module is served; nothing for an island', async () => {
+test('SN549 in dev, swaps on: the first form as the module is served; nothing for an island', async () => {
   const root = app();
   for (const swap of [true, false]) {
     const logs: string[] = [];

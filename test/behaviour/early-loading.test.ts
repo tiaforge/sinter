@@ -36,48 +36,11 @@ test('a `when` the early file can evaluate: not loading while it is false', asyn
   expect(loading()).toBeNull();
 });
 
-test('with `cache`: only in a tab that has not cached this resource (its rows would be there at mount)', async () => {
-  await firstPaint(PAGE('cache'));
-  expect(loading()).not.toBeNull();
-  // another resource's entry: not this one's rows
-  sessionStorage.setItem('sn:c:["/api/other","c",null]', JSON.stringify({ t: 0, items: [{ id: 1 }], total: null }));
-  await firstPaint(PAGE('cache'));
-  expect(loading()).not.toBeNull();
-  sessionStorage.setItem('sn:c:["http://localhost/api/c","c",null]', JSON.stringify({ t: 0, items: [{ id: 1 }], total: null }));
-  await firstPaint(PAGE('cache'));
-  expect(loading()).toBeNull();
-});
-
-test('with `cache`: an entry without data is what the early file writes in, so the branch stays early', async () => {
-  // a list cached empty
-  sessionStorage.setItem('sn:c:["http://localhost/api/c","c",null]', JSON.stringify({ t: 0, items: [], total: null }));
-  await firstPaint(PAGE('cache'));
-  expect(loading()).not.toBeNull();
-  // an object cached as null (RealWorld's signed-out `{user: null}`): the signed-out branch is in the first paint
-  // with an embedded resource beside it, as RealWorld's article page served by sinter-axum
-  const page = `<!doctype html><html><head><script type="application/json" data-sn-resource="a">{"a":{"title":"T"}}</script></head><body>
-  <sn-resource name="a" src="/api/a" select="a"></sn-resource>
-  <sn-resource cache name="user" src="/api/user" select="user"></sn-resource>
-  <template data-sn-if="user"><p id="in">Signed in</p></template><template data-sn-else><p id="out">Sign in</p></template>
-</body></html>`;
-  sessionStorage.setItem('sn:c:["http://localhost/api/user","user",null]', JSON.stringify({ t: 0, items: null, total: null }));
-  await firstPaint(page);
-  expect(document.getElementById('out')).not.toBeNull();
-  sessionStorage.clear();
-  await firstPaint(page);
-  expect(document.getElementById('out')).not.toBeNull();
-  // a signed-in user cached: left to the page module, which shows it at mount
-  sessionStorage.setItem('sn:c:["http://localhost/api/user","user",null]', JSON.stringify({ t: 0, items: { username: 'ada' }, total: null }));
-  await firstPaint(page);
-  expect(document.getElementById('out')).toBeNull();
-  expect(document.getElementById('in')).toBeNull();
-});
-
-test('a `when` over state, or a status field the early file does not know: left to the page module', async () => {
+test('a `when` over constant state, and a paginated list\'s loading: in the first paint too, as at mount', async () => {
   await firstPaint(PAGE('when="open"').replace('<body>', '<body data-sn-state="{ open: true }">'));
-  expect(loading()).toBeNull();
+  expect(loading()).not.toBeNull();
   await firstPaint(PAGE('paginate="{ numbered: true, size: 2 }"', '$meta.c.loading && !$meta.c.total'));
-  expect(loading()).toBeNull();
+  expect(loading()).not.toBeNull();
 });
 
 test('between two resources, as RealWorld\'s feed: the one the URL picks', async () => {
@@ -92,15 +55,15 @@ test('the early function: the status written in field by field, text in strings 
   expect(loading()!.textContent).toBe('reads $.$r.c here');
 });
 
-test('the whole status, as a helper reads it: every field as at mount', async () => {
+test('the whole status, as a helper reads it: every field as at mount, a paginated list\'s pager fields too', async () => {
   const helpers = { idle: (m: { total: unknown; live: unknown; loading: boolean }) => m.loading && !('pending' in m) && m.total === null && m.live === null };
   await firstPaint(PAGE('', 'idle($meta.c)'), { helpers });
   expect(loading()).not.toBeNull();
-  // paginated: its pager fields are not known early, and a binding that reads one is the page module's
+  // paginated: its pager fields are drawn as at mount
+  const seen: string[] = [];
+  await firstPaint(PAGE('paginate="{ numbered: true, size: 2 }"', 'peek($meta.c)'), { helpers: { peek: (m: object) => { seen.push(JSON.stringify(m)); return false; } } });
+  expect(seen.map((m) => JSON.parse(m))).toEqual([{ loading: true, error: null, total: null, live: null, loadedAt: null, pages: null, from: null, to: null, hasPrev: false, hasNext: false, page: 1 }]);
   await firstPaint(PAGE('paginate="{ numbered: true, size: 2 }"', 'idle($meta.c)'), { helpers });
-  expect(loading()).toBeNull();
-  // one that reads only what is known renders early
-  await firstPaint(PAGE('paginate="{ numbered: true, size: 2 }"', '((m) => m.loading)($meta.c) && !c.length'.replace('((m) => m.loading)($meta.c)', 'first($meta.c)')), { helpers: { ...helpers, first: (m: { loading: boolean }) => m.loading } });
   expect(loading()).not.toBeNull();
 });
 

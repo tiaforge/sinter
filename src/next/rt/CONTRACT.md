@@ -907,9 +907,8 @@ branch a stored token opens once its resource loads is written before its anchor
   dev module's `Page.dv.w`: a test may replace it, as main's `app.warn`). A path the page does not have marks node -1.
   What the dev module reported with its place (rt/dev.ts `told`) is not reported again as a plain error.
   The generated code runs in strict mode, as a module does (a write into a frozen resource item throws).
-- A test the next back end cannot run yet is listed in `test/next/skips.ts` (main's early script, a later task, or
-  interpreter internals); a page that needs what the generator does not generate yet fails the render with
-  `NotGenerated`, never renders without it, unless the list lets that test run without it (`todo: 'skip'`).
+- A page that needs what the generator does not generate yet fails the render with `NotGenerated`, never renders
+  without it, unless the test lets it run without it (`todo: 'skip'`).
 
 ## Dev module (phase 2: rt/dev.ts, gen/dev.ts; main's src/dev.ts)
 

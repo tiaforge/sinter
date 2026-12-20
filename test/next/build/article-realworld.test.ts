@@ -24,16 +24,12 @@ const SLUG = 'introduction-to-machine-learning-for-developers';
 async function app(lazy: boolean) {
   const out = mkdtempSync(join(tmpdir(), 'sinter-next-article-'));
   const { apis } = await import(join(rw, 'apis.js'));
-  const env = process.env.SINTER_BACKEND;
-  process.env.SINTER_BACKEND = 'next';
-  try {
-    await build({
-      root: rw, configFile: false, logLevel: 'silent', define: { __CONDUIT_SESSION__: 'false' },
-      plugins: [sinter({ apis, libraries: [MD], ...(lazy ? { lazy: [MD] } : {}), strict: true, typecheck: false })],
-      resolve: { dedupe: ['@tiaforge-ui/sinter'] },
-      build: { outDir: out, emptyOutDir: true },
-    });
-  } finally { if (env === undefined) delete process.env.SINTER_BACKEND; else process.env.SINTER_BACKEND = env; }
+  await build({
+    root: rw, configFile: false, logLevel: 'silent', define: { __CONDUIT_SESSION__: 'false' },
+    plugins: [sinter({ apis, libraries: [MD], ...(lazy ? { lazy: [MD] } : {}), strict: true, typecheck: false })],
+    resolve: { dedupe: ['@tiaforge-ui/sinter'] },
+    build: { outDir: out, emptyOutDir: true },
+  });
   const server: Server = createServer((req, res) => {
     const p = new URL(req.url!, 'http://x').pathname;
     const file = join(out, p.startsWith('/article/') ? 'article.html' : p.endsWith('/') ? p + 'index.html' : p);

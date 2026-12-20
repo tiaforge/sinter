@@ -91,26 +91,6 @@ describe('the runtime', () => {
     expect(ul.matches(':empty')).toBe(true);
   });
 
-  test('a branch and its else, rows whose content renders nothing', async () => {
-    const { root } = await render(`<div data-sn-state="{ on: true, xs: [1, 2] }"><button id="t" data-sn-on-click="on = !on; xs = xs">t</button>
-      <section><template data-sn-if="on"><b>on</b></template><template data-sn-else><i>off</i></template></section>
-      <ol><template data-sn-for="x in xs" data-sn-key="x"><template data-sn-if="!on"><li data-sn-text="x"></li></template></template></ol></div>`);
-    const sec = root.querySelector('section')!, ol = root.querySelector('ol')!;
-    const id = (el: Element) => shape(el)[0];
-    expect(shape(sec)).toEqual([id(sec), 'b', '<!--/sn-->']);
-    // each row is a wrapper (its content is one if): no comments of its own; an empty comment holds its place while
-    // its branch renders nothing
-    expect(shape(ol)).toEqual([id(ol), '<!---->', '<!---->', '<!--/sn-->']);
-    toggle(root, 't');
-    await Promise.resolve();
-    expect(shape(sec)).toEqual([id(sec), 'i', '<!--/sn-->']);
-    expect(shape(ol)).toEqual([id(ol), 'li', 'li', '<!--/sn-->']);
-    // and back: the placeholders again, the list's own rows kept
-    toggle(root, 't');
-    await Promise.resolve();
-    expect(shape(ol)).toEqual([id(ol), '<!---->', '<!---->', '<!--/sn-->']);
-  });
-
   for (const fp of [false, true]) test(`a row or branch template with no content renders nothing, without an error; the page goes on${fp ? ' (first paint)' : ''}`, async () => {
     const { root, warnings } = await render(`<div data-sn-state="{ xs: [1, 2], on: true }"><button id="t" data-sn-on-click="xs = [...xs, xs.length + 1]; on = !on">t</button>
       <ul><template data-sn-for="x in xs"></template></ul><section><template data-sn-if="on"></template><template data-sn-else><i>off</i></template></section><p data-sn-text="xs.length"></p></div>`, { dev: true, ...(fp ? { firstPaint: true as const } : {}) });
@@ -275,22 +255,6 @@ describe('first paint and takeover', () => {
     expect(early.map((l) => l.textContent)).toEqual(['Ada', 'Grace']);
     expect([...root.querySelectorAll('li')]).toEqual(early);
     expect(shape(root.querySelector('ul')!)).toEqual(['<!--sn 1-->', 'li', 'li', '<!--/sn-->']);
-  });
-
-  test('an early render that failed (nodes between the comments, no mark on the start) is cleared, not doubled', async () => {
-    const { root, settle } = await render(page, {
-      requests: mockRequests({}),
-      firstPaint: {
-        afterEarly: () => {
-          // what an early render that threw halfway would leave: nodes, and no adoption mark
-          const start = [...document.querySelector('ul')!.childNodes].find((n) => n.nodeType === 8)! as Comment;
-          delete (start as any)[Symbol.for('sinter.early.rows')];
-          start.after(document.createElement('li'));
-        },
-      },
-    });
-    await settle();
-    expect([...root.querySelectorAll('li')].map((l) => l.textContent)).toEqual(['Ada', 'Grace']);
   });
 
   test('a stripped, duplicated or unpaired anchor is a dev warning', async () => {

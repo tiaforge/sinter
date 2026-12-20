@@ -80,14 +80,15 @@ test('a placeholder the server left empty: the page module loads it, and the emp
   expect(none()).not.toBeNull();
 });
 
-test('status the build does not know is the page module\'s: `when`, `paginate`, `loadedAt` as a value', async () => {
+test('status the build does not know: `when` is the page module\'s; the draw shows a paginated list\'s empty state and `loadedAt` as a value, as at mount', async () => {
   const early = async (html: string) => { let got = ''; await render(html, { requests: mockRequests({ 'GET /api/c': { c: [] } }), firstPaint: { afterEarly: () => { got = document.body.innerHTML.replace(/<template[\s\S]*?<\/template>/g, ''); } } }); return got; };
-  // with `when` the payload is not stored when it is falsy at mount; a pager may load the page the URL names
+  // with `when` the payload is not stored when it is falsy at mount
   expect(await early(PAGE({ c: [] }, 'when="$url.go"'))).not.toContain('id="none"');
-  expect(await early(PAGE({ c: [] }, 'paginate="{ numbered: true, size: 2 }"'))).not.toContain('id="none"');
-  // the mount's time: not a build-time value
-  expect(await early(PAGE({ c: [] }, '', '<p id="at" data-sn-text="$meta.c.loadedAt || \'never\'"></p>'))).toMatch(/<p id="at"[^>]*><\/p>/);
-  // its truth is
+  // a paginated embedded list: its empty state, as the runtime shows it at mount
+  expect(await early(PAGE({ c: [] }, 'paginate="{ numbered: true, size: 2 }"'))).toContain('id="none"');
+  // the mount's time: the drawing's (`self.sn$t`, which the runtime's clock gives at its paint pass)
+  expect(await early(PAGE({ c: [] }, '', '<p id="at" data-sn-text="$meta.c.loadedAt || \'never\'"></p>'))).toMatch(/<p id="at"[^>]*>[^<]*\d{4}[^<]*<\/p>/);
+  // its truth too
   expect(await early(PAGE({ c: [] }, '', '<p id="at" data-sn-text="$meta.c.loadedAt ? \'loaded\' : \'never\'"></p>'))).toMatch(/<p id="at"[^>]*>loaded<\/p>/);
 });
 

@@ -1,7 +1,7 @@
 // A page load's morph hold (src/next/build/hold.ts) on a page that uses `data-sn-transition`: with a name pending, the
 // head file's trigger holds the first paint until the draw script has run (deferred, render-blocking), and the draw
 // script's end names the element of that name on `pagereveal`, as rt/transition.ts `arrive` would; otherwise nothing.
-// (In Chromium: e2e/navigation's morph steps under `SINTER_BACKEND=next`.)
+// (In Chromium: e2e/navigation's morph steps.)
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { HOLD, NAME, withHold } from '../../../src/next/build/hold.js';
 import { ATTR, KEY, PENDING_MAX, ident } from '../../../src/next/rt/transition.js';

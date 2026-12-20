@@ -1,26 +1,20 @@
 // @vitest-environment node
-// What a built page carries as text, read back as written in its first paint, on either back end: embedded data and
+// What a built page carries as text, read back as written in its first paint: embedded data and
 // values a helper computed at build time whose text holds `<script`, `</script`, `<!--`, `</head>` or a replacement
 // pattern (`$&`, `$1`), and a long non-ASCII value in a page served without a charset header. Nothing sinter writes
-// comes before the head's charset declaration. (Where main places its values and head scripts: early-values.test.ts.)
-// The first paint is main's early script (jsdom runs the head scripts where they stand) or next's draw script
-// (Chromium, the first-render script held back); on next the page with all its scripts reads the values the same.
+// comes before the head's charset declaration.
+// The first paint is the draw script (Chromium, the first-render script held back); the page with all its scripts
+// reads the values the same.
 import { createServer as httpServer, type Server } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createRequire } from 'node:module';
 import { extname, join, resolve } from 'node:path';
 import { build } from 'vite';
 import { afterAll, describe, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
-import { resolvedBackend } from '../../src/next/backend.js';
 import { chromium } from '../browser.js';
 
-// (jsdom ships no types: what this test uses of it)
-type Dom = { window: Window & typeof globalThis };
-const { JSDOM } = createRequire(import.meta.url)('jsdom') as { JSDOM: new (html: string | Uint8Array, options: { url: string; runScripts: 'dangerously'; pretendToBeVisual: boolean; beforeParse(window: Dom['window']): void }) => Dom };
 
-const next = resolvedBackend() == 'next';
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?([\w-]+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const tmp = mkdtempSync(join(tmpdir(), 'sinter-page-values-'));
@@ -60,31 +54,12 @@ async function page(name: string, html: string, helpers = HELPERS) {
 interface Painted { text(selector: string): string | null; checked(selector: string): boolean; errors: string[] }
 
 /**
- * The built page's first paint with `stored` in localStorage: main's head scripts run where they stand (jsdom, the
- * scripts' code written into their tags; the page module, a module script, does not run); next's page in Chromium,
- * served without a charset header, the first-render script held back (`all`: every script runs). `bytes`: the page
- * parsed from its bytes, the charset found in it.
+ * The built page's first paint with `stored` in localStorage: the page served from `out` without a charset header
+ * (the browser finds the charset in its bytes) and opened in Chromium, the first-render script held back (`all`: every
+ * script runs)
  */
-async function firstPaint(out: string, html: string, stored: Record<string, string>, o: { bytes?: boolean; all?: boolean } = {}): Promise<Painted> {
-  if (next) return painted(out, html, stored, o.all ?? false);
-  const inlined = html.replace(/<script src="(\/assets\/[^"]+)"><\/script>/g, (_, s: string) => `<script>${readFileSync(join(out, s), 'utf8').replace(/<\/script/gi, '<\\/script')}</script>`);
-  expect(inlined).not.toBe(html);
-  const errors: string[] = [];
-  const dom = new JSDOM(o.bytes ? Buffer.from(inlined) : inlined, {
-    url: 'http://localhost/', runScripts: 'dangerously', pretendToBeVisual: true,
-    beforeParse(window) {
-      for (const [k, v] of Object.entries(stored)) window.localStorage.setItem(k, v);
-      window.addEventListener('error', (e) => errors.push(String(e.message)));
-    },
-  });
-  const doc = dom.window.document;
-  if (doc.readyState == 'loading') await new Promise((ok) => doc.addEventListener('DOMContentLoaded', ok));
-  // (the early script's last pass is its own DOMContentLoaded listener)
-  await new Promise((ok) => setTimeout(ok, 0));
-  return { text: (s) => doc.querySelector(s)?.textContent ?? null, checked: (s) => !!(doc.querySelector(s) as HTMLInputElement | null)?.checked, errors };
-}
+const firstPaint = (out: string, html: string, stored: Record<string, string>, o: { bytes?: boolean; all?: boolean } = {}): Promise<Painted> => painted(out, html, stored, o.all ?? false);
 
-/** next: the page served from `out` (no charset in its Content-Type) and opened in Chromium */
 async function painted(out: string, html: string, stored: Record<string, string>, all: boolean): Promise<Painted> {
   // the first-render script: the draw script inserts it from `<template id="sn-f">`
   const first = /<template id="sn-f"><script async src="([^"]+)"/.exec(html)?.[1];
@@ -122,12 +97,12 @@ async function painted(out: string, html: string, stored: Record<string, string>
   }
 }
 
-const browserless = next && !chromium;
+const browserless = !chromium;
 describe.skipIf(browserless)('values as written', () => {
   test('a value whose text has `$&` or `$1` reaches the first paint as written', async () => {
     // (the plugin puts its tags in with string slices, and with a function where it replaces: no replacement pattern is read)
     const built = await page('dollar', PAGE.replace("titled('hello world')", "priced('all')"), "export const priced = (s: string): string => s + ' for $& or $\\' and $1';\n");
-    for (const all of next ? [false, true] : [false]) {
+    for (const all of [false, true]) {
       const p = await firstPaint(built.out, built.html, { 'sn:pinned': 'true' }, { all });
       expect(p.errors).toEqual([]);
       expect(p.text('h1')).toBe("all for $& or $' and $1");
@@ -139,7 +114,7 @@ describe.skipIf(browserless)('values as written', () => {
     const data = /<script type="application\/json" data-sn="\d+">(\{[\s\S]*?)<\/script>/.exec(html);
     expect(data, 'the page has its data element').not.toBeNull();
     expect(JSON.parse(data![1]!)).toEqual({ title: 'Loading a script', body: TRICKY });
-    for (const all of next ? [false, true] : [false]) {
+    for (const all of [false, true]) {
       const p = await firstPaint(out, html, { 'sn:pinned': 'true' }, { all });
       expect(p.errors).toEqual([]);
       expect(p.text('#body')).toBe(TRICKY);
@@ -151,7 +126,7 @@ describe.skipIf(browserless)('values as written', () => {
     const text = TRICKY.replace('$1', '</script><!--');
     const { out, html } = await page('tricky-value', POST, `export const titled = (s: string): string => ${JSON.stringify(text)} + s;\n`);
     expect(html.match(/<\/script/g)?.length, 'no `</script` but the elements\' own ends').toBe(html.match(/<script[\s>]/g)?.length);
-    for (const all of next ? [false, true] : [false]) {
+    for (const all of [false, true]) {
       const p = await firstPaint(out, html, { 'sn:pinned': 'true' }, { all });
       expect(p.errors).toEqual([]);
       expect(p.text('h2')).toBe(text + 'hello world');
@@ -171,7 +146,7 @@ describe.skipIf(browserless)('values as written', () => {
     // what sinter adds to the head is in the head
     expect(html.indexOf('<script type="speculationrules"')).toBeLessThan(html.indexOf('</head>'));
     expect(html.indexOf('</head>')).toBe(html.lastIndexOf('</head>'));
-    for (const all of next ? [false, true] : [false]) {
+    for (const all of [false, true]) {
       const p = await firstPaint(out, html, {}, { all });
       expect(p.errors).toEqual([]);
       expect(p.text('#body')).toBe(post.body);
@@ -201,7 +176,7 @@ describe.skipIf(browserless)('the charset declaration stays first', () => {
     const long = 'é'.repeat(1500);
     const { out, html } = await page('charset-bytes', PAGE.replace('<meta charset="utf-8">', '<link rel="stylesheet" href="https://cdn.example/hand.css"><meta charset="utf-8">'), `export const titled = (s: string): string => ${JSON.stringify(long)} + s;\n`);
     expect(Buffer.byteLength(html.slice(0, charsetAt(html)))).toBeLessThan(1024);
-    for (const all of next ? [false, true] : [false]) {
+    for (const all of [false, true]) {
       const p = await firstPaint(out, html, { 'sn:pinned': 'true' }, { bytes: true, all });
       expect(p.errors).toEqual([]);
       expect(p.text('h1')).toBe(long + 'hello world');

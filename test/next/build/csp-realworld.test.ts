@@ -44,20 +44,16 @@ describe.skipIf(!chromium || !installed)('RealWorld under a strict CSP on the ne
     cpSync(join(rw, 'public'), pub, { recursive: true });
     writeFileSync(join(pub, '_headers'), `${OWN.trimEnd()}\n/*\n  Content-Security-Policy: ${POLICY}\n`);
     const { apis } = await import(join(rw, 'apis.js'));
-    const env = process.env.SINTER_BACKEND;
-    process.env.SINTER_BACKEND = 'next';
-    try {
-      for (const own of [true, false]) {
-        const name = own ? 'own' : 'auto';
-        outs[name] = join(tmp, name);
-        await build({
-          root: rw, configFile: false, logLevel: 'silent', publicDir: own ? pub : join(rw, 'public'), define: { __CONDUIT_SESSION__: 'false' },
-          plugins: [...(own ? [meta] : []), sinter({ apis, libraries: ['@tiaforge-ui/sinter-markdown'], strict: true, typecheck: false, ...(own ? {} : { csp: {} }) })],
-          resolve: { dedupe: ['@tiaforge-ui/sinter'] },
-          build: { outDir: outs[name], emptyOutDir: true },
-        });
-      }
-    } finally { if (env === undefined) delete process.env.SINTER_BACKEND; else process.env.SINTER_BACKEND = env; }
+    for (const own of [true, false]) {
+      const name = own ? 'own' : 'auto';
+      outs[name] = join(tmp, name);
+      await build({
+        root: rw, configFile: false, logLevel: 'silent', publicDir: own ? pub : join(rw, 'public'), define: { __CONDUIT_SESSION__: 'false' },
+        plugins: [...(own ? [meta] : []), sinter({ apis, libraries: ['@tiaforge-ui/sinter-markdown'], strict: true, typecheck: false, ...(own ? {} : { csp: {} }) })],
+        resolve: { dedupe: ['@tiaforge-ui/sinter'] },
+        build: { outDir: outs[name], emptyOutDir: true },
+      });
+    }
   }, 480_000);
 
   // (the two builds differ only in the policy <meta>: their scripts must be byte-identical, which a build that names

@@ -37,29 +37,28 @@ function app() {
   return root;
 }
 
-async function built(backend: 'next' | 'main', strict = false) {
+async function built(strict = false) {
   const root = app();
   warns = [];
-  await build({ root, logLevel: 'silent', plugins: [sinter({ backend, strict, images: false })], resolve: { alias },
+  await build({ root, logLevel: 'silent', plugins: [sinter({ strict, images: false })], resolve: { alias },
     build: { outDir: join(root, 'dist'), emptyOutDir: true, rollupOptions: { input: Object.keys(PAGES).map((f) => join(root, f)) } } });
   return sn551();
 }
 
-test('SN551: a next build names the page whose draw the attribute leaves empty, and the use', async () => {
-  const w = await built('next');
+test('SN551: a build names the page whose draw the attribute leaves empty, and the use', async () => {
+  const w = await built();
   expect(w).toHaveLength(1);
   expect(w[0]).toContain('index.html:7:5');
   expect(w[0]).toContain('`data-sn-early="off"` on `<x-card>` leaves this page\'s first paint with nothing the draw renders');
-  expect(await built('main')).toEqual([]);
 }, 120_000);
 
-test('SN551: a strict next build keeps it a warning', async () => {
-  expect(await built('next', true)).toHaveLength(1);
+test('SN551: a strict build keeps it a warning', async () => {
+  expect(await built(true)).toHaveLength(1);
 }, 120_000);
 
 test('SN551 in dev: the server reports it as it serves the page', async () => {
   const root = app();
-  const server = await createServer({ root, logLevel: 'silent', resolve: { alias }, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', plugins: [sinter({ backend: 'next', images: false })] });
+  const server = await createServer({ root, logLevel: 'silent', resolve: { alias }, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', plugins: [sinter({ images: false })] });
   try {
     for (const f of Object.keys(PAGES)) await server.transformIndexHtml('/' + f, PAGES[f as keyof typeof PAGES]);
     const w = sn551();

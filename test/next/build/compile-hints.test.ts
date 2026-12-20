@@ -8,7 +8,6 @@ import { join, resolve } from 'node:path';
 import { build } from 'vite';
 import { afterAll, expect, test } from 'vitest';
 import sinter from '../../../src/vite.js';
-import './on-next.js';
 
 const src = resolve(__dirname, '../../../src');
 const out = mkdtempSync(join(tmpdir(), 'sinter-next-hints-'));

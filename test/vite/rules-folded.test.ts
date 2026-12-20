@@ -13,7 +13,6 @@ import { afterAll, describe, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 import { pathsPattern } from '../../src/prefetch-build.js';
 import { chromium } from '../browser.js';
-import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -85,8 +84,8 @@ function onlyRules(r: { list: Map<string, string>; folded: Map<string, string> }
   for (const [f, a] of r.list) {
     const b = r.folded.get(f)!;
     if (a === b) continue;
-    // (the next back end's .sinter/csp.json has a `sha256` source for each inline script, the rules' too)
-    if (resolvedBackend() == 'next' && f == '.sinter/csp.json') { expect(b.replace(/"sha256-[^"]+"/g, ''), f).toBe(a.replace(/"sha256-[^"]+"/g, '')); continue; }
+    // (.sinter/csp.json has a `sha256` source for each inline script, the rules' too)
+    if (f == '.sinter/csp.json') { expect(b.replace(/"sha256-[^"]+"/g, ''), f).toBe(a.replace(/"sha256-[^"]+"/g, '')); continue; }
     expect(b.replace(RULES, ''), f).toBe(a.replace(RULES, ''));
     expect(RULES.exec(b)![0], f).toContain('"/(');
     folded.push(f);

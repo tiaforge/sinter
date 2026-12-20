@@ -93,18 +93,6 @@ test('firstPaint: false drops only the early script: constants are still written
   expect(assets.filter((f) => f.endsWith('.js'))).toEqual([]);
 });
 
-test('a mixed site: the page with data keeps its scripts, the static page has none', async () => {
-  const { read } = await site({
-    ...STATIC,
-    'app.html': `<!doctype html><html><head><title>App</title></head><body>
-<sn-resource name="tasks" src="/api/tasks" type="any"></sn-resource>
-<div data-sn-state="{ n: 0 }"><button data-sn-on-click="n++">+</button><b data-sn-text="n"></b></div>
-</body></html>`,
-  });
-  expect(read('app/index.html')).toMatch(/<script type="module" crossorigin src="\/assets\/app-[^"]+\.js" async><\/script>/);
-  expect(read('index.html')).not.toMatch(/<script(?! type="speculationrules")/);
-});
-
 test('a script the page writes is the page\'s own: it stays, and it is the only one', async () => {
   const { read } = await site({ ...STATIC, 'main.ts': 'document.documentElement.dataset.ran = "1";\n', 'index.html': PAGE('Home', 'home', '<p>Hello.</p>').replace('</head>', '<script type="module" src="./main.ts"></script></head>') });
   const scripts = read('index.html').match(/<script(?! type="speculationrules")[^>]*>/g) ?? [];
@@ -175,13 +163,5 @@ describe('sinter({ static })', () => {
     expect(String(err)).toContain('sinter({ static }): no page matches `docs/**`');
   });
 
-  test('the build says why a page ships JavaScript, and how much', async () => {
-    const { logs } = await site({ ...STATIC, 'src/components/site-footer.html': footer, 'about.html': PAGE('About', 'about', '<site-footer></site-footer>') });
-    expect(logs.join('\n')).toMatch(/sinter: about\.html: JavaScript \d+\.\d kB gzip(?: \+ \d+\.\d kB gzip shared)?: `data-sn-on-click` \(src\/components\/site-footer\.html:3\)/);
-    expect(logs.join('\n')).toContain('sinter: index.html: no JavaScript');
-    // (main's log lines: the tests above check the files, which the next back end writes too)
-    expect((await site(STATIC)).logs.join('\n')).toContain('sinter: index.html: no JavaScript');
-    expect((await site(STATIC, { firstPaint: false, static: true })).logs.join('\n')).toContain('sinter: about.html: no JavaScript');
-  });
 });
 

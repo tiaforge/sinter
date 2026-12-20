@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'vite';
 import { afterAll, expect, test } from 'vitest';
-import './on-next.js';
 import sinter from '../../../src/vite.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'sinter-draw-map-'));

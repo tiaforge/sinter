@@ -26,39 +26,36 @@ function app(early = true) {
 const logger = (logs: string[]) => ({ info() {}, warn: (m: string) => logs.push(m), warnOnce: (m: string) => logs.push(m), error: (m: string) => logs.push(m), clearScreen() {}, hasErrorLogged: () => false, hasWarned: false });
 const sn550 = (logs: string[]) => logs.filter((l) => l.includes('SN550'));
 
-async function built(root: string, backend: 'next' | 'main', strict = false) {
+async function built(root: string, strict = false) {
   const logs: string[] = [];
-  await build({ root, logLevel: 'info', customLogger: logger(logs), plugins: [sinter({ backend, strict, images: false })], resolve: { alias },
+  await build({ root, logLevel: 'info', customLogger: logger(logs), plugins: [sinter({ strict, images: false })], resolve: { alias },
     build: { outDir: join(root, 'dist'), emptyOutDir: true } });
   return sn550(logs);
 }
 
-test('SN550: a next build warns that the early module is not run, once, and names the config module', async () => {
-  const w = await built(app(), 'next');
+test('SN550: a build warns that the early module is not run, once, and names the config module', async () => {
+  const w = await built(app());
   expect(w).toHaveLength(1);
   expect(w[0]).toContain('`src/sinter.early.js` is not run on the next back end');
   expect(w[0]).toContain('Move its `configure(...)` call into the config module (`src/sinter.config.js`)');
-  expect(await built(app(false), 'next')).toEqual([]);
-  expect(await built(app(), 'main')).toEqual([]);
+  expect(await built(app(false))).toEqual([]);
 }, 120_000);
 
-test('SN550: a strict next build fails on it', async () => {
-  await expect(built(app(), 'next', true)).rejects.toThrow(/SN550/);
+test('SN550: a strict build fails on it', async () => {
+  await expect(built(app(), true)).rejects.toThrow(/SN550/);
 }, 120_000);
 
 test('SN550 in dev: the server reports it at start, and when the file appears', async () => {
-  for (const backend of ['next', 'main'] as const) {
+  {
     const root = app(), logs: string[] = [];
-    const server = await createServer({ root, logLevel: 'info', customLogger: logger(logs), resolve: { alias }, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', plugins: [sinter({ backend, images: false })] });
+    const server = await createServer({ root, logLevel: 'info', customLogger: logger(logs), resolve: { alias }, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', plugins: [sinter({ images: false })] });
     try {
-      if (backend == 'next') {
-        expect(sn550(logs)).toHaveLength(1);
-        expect(sn550(logs)[0]).toContain('`src/sinter.early.js` is not run on the next back end');
-      } else expect(sn550(logs)).toEqual([]);
+      expect(sn550(logs)).toHaveLength(1);
+      expect(sn550(logs)[0]).toContain('`src/sinter.early.js` is not run on the next back end');
     } finally { await server.close(); }
   }
   const root = app(false), logs: string[] = [];
-  const server = await createServer({ root, logLevel: 'info', customLogger: logger(logs), resolve: { alias }, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', plugins: [sinter({ backend: 'next', images: false })] });
+  const server = await createServer({ root, logLevel: 'info', customLogger: logger(logs), resolve: { alias }, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', plugins: [sinter({ images: false })] });
   try {
     expect(sn550(logs)).toEqual([]);
     const f = join(root, 'src/sinter.early.js');

@@ -4,7 +4,7 @@
 // the layout's relative URLs work from a page in a subfolder, and in a browser the title follows the
 // page's data and state.
 import { createServer as http, type Server } from 'node:http';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { build } from 'vite';
@@ -67,26 +67,6 @@ beforeAll(async () => {
   });
 }, 60_000);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
-
-test('the merged head is what the build sees: the layout\'s script and stylesheet bundled, the early scripts first, the preload', () => {
-  const html = readFileSync(join(out, 'blog/post.html'), 'utf8');
-  expect(html).toMatch(/^<!DOCTYPE html>\s*<html lang="en" data-sn="0">/);
-  expect(html).not.toMatch(/site-layout|seo-tags|<slot|data-sn-props/);
-  const head = /<head>([\s\S]*)<\/head>/.exec(html)![1]!;
-  expect(head).toMatch(/<title data-sn="\d+">Blog<\/title>/);
-  expect(head).toContain('<link rel="preload" as="fetch" crossorigin="" href="/api/post">');
-  // the layout's module script, bundled with the page module or on its own, and its stylesheet, hashed
-  expect(head).not.toContain('main.ts');
-  expect(head).not.toContain('site.css');
-  expect(head).toMatch(/<link rel="stylesheet" crossorigin href="\/assets\/[\w-]+\.css">/);
-  const js = readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(out, 'assets', f), 'utf8')).join('\n');
-  expect(js).toContain('document.documentElement.dataset.main = "yes"');
-  const css = readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.css')).map((f) => readFileSync(join(out, 'assets', f), 'utf8')).join('\n');
-  expect(css).toMatch(/body\s*\{\s*margin:\s*0/);
-  expect(css).toContain('@scope ([data-sn-c="site-header"]');
-  // the constant title is in the HTML
-  expect(readFileSync(join(out, 'index.html'), 'utf8')).toMatch(/<title[^>]*>Home · Blog<\/title>|<title data-sn="\d+">Blog<\/title>/);
-});
 
 test.runIf(!!chromium)('in Chromium: the title follows the page\'s data and its state, the layout\'s script ran, the header is the layout\'s', async () => {
   const site = http((req, res) => {

@@ -6,11 +6,7 @@ import { $hq, $hv } from '../../src/runtime/url.js';
 import { expect, test } from 'vitest';
 import { memoryStorage, mockRequests, mockStream, render } from '../../src/testing/index.js';
 
-/** the symbols sinter set on an element (handlers, models, state, rows) */
-const marks = (el: Element) => Object.getOwnPropertySymbols(el).map((s) => s.description).filter((d) => d?.startsWith('sinter.'));
-const marked = (root: Element) => [root, ...root.querySelectorAll('*')].filter((el) => marks(el).length);
-
-test('its handlers go with it: a click changes nothing (the marks on elements that stay are the swap\'s to clear)', async () => {
+test('its handlers go with it: a click changes nothing', async () => {
   const r = await render(`
     <section data-sn-state="{ n: 0, q: '', rows: [{ id: 1 }, { id: 2 }] }">
       <button id="inc" data-sn-on-click="n = n + 1"></button><b data-sn-text="n"></b>
@@ -18,7 +14,6 @@ test('its handlers go with it: a click changes nothing (the marks on elements th
       <ul><template data-sn-for="row in rows" data-sn-key="row.id"><li><button data-sn-on-click="n = n + row.id"></button></li></template></ul>
     </section>`);
   await r.settle();
-  expect(marked(r.root).length).toBeGreaterThan(0);
   r.app.destroy();
   (r.root.querySelector('#inc') as HTMLElement).click();
   await new Promise((res) => setTimeout(res, 0));

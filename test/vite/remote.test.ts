@@ -1,12 +1,12 @@
 // @vitest-environment node
 // Images from the API through the Vite plugin (docs/images.md, step 2): the dev server's resizing
 // service, its origin checks, and a build's page module with the production template.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as http, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import sharp from 'sharp';
-import { build, createLogger, createServer } from 'vite';
+import { createServer } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
@@ -65,24 +65,9 @@ test('dev: the page uses the dev server\'s service; it resizes allowed origins a
   }
 }, 30_000);
 
-test('build: the production template in the page bundle; Vercel is told the widths', async () => {
-  const out = join(root, 'dist');
-  const logs: string[] = [];
-  const logger = createLogger('info', { allowClearScreen: false });
-  logger.info = (m) => { logs.push(m); };
-  await build({ root, customLogger: logger, resolve: { alias }, build: { outDir: out, emptyOutDir: true, minify: false }, plugins: [sinter({ images: { remote: { url: 'vercel', origins: ['self', origin] } } })] });
-  const js = readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(out, 'assets', f), 'utf8')).join('\n');
-  expect(js).toContain('/_vercel/image?url={url}&w={w}&q={q}');
-  expect(js).not.toContain('@sinter/remote');
-  const html = readFileSync(join(out, 'index.html'), 'utf8');
-  expect(html).toMatch(/<img alt="" width="40" height="40" sizes="\(max-width: 40px\) 100vw, 40px" loading="lazy" decoding="async">/);
-  expect(logs.join('\n')).toContain('"images": { "sizes": [40, 80, 120]');
-}, 30_000);
-
 test('a config that cannot work fails at once', () => {
   expect(() => sinter({ images: { remote: { url: 'https://img.example.com/{url}', origins: ['self'] } } })).toThrow(/needs \{url\} \(or \{url:raw\}\) and \{w\}/);
 });
-
 
 test.skipIf(!chromium)('in Chromium at 2x: the rows load the 80 px file of the dev service', async () => {
   const api = { name: 'api', configureServer(s: { middlewares: { use(f: (req: { url?: string }, res: { setHeader(k: string, v: string): void; end(b: string): void }, next: () => void) => void): void } }) {

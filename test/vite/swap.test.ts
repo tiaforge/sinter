@@ -8,7 +8,6 @@ import { join, resolve } from 'node:path';
 import { build, createServer } from 'vite';
 import { afterAll, expect, test, vi } from 'vitest';
 import sinter from '../../src/vite.js';
-import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -64,8 +63,8 @@ test('a build: a kept element ships the module only with swaps on; SN540 names t
     const html = (f: string) => String((assets.find((a) => a.fileName === f) as { source?: string }).source);
     return { html, logs: logs.join('\n') };
   };
-  // (the next back end: the build's nav file, rt/swap.ts, the page's one script)
-  const script = resolvedBackend() == 'next' ? /<script async (?:fetchpriority="low" )?src="[^"]*\/app-nav-[\w-]+\.js"><\/script>/ : /<script type="module"/;
+  // (the build's nav file, rt/swap.ts, the page's one script)
+  const script = /<script async (?:fetchpriority="low" )?src="[^"]*\/app-nav-[\w-]+\.js"><\/script>/;
   const off = await run({});
   expect(off.html('index.html')).not.toMatch(script);
   expect(off.logs).not.toContain('SN540');

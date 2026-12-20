@@ -28,7 +28,6 @@ export default defineConfig({
     // many tests are about warnings: a SINTER_STRICT set for an app's agent or CI must not fail this suite
     // (the strict-mode tests set it themselves)
     env: { SINTER_STRICT: '' },
-    // (and on the next back end, the behaviour tests it does not run yet: test/next/skips.ts)
-    setupFiles: ['test/core-flags-setup.ts', 'test/next/skips-setup.ts'],
+    setupFiles: ['test/core-flags-setup.ts'],
   },
 });

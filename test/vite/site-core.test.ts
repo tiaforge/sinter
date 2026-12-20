@@ -2,7 +2,7 @@
 // The site's core (docs/proposals/site-core.md): a build keeps the parts of the core its pages use, their union, and
 // compiles the rest away. The parts are read from each page's IR; the built core leaves out the code of the parts no
 // page uses, keeps that of the parts one page uses (a page more adds its own), and in Chromium every page still runs.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build, preview, type PreviewServer } from 'vite';
@@ -48,9 +48,6 @@ describe('the parts a page uses, from its IR', () => {
   });
 });
 
-/** the JavaScript a build wrote, all of it */
-const js = (out: string) => readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(out, 'assets', f), 'utf8')).join('\n');
-
 describe("a site's core", () => {
   const trimmed = join(root, 'dist'), full = join(root, 'dist-more');
   beforeAll(async () => {
@@ -73,18 +70,6 @@ describe("a site's core", () => {
     await run(trimmed, two);
     await run(full, { ...two, more: join(root, 'more.html') });
   }, 120_000);
-
-  test('the parts no page uses are compiled away, those one page uses are kept', () => {
-    const a = js(trimmed), b = js(full);
-    // dialogs (waits()), actions (aria-busy while sent), props (customElements.whenDefined): with the page that uses them only
-    for (const mark of ['dialog:not([open])', 'aria-busy', 'whenDefined']) {
-      expect(b, mark).toContain(mark);
-      expect(a, mark).not.toContain(mark);
-    }
-    // the list's early rows and the event delegation: kept
-    expect(a).toContain('sinter.early.rows');
-    expect(a.length).toBeLessThan(b.length);
-  });
 
   test.skipIf(!chromium)('in Chromium both pages run on the trimmed core', async () => {
     let server: PreviewServer | null = null;

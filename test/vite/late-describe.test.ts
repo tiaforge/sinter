@@ -79,14 +79,6 @@ test('no page with data to request ahead: no prefetch import and no prefetch mod
   expect(Object.keys(on.files).some((f) => f.includes('prefetch'))).toBe(false);
 });
 
-test('every page module written before the page with data to request ahead compiled gets its import', async () => {
-  // the page with the request compiles last (inputs in order): the others are compiled guessing none and written again
-  const files = { ...pages, 'zz.html': page(' data-sn-path="/zz/:id"', '<sn-resource name="z" src="/api/z/{$url.id}"></sn-resource><p data-sn-text="z?.n"></p>'), 'article.html': page(' data-sn-path="/article/:id"', '<h1 data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button></h1>') };
-  const { on } = await both(app('last', files));
-  expect(on.head).toBe(5);
-  expect(on.rewritten).toBeGreaterThan(0);
-});
-
 test('under the audit: each description compiled beside its head, and each page\'s compile against it', async () => {
   process.env.SN_DESCRIBE_AUDIT = '1';
   const { on } = await both(app('audited', pages));

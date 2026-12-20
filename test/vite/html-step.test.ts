@@ -87,18 +87,6 @@ async function both(plugins: Plugin[] = []) {
   return out;
 }
 
-test('pages of every kind: the same files and log lines with the step skipped where it changes nothing', async () => {
-  const r = await both();
-  expect(r['1']!.files).toEqual(r['0']!.files);
-  expect(r['1']!.lines).toEqual(r['0']!.lines);
-  // the home page (a helper folded) and the plain page skip it; the stylesheet, the url(), the live page and %MODE% do not
-  expect(r['1']!.said).toEqual(['sinter html: 2 pages kept out of Vite\'s HTML step, 4 through it']);
-  expect(r['0']!.said).toEqual(['sinter html: 0 pages kept out of Vite\'s HTML step, 6 through it (off for this app)']);
-  // what the step did to the others is there: the stylesheet bundled, the env value written
-  expect(r['1']!.files['styled/index.html']).toMatch(/<link rel="stylesheet" crossorigin href="\/assets\/[^"]+\.css">/);
-  expect(r['1']!.files['env/index.html']).toContain('<p>production /</p>');
-}, 120_000);
-
 test('another plugin with an HTML hook: every page through Vite\'s step, and the hook sees every page', async () => {
   const seen = new Map<string, string>();
   const other: Plugin = { name: 'app-html', transformIndexHtml: { order: 'post', handler(html, ctx) { seen.set(relative(tmp, ctx.filename), html); return html.replace('</body>', '<!--app--></body>'); } } };

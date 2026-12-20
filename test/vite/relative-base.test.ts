@@ -11,7 +11,6 @@ import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { chromium } from '../browser.js';
 import sinter from '../../src/vite.js';
-import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -43,16 +42,11 @@ test('a relative base: every image URL resolves from its page or stylesheet', as
   // the post is a directory's index (blog/post/index.html): one folder deeper
   expect(post).toMatch(/<img src="\.\.\/\.\.\/assets\/photo-1200-[\w-]+\.jpg"/);
   // sinter's own scripts too, and the page bundle is async
-  if (resolvedBackend() == 'next') {
-    // the next back end: the draw script in the HTML, and the first-render and rest scripts in its templates (cloned
-    // in: no script URL from a string), each URL from where the page is written, not from its source file
-    expect(post).toMatch(/<script async src="\.\.\/\.\.\/assets\/blog-post-draw-[\w-]+\.js"><\/script>/);
-    expect(post).toMatch(/<template id="sn-f"><script async src="\.\.\/\.\.\/assets\/blog-post-[\w-]+\.js"><\/script><\/template>/);
-    expect(post).toMatch(/<template id="sn-r"><script async fetchpriority="low" src="\.\.\/\.\.\/assets\/blog-post-rest-[\w-]+\.js"><\/script><\/template>/);
-  } else {
-    expect(post).toMatch(/<script src="\.\.\/\.\.\/assets\/sinter-head-[\w-]+\.js"><\/script>\s*<script src="\.\.\/\.\.\/assets\/blog-post-head-[\w-]+\.js"><\/script>/);
-    expect(post).toMatch(/<script type="module" crossorigin src="\.\.\/\.\.\/assets\/post-[\w-]+\.js" async>/);
-  }
+  // the draw script in the HTML, and the first-render and rest scripts in its templates (cloned in: no script URL from
+  // a string), each URL from where the page is written, not from its source file
+  expect(post).toMatch(/<script async src="\.\.\/\.\.\/assets\/blog-post-draw-[\w-]+\.js"><\/script>/);
+  expect(post).toMatch(/<template id="sn-f"><script async src="\.\.\/\.\.\/assets\/blog-post-[\w-]+\.js"><\/script><\/template>/);
+  expect(post).toMatch(/<template id="sn-r"><script async fetchpriority="low" src="\.\.\/\.\.\/assets\/blog-post-rest-[\w-]+\.js"><\/script><\/template>/);
   for (const [file, text] of [['index.html', html], ['blog/post/index.html', post]] as const) {
     const list = urls(text);
     expect(list.length).toBeGreaterThan(2);
@@ -85,8 +79,8 @@ test('a relative base: every image URL resolves from its page or stylesheet', as
       loaded: performance.getEntriesByType('resource').map((e) => e.name.slice(e.name.lastIndexOf('/') + 1)),
     }));
     expect(r.img).toBeGreaterThan(0);
-    // (next: the draw script loads the first-render script, which loads the rest module: each by a URL from the page)
-    const own = resolvedBackend() == 'next' ? /^blog-post-rest-[\w-]+\.js$/ : /^blog-post-head-[\w-]+\.js$/;
+    // (the draw script loads the first-render script, which loads the rest module: each by a URL from the page)
+    const own = /^blog-post-rest-[\w-]+\.js$/;
     expect(r.loaded.some((n) => own.test(n)), r.loaded.join(', ')).toBe(true);
     expect(await tab.evaluate(() => document.querySelector('p')!.textContent)).toBe('early');
     expect(r.failed).toEqual([]);

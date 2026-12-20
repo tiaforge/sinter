@@ -12,14 +12,11 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { Browser, Page } from 'playwright';
 import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
-import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const dir = mkdtempSync(join(tmpdir(), 'sinter-swap-abort-'));
 const out = join(dir, 'dist');
-/** the next back end opens a page's streams from its first-render file, which a swap runs as it prepares; main at its mount */
-const NEXT = resolvedBackend() == 'next';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const page = (body: string, head = '') => `<!doctype html><html><head><meta charset="utf-8"><title>x</title>${head}</head><body>\n${body}\n</body></html>\n`;
 
@@ -97,7 +94,8 @@ async function heldSwap(start: string): Promise<{ p: Page; errors: string[] }> {
   await p.click('#b', { noWaitAfter: true });
   // the swap waits for b's stylesheet; b's file ran: its stream opened (after a frame and a task)
   expect(await until(() => held.length > 0)).toBe(true);
-  if (NEXT) expect(await until(() => open('/s1') === 1)).toBe(true);
+  // (a page opens its streams from its first-render file, which a swap runs as it prepares)
+  expect(await until(() => open('/s1') === 1)).toBe(true);
   return { p, errors };
 }
 
@@ -129,7 +127,8 @@ test.skipIf(!chromium)('a swap aborted by Back: the stream its next page opened 
   await sleep(800);
   await p.click('#b', { noWaitAfter: true });
   expect(await until(() => held.length > 0)).toBe(true);
-  if (NEXT) expect(await until(() => open('/s1') === 1)).toBe(true);
+  // (a page opens its streams from its first-render file, which a swap runs as it prepares)
+  expect(await until(() => open('/s1') === 1)).toBe(true);
   await p.evaluate(() => history.back());
   await p.waitForSelector('#dp', { state: 'attached', timeout: 5000 });
   expect(await until(() => open('/s1') === 0)).toBe(true);

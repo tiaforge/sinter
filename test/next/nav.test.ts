@@ -1,5 +1,5 @@
-// The navigation chain on the next back end (rt/nav.ts): test/behaviour/navigate-commit.test.ts with app code's
-// `navigate()` as a next build gives it (api.ts, the plugin's alias of `@tiaforge-ui/sinter`), not main's runtime's.
+// The navigation chain on the next back end (rt/nav.ts), with app code's `navigate()` as a build gives it (api.ts, the
+// plugin's alias of `@tiaforge-ui/sinter`).
 // `navigate()` to this page with another query, with the Navigation API, where the browser commits the URL only
 // after the intercepted navigation's handler has started: `$url` is read from the navigation's destination.
 import { afterEach, beforeEach, expect, test } from 'vitest';

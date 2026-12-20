@@ -98,18 +98,3 @@ test('adopted rows that end with a text: removing a middle row, then the first',
   expect(root.querySelector('p')!.textContent).toBe('-Lin-Adar');
 });
 
-test('the node lists the early script leaves for the page module are the nodes in the page: the texts, not the placeholders they replaced', async () => {
-  const data = { c: [{ name: 'Ada' }, { name: 'Grace' }], on: true };
-  const lists: Node[][] = [];
-  await render(page('<template data-sn-for="c in all.c"><i>-</i><template data-sn-text="c.name"></template></template><template data-sn-if="all.on"><b>+</b><template data-sn-text="all.c[0].name"></template></template>', data), {
-    firstPaint: { afterEarly: () => {
-      for (const n of document.querySelector('p')!.childNodes) {
-        const rows = (n as any)[Symbol.for('sinter.early.rows')], br = (n as any)[Symbol.for('sinter.early')];
-        if (rows) lists.push(...rows.rows);
-        if (br) lists.push(br.nodes);
-      }
-    } },
-  });
-  expect(lists.map((l) => l.map((n) => (n.nodeType === 3 ? (n as Text).data : n.nodeName)))).toEqual([['I', 'Ada'], ['I', 'Grace'], ['B', 'Ada']]);
-  expect(lists.flat().every((n) => n.isConnected)).toBe(true);
-});

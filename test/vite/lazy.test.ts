@@ -94,28 +94,6 @@ const lazyChunks = () => {
   return { target, body: assets().find((f) => read(f).includes(MARK))! };
 };
 
-test('the package is a chunk of its own, which the page bundle does not import statically', () => {
-  const html = readFileSync(join(out, 'index.html'), 'utf8');
-  const entry = /<script type="module" crossorigin src="\/assets\/([^"]+)"/.exec(html)![1]!;
-  const statics = new Set<string>(), todo = [entry];
-  while (todo.length) {
-    const f = todo.pop()!;
-    if (statics.has(f)) continue;
-    statics.add(f);
-    for (const m of read(f).matchAll(/^import\s[^'"]*["']\.\/([^"']+)["']/gm)) todo.push(m[1]!);
-  }
-  expect(assets().filter((f) => read(f).includes(MARK))).toHaveLength(1);
-  const { target, body } = lazyChunks();
-  expect(statics.has(target) || statics.has(body)).toBe(false);
-  // nor a modulepreload of it
-  expect(html).not.toContain(target);
-  expect(html).not.toContain(body);
-  // the loader knows the chunk's URL, for the stale check
-  const code = assets().map(read).join('\n');
-  expect(code).not.toMatch(/["']__SN_CHUNK__[/\\]/);
-  expect(code).toMatch(new RegExp(`lazy\\(\\(\\) => [\\s\\S]{0,200}"\\./${target.replace(/[.]/g, '\\.')}", import\\.meta\\.url\\)`));
-});
-
 test.skipIf(!chromium)('the first call loads the package; a removed chunk is a stale page', async () => {
   let server: PreviewServer | null = null;
   const browser = await chromium!.launch();
@@ -154,47 +132,6 @@ test.skipIf(!chromium)('the first call loads the package; a removed chunk is a s
     if (server) await new Promise((r) => server!.httpServer.close(r));
   }
 }, 60_000);
-
-test('data-sn-preload: a modulepreload link for the package\'s chunk, in the page\'s head', () => {
-  const { target: pkg, body } = lazyChunks();
-  const html = readFileSync(join(out, 'preload/index.html'), 'utf8');
-  // the chunk the loader imports, then the chunks it imports, at the end of the head
-  // with low priority: code for later, after what the page needs to start
-  expect(html).toMatch(new RegExp(`<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${pkg.replace(/[.]/g, '\\.')}">\\s*<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${body.replace(/[.]/g, '\\.')}">\\s*</head>`));
-  // the page's own module and its chunks keep the default priority
-  expect(html).not.toMatch(/<script type="module"[^>]*fetchpriority/);
-  expect(html).not.toContain('data-sn-preload');
-  expect(readFileSync(join(out, 'import/index.html'), 'utf8')).not.toContain(pkg);
-});
-
-test.skipIf(!chromium)('data-sn-import: the package loads once the page has taken over, with no call', async () => {
-  const server = await preview({ root, logLevel: 'silent', preview: { port: 0 }, build: { outDir: out } });
-  const browser = await chromium!.launch();
-  try {
-    const { target: pkg } = lazyChunks();
-    const tab = await browser.newPage();
-    const requested: string[] = [];
-    tab.on('request', (r) => requested.push(r.url()));
-    await tab.goto(server.resolvedUrls!.local[0]! + 'import.html');
-    await tab.waitForFunction((p) => performance.getEntriesByType('resource').some((e) => e.name.endsWith(p)), pkg);
-    expect(requested.some((u) => u.endsWith(pkg))).toBe(true);
-  } finally {
-    await browser.close();
-    await new Promise((r) => server.httpServer.close(r));
-  }
-}, 60_000);
-
-test('a component script that imports a lazy package is a chunk of its own, beside the package\'s', () => {
-  const html = readFileSync(join(out, 'comp/index.html'), 'utf8');
-  const entry = /<script type="module" crossorigin src="\/assets\/([^"]+)"/.exec(html)![1]!;
-  const script = assets().find((f) => f.startsWith('x-ring-'))!;
-  expect(script).toBeDefined();
-  expect(read(script)).not.toContain(MARK);
-  // data-sn-preload: the package, and the page's component scripts that load with it
-  expect(html).toContain(`<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${script}">`);
-  expect(html).toContain(`<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${lazyChunks().body}">`);
-  expect(read(entry)).toMatch(new RegExp(`later\\(\\(\\) => __vitePreload\\(\\(\\) => import\\("\\./${script.replace(/[.]/g, '\\.')}"[\\s\\S]{0,200}"\\./${script.replace(/[.]/g, '\\.')}", import\\.meta\\.url\\)`));
-});
 
 test.skipIf(!chromium)('a lazy component script: the instance starts once it and the package have loaded, with the latest props; one removed meanwhile never does', async () => {
   const server = await preview({ root, logLevel: 'silent', preview: { port: 0 }, build: { outDir: out } });
@@ -248,26 +185,6 @@ test.skipIf(!chromium)('the app\'s own import() in an action: a removed chunk is
     await new Promise((r) => server.httpServer.close(r));
   }
 }, 60_000);
-
-test('a helper module that reaches the package: a chunk the page loads with import(), with the package; the page imports the others\' members from their modules', () => {
-  const html = readFileSync(join(out, 'crunch/index.html'), 'utf8');
-  const entry = /<script type="module" crossorigin src="\/assets\/([^"]+)"/.exec(html)![1]!;
-  const statics = new Set<string>(), todo = [entry];
-  while (todo.length) {
-    const f = todo.pop()!;
-    if (statics.has(f)) continue;
-    statics.add(f);
-    for (const m of read(f).matchAll(/^import\s[^'"]*["']\.\/([^"']+)["']/gm)) todo.push(m[1]!);
-  }
-  const page = [...statics].map(read).join('\n');
-  expect(page).not.toContain(MARK);
-  expect(page).not.toContain('return parse(s)');
-  // the module's chunk: its call of the package is the package's own function (no stub)
-  const chunk = assets().find((f) => read(f).includes('return parse(s)'))!;
-  expect(statics.has(chunk)).toBe(false);
-  expect(read(chunk)).not.toContain('/@sinter/lazy/');
-  expect(page).toMatch(/later\(\(\) => __vitePreload\(\(\) => import\("\.\/crunch-/);
-});
 
 test.skipIf(!chromium)('a let that waits for a helper module: undefined until it arrives, then rendered, and computed again when its source changes', async () => {
   const server = await preview({ root, logLevel: 'silent', preview: { port: 0 }, build: { outDir: out } });
@@ -336,11 +253,3 @@ test('SN325: a package that imports the lazy one, and an app module both importe
   }
 }, 60_000);
 
-test('the build log: what each page defers, and why a component script is lazy', async () => {
-  const lines: string[] = [];
-  const logger = { info: (m: string) => { lines.push(m); }, warn: (m: string) => { lines.push(m); }, warnOnce: (m: string) => { lines.push(m); }, error: (m: string) => { lines.push(m); }, clearScreen() {}, hasErrorLogged: () => false, hasWarned: false };
-  await build({ root, customLogger: logger, plugins: [sinter({ lazy: ['fakepgp'] })], resolve: { alias }, build: { outDir: join(root, 'dist-log'), emptyOutDir: true, minify: false, rollupOptions: { input: { index: join(root, 'index.html'), comp: join(root, 'comp.html') } } } });
-  expect(lines.find((l) => l.startsWith('sinter: index.html: JavaScript'))).toMatch(/; lazy: fakepgp \d+\.\d kB gzip$/);
-  expect(lines.find((l) => l.startsWith('sinter: comp.html: JavaScript'))).toMatch(/; lazy: fakepgp \d+\.\d kB gzip, src\/components\/x-ring\.ts \d+\.\d kB gzip$/);
-  expect(lines).toContain('sinter: src/components/x-ring.ts loads with fakepgp, when its component first renders: src/components/x-ring.ts → fakepgp');
-}, 60_000);

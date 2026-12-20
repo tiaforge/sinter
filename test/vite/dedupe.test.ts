@@ -9,7 +9,6 @@ import { createServer } from 'vite';
 import { afterAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 import { rtFile } from '../../src/next/build/plugin.js';
-import { resolvedBackend } from '../../src/next/backend.js';
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'sinter-dedupe-')));
 const app = join(base, 'app'), lib = join(base, 'lib');
@@ -39,8 +38,8 @@ const resolved = async (plugins: unknown[]) => {
 test("a linked library's import of sinter resolves to the app's copy", async () => {
   // without the plugin, the library's own copy (the bug)
   expect(await resolved([])).toBe(join(lib, 'node_modules/@tiaforge-ui/sinter/index.js'));
-  // (the next back end: the app-facing API is its runtime's api module, for the app and every library alike)
-  expect(await resolved([sinter()])).toBe(resolvedBackend() == 'next' ? realpathSync(rtFile('api')!) : join(app, 'node_modules/@tiaforge-ui/sinter/index.js'));
+  // (the app-facing API is the runtime's api module, for the app and every library alike)
+  expect(await resolved([sinter()])).toBe(realpathSync(rtFile('api')!));
 });
 
 test("the app's own dedupe list is kept", async () => {

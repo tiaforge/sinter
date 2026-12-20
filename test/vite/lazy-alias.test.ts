@@ -9,7 +9,6 @@ import { join, resolve } from 'node:path';
 import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
-import { resolvedBackend } from '../../src/next/backend.js';
 
 const src = resolve(__dirname, '../../src');
 const root = mkdtempSync(join(tmpdir(), 'sinter-lazy-alias-'));
@@ -45,20 +44,6 @@ beforeAll(async () => {
 const assets = () => readdirSync(join(out, 'assets')).filter((f) => f.endsWith('.js'));
 const read = (f: string) => readFileSync(join(out, 'assets', f), 'utf8');
 
-test('helper modules that reach the package through an alias or a .mts file load whole with it, as through a relative import', () => {
-  const html = readFileSync(join(out, 'index.html'), 'utf8');
-  const entry = /<script type="module" crossorigin src="\/assets\/([^"]+)"/.exec(html)![1]!;
-  const page = read(entry);
-  expect(page).toMatch(/later\(\(\) => __vitePreload\(\(\) => import\("\.\/via-alias-/);
-  expect(page).toMatch(/later\(\(\) => __vitePreload\(\(\) => import\("\.\/via-mts-/);
-  // their calls of the package are its own functions, no stubs
-  for (const tag of ['ALIAS_', 'MTS_']) {
-    const chunk = assets().find((f) => read(f).includes(tag))!;
-    expect(chunk).toBeDefined();
-    expect(read(chunk)).not.toContain('/@sinter/lazy/');
-  }
-});
-
 test('a component script that reaches the package through an alias loads with it, and data-sn-preload preloads it', () => {
   const html = readFileSync(join(out, 'comp/index.html'), 'utf8');
   const script = assets().find((f) => f.startsWith('x-ring-'))!;
@@ -66,5 +51,5 @@ test('a component script that reaches the package through an alias loads with it
   expect(read(script)).not.toContain(MARK);
   // (the next back end preloads after `load`: an inert link its first-render script makes a modulepreload then,
   // next/build/preload.ts)
-  expect(html).toContain(resolvedBackend() == 'next' ? `<link data-sn-late href="/assets/${script}">` : `<link rel="modulepreload" crossorigin fetchpriority="low" href="/assets/${script}">`);
+  expect(html).toContain(`<link data-sn-late href="/assets/${script}">`);
 });

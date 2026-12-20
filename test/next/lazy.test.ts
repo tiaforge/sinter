@@ -1,6 +1,5 @@
 // Component scripts (rt/components.ts), lets that wait for a lazy helper module and lazy packages (rt/lazy.ts), and
-// helpers the server runs (rt/computed.ts), on the next back end (task 1.18). The behaviour tests that need handlers
-// (task 1.10) or embedded data (phase 2) are listed in test/next/skips.ts; these cover what does not.
+// helpers the server runs (rt/computed.ts), on the next back end (task 1.18).
 import { afterEach, describe, expect, test } from 'vitest';
 import { render } from '../../src/testing/index.js';
 import { Component as MainComponent } from '../../src/components.js';
