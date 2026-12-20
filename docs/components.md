@@ -28,8 +28,8 @@ every page:
 ```
 
 The compiler expands each use at build time. After expansion, the component's markup is page markup:
-it renders in the first frame like the rest of the page (build-time constants, the early script,
-embedded data), and the page module adopts it. Nothing hydrates it, and a component costs nothing at
+it renders in the first frame like the rest of the page (build-time constants, the draw script,
+embedded data), and the page's first render adopts it. Nothing hydrates it, and a component costs nothing at
 runtime.
 
 ## The file
@@ -353,27 +353,27 @@ An action on the tag can be triggered by the component's event: `data-sn-trigger
 `then` and `catch` ([actions](actions.md#optimistic-updates)). The page needs no state or hidden `run()` target to carry
 the detail across.
 
-## Leaving a component out of the early script
+## Leaving a component out of the first frame
 
-Every component renders in the first frame by default: the early script renders its bindings as the
-page is parsed. A use that can accept the layout changing when it renders (a widget below the fold, a
-sidebar box) can opt out on its tag, so the early script stays small:
+<a id="leaving-a-component-out-of-the-early-script"></a>
+
+Every component renders in the first frame by default: the page's draw script draws its bindings once the page is
+parsed. A use that can accept the layout changing when it renders (a widget below the fold, a sidebar box), or that
+must not show before the runtime, can opt out on its tag:
 
 ```html
 <tag-cloud data-sn-early="off" data-sn-with="{ tags }"></tag-cloud>
 ```
 
-That use's bindings are left out of the early script, at any depth (components inside it too, not the
-slot content the tag passes in), and render when the page module runs. Other uses of the component
-still render early. Build-time constants are still written into the HTML; they cost no script.
-`<sn-component>` takes it too.
+That use's bindings are left out of the draw, at any depth (components inside it too, not the slot content the tag
+passes in), and render when the first-render file runs. Other uses of the component are still drawn. Build-time
+constants are still written into the HTML; they cost no script. `<sn-component>` takes it too. A use left out also
+keeps what it calls (a helper, an early renderer and what they import) out of the page's draw script, which counts
+toward the [first-paint budget](first-paint.md#size).
 
-On the next back end (`sinter({ backend: 'next' })`) the page's draw file leaves such a use out of the
-first frame the same way. Its draw renders what main's early script could not (a resource's data, a
-component with a script), so a use that had the attribute for that reason no longer needs it: when the
-attribute leaves the draw with nothing to paint, the build and the dev server warn (`SN551`), as the
-first frame then waits for the first-render file. Remove the attribute, or keep it where the use must
-not paint before the runtime.
+The draw renders a resource's data and a component with a script, so the attribute is rarely needed for those. When
+it leaves the draw with nothing to paint, the build and the dev server warn (`SN551`): the first frame then waits for
+the first-render file. Remove the attribute, or keep it where the use must not paint before the runtime.
 
 ## Styles
 
@@ -462,15 +462,15 @@ per instance, on the instance's root, with `connected()`, `propsChanged()` and `
 
 ## Early renderers
 
-A script runs in the page module, after the first paint. A component whose script builds what it shows (its root
+A script runs with the page's code, after the first paint. A component whose script builds what it shows (its root
 is empty in the markup: a document renderer, a highlighted code block) is painted empty first and filled at mount,
-which moves everything after it. Where the use's props are known before the page module loads (constants, the
-URL, [embedded data](first-paint.md#embedded-data)), the component can render in the first paint instead, with an
+which moves everything after it. Where the use's props are known before the page's code runs (constants, the
+URL, [embedded data](first-paint.md#embedded-data)), the component can render in the first frame instead, with an
 early renderer: a module beside the script, `<name>.early.ts` (or `.js`, `.mts`, `.mjs`), whose default export
 fills the root from the props:
 
 ```ts
-// src/components/doc-fast.early.ts: no import of './doc-fast.html' or of the runtime, to keep the early file small
+// src/components/doc-fast.early.ts: no import of './doc-fast.html' or of the runtime, to keep the draw script small
 import { build } from '../doc-build.js';
 import type { Doc } from '../sinter.types.js';
 
@@ -488,36 +488,35 @@ export class DocFast extends DocFastComponent {
 }
 ```
 
-- **Only where it is used.** The early script runs it for a use whose props the early script knows, as it would
-  any binding (in the page, or in a branch or row it renders), once the parser has closed the root, with the props
-  the page module will pass. In a branch or a row the root is not in the document yet: the early script fills each
-  row before it inserts them all, so the renderer cannot measure the root or look up from it. The module is bundled into the early files of those pages alone; other pages, and
-  pages whose use of it waits for data, do not carry it.
+- **Only where it is drawn.** The page's [draw script](first-paint.md#what-runs-before-the-first-paint) runs it
+  where it draws the use (in the page, or in a branch or row it draws), with the props the first render will pass.
+  In a branch or a row the root may not be in the document yet, so the renderer must not measure the root or look
+  up from it. While a resource the props read is still loading it is not run, and a use whose props the build knows
+  will wait for data does not bundle it. The module is in the draw scripts of the pages that draw a use, and in no
+  other file: other pages do not carry it.
+- **It does not block the parse.** The draw script is `async`: the page's static HTML can paint before it, and the
+  content follows when the draw runs. On a page that embeds its data, the largest paint can come a little later than
+  with no renderer, but nothing moves. What the renderer imports counts toward the page's
+  [first-paint budget](first-paint.md#size) (RealWorld's article with embedded data: `md.parse` and the renderer,
+  about 23 kB gzip).
 - **Adoption.** `this.early` is `true` when the early renderer filled this instance's root: the script then keeps
-  what is there instead of building it again (the page module's props come from the same data). It is `false`
-  when the early script did not run it: the data was not in the page (a placeholder the server left empty, a
-  visitor with a token, whose data the browser requests), a [swap](navigation.md#swaps), which runs no head
-  script, or a renderer that returned `false` or threw (reported). It is `false` too when the script loads with a
+  what is there instead of building it again (the first render's props come from the same data). It is `false`
+  when the draw did not run it: the data was not there (a placeholder the server left empty, a visitor with a token,
+  whose data the browser requests), a [swap](navigation.md#swaps), which draws nothing, or a renderer that returned
+  `false` or threw (reported). It is `false` too when the script loads with a
   [lazy package](lazy.md#component-scripts) and a prop changed while it was on its way: the instance starts with the
-  props of the moment it arrives, and the root holds what was built from earlier ones.
-- **Small and self-contained.** It is in the page's early file, which blocks the parse: import only what it needs
-  to render (the same builder as the script, not the script, its `.html` base class or the runtime). Modules it
-  shares with the script are [own copies](first-paint.md#own-copies). A copy of `attrAllowed` there has not seen
+  props of the moment it arrives, and the root holds what was built from earlier ones. A branch the cache or an
+  early response draws, holding a component with a script, is left to the runtime, renderer or not.
+- **Self-contained.** Import only what it needs to render (the same builder as the script, not the script, its
+  `.html` base class or the runtime). Modules it shares with the script are downloaded twice, once in the draw
+  script and once with the page's code, and are separate instances. A copy of `attrAllowed` there has not seen
   the app's `configure({ urlSchemes })`: a renderer that left an attribute out for that reason returns `false`,
   and the script renders at mount.
-- **The next back end** (`SINTER_BACKEND=next`) has no early file: the page's draw script, which draws the first
-  frame before the runtime loads, runs the renderer where it draws the use (a resource the props read still
-  loading: not run), and only those pages' draw scripts carry it and what it imports (RealWorld's article with
-  embedded data: md.parse and the renderer, +23 kB gzip). The cache's and an early response's drawing of a branch
-  holding a component's script is the runtime's, renderer or not. `this.early` is the same.
 - **What it writes** is held to the rules of a script that builds elements ([islands.md](islands.md)):
   `createElement`, text nodes, `attrAllowed` for URL attributes. It runs once, keeps no listeners and writes only
   the root's children.
 
-A component with a script whose root is empty, no early renderer, and a use whose props the early script knows
-is `SN543` (not one whose root is `hidden`, which shows nothing, nor one whose script writes no content: no
-DOM-writing call and its root passed to no function, such as a handle that only listens). `<md-doc>` of [sinter-markdown](../packages/sinter-markdown/docs/markdown.md) renders an embedded
-document this way.
+`<md-doc>` of [sinter-markdown](../packages/sinter-markdown/docs/markdown.md) renders an embedded document this way.
 
 ## Choosing how it renders, per use: `$build` and `$slots`
 
@@ -599,10 +598,10 @@ tree, a nested menu.
 - Every cycle must pass through a `data-sn-for` or `data-sn-if` template, because only data ends it. A
   cycle that does not is a build error (`SN306`) showing it; the rule covers mutual recursion too (A uses
   B, B uses A).
-- The compiler compiles the component once, as a shared definition: a `<template>` in the `<head>`, so
-  the parser has it before the body (at the end of the body when nothing renders it before the first
-  paint). Each inner use is an instance of it, created per item as `data-sn-for` creates rows. The
-  early script clones it too: a tree in embedded data is in the first frame at any depth.
+- The compiler compiles the component once, as a shared definition: a `<template>` at the end of the
+  page's body, with the page's other templates ([first paint](first-paint.md#templates-at-the-end-of-the-body)).
+  Each inner use is an instance of it, created per item as `data-sn-for` creates rows. The draw script
+  clones it too: a tree in embedded data is in the first frame at any depth.
 - Over constants (a literal, a `file:` resource, state nothing writes), the tree is expanded at build
   time instead, one copy of the markup per node, and the shared definition leaves the page when no
   instance is left to render from it ([static pages](static-pages.md#what-is-static)). Its fills are
@@ -662,7 +661,7 @@ A list of mixed blocks (a CMS page, dashboard widgets, a form builder) picks a c
     <template data-sn-else><template data-sn-text="n.value"></template></template>
   </template>
   ```
-- Each candidate compiles to a shared definition in the head (as for [recursion](#a-component-inside-itself)).
+- Each candidate compiles to a shared definition, a template at the end of the body (as for [recursion](#a-component-inside-itself)).
   Over constant props, the candidate each use renders is expanded at build time in its place, and a
   candidate nothing renders is not in the page.
   A convention or a map compiles only its candidates; a helper compiles every component of the app,
@@ -674,7 +673,8 @@ A list of mixed blocks (a CMS page, dashboard widgets, a form builder) picks a c
 ## Lists and branches in the page
 
 A `data-sn-for`, a `data-sn-if` (with its `data-sn-else`), a component used inside itself and a
-`<sn-component use>` render between two comments, and their templates are in the head. A row or branch
+`<sn-component use>` render between two comments, and their templates are at the end of the body (or, for
+what only an interaction opens, built by the rest file). A row or branch
 whose whole content is one branch or choice (a component whose root is a slot or a choice, a loop's row that
 is one `if`/`else`) has no comments of its own: what it renders stands in its place, an empty comment while
 that is nothing. A row or branch that is one text is that text node:

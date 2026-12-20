@@ -194,7 +194,7 @@ await advance(30_000);            // runs a refresh="30s" resource
 
 ## firstPaint
 
-`firstPaint(html, options)` shows the page as the browser does before the page module runs: build-time values written into the HTML, then what the page's draw script draws. Nothing is mounted, so bindings that wait for data stay as the HTML has them. It returns `{ root, html }`.
+`firstPaint(html, options)` shows the page as the browser does before the first-render file runs: build-time values written into the HTML, then what the page's draw script draws. Nothing is mounted, so bindings that wait for data stay as the HTML has them. It returns `{ root, html }`.
 
 ```js
 import { firstPaint, memoryStorage } from '@tiaforge-ui/sinter/testing';

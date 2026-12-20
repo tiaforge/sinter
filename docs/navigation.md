@@ -68,6 +68,8 @@ the data that page loads first. The next page shows it at its first paint, then 
 - **Requests** go through your middleware (auth headers apply) with low priority. A failed one is
   dropped and never triggers `onUnauthorized` or a login redirect. Any mutation discards what was
   prefetched.
+- **Not on pages that swap:** with [swaps](#swaps) on, a link between two pages that swap asks for no next-page
+  data: the swap requests the next page's data itself as it starts, and both would compete.
 - **Off:** `sinter({ prefetch: { data: false } })`, or `prefetch: false` for this and the Speculation Rules below; for one page, see [Opting a page out](#opting-a-page-out).
 - **Testing:** `render(html, { pages: { 'article.html': articleHtml } })`.
 
@@ -110,7 +112,7 @@ is prerendered when:
   `<script>` of its own other than data (JSON, JSON-LD, an import map);
 - it is not `<html data-sn-prefetch="off">` (that page is in no rule at all), and with swaps on it is a page
   that does not swap (those are in no rule either);
-- the app's modules every page runs (`sinter.config`, `sinter.early`, the helpers and actions modules,
+- the app's modules every page runs (`sinter.config`, the helpers and actions modules,
   and what they import) do nothing as they load: their top level only declares (functions, classes,
   constants from literals and functions, `import.meta.env`) and calls sinter's configuration
   (`configure()`, `header()`, `onUnauthorized()`, `loginRedirect()`, `memo()`), and a package they
@@ -289,7 +291,7 @@ this. `page(next)` stays for relative moves and buttons. A pager link should car
 Turned on for the whole app with `sinter({ swap: true })`. A link, `navigate()`, `location.assign()`, Back
 or Forward to another page of the app then fetches that page's HTML (the same request a page load sends:
 nothing changes on the server) and swaps it in: the body is replaced, the title and sinter's own head
-nodes are the new page's, its stylesheets come and the old page's go, and the new page's code mounts in
+nodes (its data, and what a layout's head slot renders for that page) are the new page's, its stylesheets come and the old page's go, and the new page's code mounts in
 the same step. Elements both pages mark with the same `data-sn-permanent` name are moved into the new
 page as they are:
 
@@ -304,7 +306,9 @@ page as they are:
 
 The sound plays on, the notes keep their text and the drawer stays open. A kept element may bind: the
 next page's code takes it over, so its bindings follow the new page (a prop the page passes, an active
-link), and its rendered rows and branches are adopted, not built again. What the old page's code held for
+link), and its rendered rows and branches are handed over as the same nodes, not built again, so focus, a
+selection, a scroll position or playing media inside a row stay. A branch the next page shows on the other side is
+replaced, and rows past the next page's items are removed. What the old page's code held for
 it starts again: its `data-sn-state` from its initial value (unless persisted), its resources, and its streams unless the next
 page declares the same URL ([sync.md](sync.md#connection-rules)).
 Write such an element once, in the layout or a component every page uses: the build checks that every
@@ -317,20 +321,22 @@ the document, as after a load. Each history entry keeps its scroll position, a
 link's `#hash` is scrolled to, and the new title is announced to screen readers.
 
 **What a swap does not do that a load does,** and which to check before turning swaps on:
-- The next page's inline and classic scripts do not run, and `load` and `DOMContentLoaded` do not fire
-  again (analytics that count loads count only the first). The build warns for such scripts in a
-  page's body (`SN540`). App modules run once per document: per-page work goes in a listener for
-  `sn-page`, which `document` gets after each page mounts, the first one included
-  (`e.detail.kind` is `load`, `push`, `replace` or `traverse`).
-- On the next back end (`backend: 'next'`), each page's script carries the app's modules. A module that
-  exports nothing (the config module, an island) runs once per document, as on a load. A module with
-  exports runs again for each page a swap brings in: state kept at its top level starts again, and
-  listeners or timers it sets at its top level are set again (the build warns, `SN549`: move that code
-  into an island). So does an island that imports a module keeping state of its own (a `Map`, a `let`, a
-  class), since run once it would see only the first page's copy of that module (`SN549` names it; keep
-  the state on the document, `globalThis.x ??= new Map()`). Keep per-page work in `sn-page`. Its swaps start once
-  the page's code has loaded after the first render (a link clicked before that loads the page), and not in
-  `vite dev`.
+- The next page's inline and classic scripts, and its same-origin module scripts, do not run, and `load` and
+  `DOMContentLoaded` do not fire again (analytics that count loads count only the first). The build warns for such
+  scripts in a page's body (`SN540`). Per-page work goes in a listener for `sn-page`, which `document` gets after
+  each page mounts, the first one included (`e.detail.kind` is `load`, `push`, `replace` or `traverse`).
+- Each page's code carries the app's modules. A module that exports nothing and does something at its top level
+  (an island, an analytics setup) runs once per document, as on a load. A module with exports runs again for each
+  page a swap brings in: state kept at its top level starts again, and listeners or timers it sets at its top level
+  are set again (the build and the dev server warn, `SN549`: move that code into a module that exports nothing,
+  imported from the config module). So does a module that exports nothing but imports a module keeping state of
+  its own (a `Map`, a `let`, a class), since run once it would see only the first page's copy of that module
+  (`SN549` names it; keep the state on the document, `globalThis.x ??= new Map()`). Keep per-page work in
+  `sn-page`.
+- Swaps start once the page's code has loaded the build's nav file, after its first render: a link clicked before
+  that loads the page. There are none in `vite dev`, where every navigation is a load. With the pointer resting on
+  a link for 65 ms (or the link pressed or focused), the next page's HTML is fetched ahead, once, and its code
+  preloaded.
 - Another origin's module scripts on the next page (an analytics beacon your CDN injects) run after the swap,
   once per document, with their `integrity` checked, as on a load. The swap does not wait for them, and one that
   does not load (blocked by an extension) does not stop it: only the app's own modules do. Under
@@ -352,12 +358,17 @@ link's `#hash` is scrolled to, and the new title is announced to screen readers.
   `then`, `catch`, write-through and sign-in redirect do not run, so a `then` that navigates can't move the
   visitor off the page they are on now. A write that fails is still reported to `onError`.
 
-**What stays a page load:** a page that answers with an error or something other than HTML, a page with
+**What stays a page load:** a page that answers with an error or something other than HTML, a page of a newer
+build than the one shown (its code is not on the build's list), with a relative `base` a page deeper in the site's
+folders than the one loaded (from there, the swaps reach the pages at its depth and above), a page with
 another CSP `<meta>`, `<base>` or language, a form's navigation, a link with `rel="external"`,
 `download` or another `target`, a reload, and anything where the browser has no Navigation API (or one without `sourceElement`: Chromium 102 to 134). Take a
 page out with `<html data-sn-swap="off">` (links to it load it, and links from it are page loads), and a
 single link with `<a data-sn-swap="off">`. The build lists the pages that swap: any other URL, such as an
 API's logout link, is the browser's.
+
+A swap that has to load its page instead starts the load at once and ends its own navigation quietly: it reports no
+error to the page or to error monitoring.
 
 Pages that ship no JavaScript stay without it unless they keep an element: a link to one swaps it in
 (requested once, nothing to mount); links from it, and Back and Forward from it, are page loads.
@@ -415,15 +426,17 @@ element it becomes on the detail page:
 - Style all morphs with `::view-transition-group(.sn-transition) { animation-duration: 300ms; }`
   (the names themselves are hashes).
 - **The element must be there at the page's first paint**, which is when the browser captures it.
-  When a morph is pending, sinter holds that paint until the page has mounted, but not until
-  responses arrive. Render the element from `$url`, `cache`, prefetched or embedded data. Back to a
+  When a morph is pending on a page load, the head file holds that paint until the page's draw script has
+  drawn (on a page with a draw script and a head file: CSS branches, a sign-in guard or an early request), but
+  not until responses arrive. Next-page data prefetched on hover is drawn then too. Render the element from `$url`, `cache`, prefetched or embedded data. Back to a
   list needs nothing: its rows come back as it was left ([Back and Forward](resources.md#back-and-forward)).
   A link to a list (not Back) morphs into it only with `cache` on its resource, or its rows arrive too
   late and it only fades.
-- One morph per navigation. Navigations sinter starts itself (a redirect) do not morph, except a swap
-  that loads its page instead: that load still morphs from the link's row. Not yet on the next back end
-  (the default): with swaps on, a page names its element on a load only once its code has run, so that
-  load, and Back or a link to a page off the swap list before then, may only fade.
+- One morph per navigation. Navigations sinter starts itself (a redirect) do not morph. A page without a
+  head file holds nothing, so a load of it morphs only if its code has run by the first paint; usually it
+  fades. That includes a swap that loads its page instead (an error page, `data-sn-swap="off"`): it fades
+  where the page has no head file. With swaps on, the page left names its element on a load only once its
+  code has fully loaded, so Back or a link to a page off the swap list before then may only fade.
 - **Reduced motion:** when the visitor's system asks for reduced motion (`prefers-reduced-motion: reduce`),
   nothing morphs. The fade is your CSS: temper's rule turns it off then too; without temper, put your
   `@view-transition` rule inside `@media (prefers-reduced-motion: no-preference) { … }`.

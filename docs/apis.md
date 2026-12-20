@@ -39,7 +39,7 @@ Without `apis` nothing changes: `src="/api/contacts"` is a same-origin URL, as b
 | `base` | The URL every path of the API is relative to: a same-origin path (`/api`) or an `https://` URL, without a trailing `/`. Left out, the spec's first `servers` URL. Written but `undefined` (an environment variable that is not set) is an error, not a fallback to the spec's server, which is often production. |
 | `openapi` | Local OpenAPI 3 files (JSON or YAML), one or a list. Optional. |
 | `credentials` | `'omit'`, `'same-origin'` (default) or `'include'`, for every request to the API. |
-| `headers` | Static headers for every request to the API. They are compiled into the page bundle: no secrets. |
+| `headers` | Static headers for every request to the API. They are compiled into the page's scripts: no secrets. |
 | `defaults` | What the spec's operations return, by `METHOD /path` as the spec writes it: `select`, `total`, `key`, `type`, and `query` (query parameters the spec leaves out). |
 | `operations` | Endpoints the spec does not have, with the same keys. |
 | `default` | `true`: paths without `api:` go to this API. With one API it is that one. |
@@ -99,23 +99,25 @@ would act on the whole list.
 A search or report endpoint that takes a request body. The body is sent as JSON, checked against
 the request schema, and the resource reloads when it changes; loads with the same URL and body
 share one request. A POST resource cannot have `cache`, `paginate` or `for`, and loads from the
-page module only: it is not preloaded, requested early, prefetched or embedded.
+page's code only: it is not preloaded, requested early, prefetched or embedded.
 
 ## Requests
 
 Every request to an API carries its `credentials` and `headers`: resources, actions, streams (where
-the transport allows headers), the next-page prefetch and the early file, whose response the page
-module takes when its request is the one the early file sent. A middleware that adds a header
+the transport allows headers), the next-page prefetch and the head file's early requests, whose response the page's
+code takes when its request is the one the head file sent. A middleware that adds a header
 still gets a request of its own (a dev warning says so); a token goes on the API instead ([a token](#a-token)).
 
 - A preload link (`<link rel="preload" as="fetch">`) cannot carry headers: a resource of an API with
-  `headers` gets none, and the early file's request (which sends them) is its first.
+  `headers` gets none, and the head file's request (which sends them) is its first.
   `credentials: 'include'` writes `crossorigin="use-credentials"`.
 - Early requests leave before request middleware runs. When the config module may change requests
   (`header()`, or a `request` middleware that does not pass the request on untouched; `onUnauthorized` does,
   [first paint](first-paint.md#request-middleware-and-sign-in) says what counts), nothing of an API without a `token` is requested early: a request
   without what the middleware adds would be refused and sent again ([first paint](first-paint.md#request-middleware-and-sign-in)).
-  An API with a `token` keeps its early requests whatever the middleware.
+  An API with a `token` keeps its early requests whatever the middleware, and so does every API when the config
+  module says what its middleware does with `configure({ early })`
+  ([first paint](first-paint.md#request-middleware-and-sign-in)).
 - The spec's `security` refines that per operation (the operation's, else the document's):
   - public (`security: []`) or a cookie (`apiKey` with `in: cookie`, `mutualTLS`): preloaded and requested
     early even with middleware, since what it adds does not change the answer;
@@ -123,13 +125,13 @@ still gets a request of its own (a dev warning says so); a token goes on the API
     view), so it is not preloaded when something may add one: a preload carries no token, and the browser
     hands its answer to the page's request, token or not;
   - a token the app adds (`http` bearer or basic, `apiKey` in a header or the query, OAuth): not
-    requested before the page module at all, as with `early="off"`, nor embedded by the server
+    requested before the page's code at all, as with `early="off"`, nor embedded by the server
     layers: an early request would be refused;
   - no `security`: the config decides, as without a spec.
-- With a `token` on the API: everything but public and cookie operations is requested early by the early file,
+- With a `token` on the API: everything but public and cookie operations is requested early by the head file,
   with the token, never by a preload link, and not embedded by the server layers (they have no visitor's token).
   An optional operation is the exception under `embed: true`: the server embeds its signed-out answer, which a
-  visitor with no token stored is shown in the first paint, with no request; with a token stored, the early file
+  visitor with no token stored is shown in the first paint, with no request; with a token stored, the head file
   requests it with the token and the page shows that answer instead (the embedded one is not used, early or at mount).
 - A session cookie needs none of this: the browser sends it with preloads and early requests. Prefer it
   to a token in localStorage when you control the API.
@@ -177,11 +179,13 @@ realworld: {
 What happens:
 
 - **Sent.** The token goes to that API's requests only (its origin and base), beside its static headers: resources,
-  actions, the next-page prefetch and the early file's requests, which send it the same way, so the page module takes
-  their responses. Operations the spec says need no token get it too when one is stored.
+  actions, the next-page prefetch and the head file's early requests, which send it the same way, so the page's code
+  takes their responses. Operations the spec says need no token get it too when one is stored.
 - **Signed out.** A GET whose operation needs the token is not sent while none is stored: its resource is loaded, empty
-  (`null` or `[]`), with `loadedAt` set, at mount. The early script knows it as well, so "signed out" is
-  `$meta.user.loadedAt && !user` in the first frame, with no request and no helper.
+  (`null` or `[]`), with `loadedAt` set, at mount. The draw script knows it as well, so "signed out" is
+  `$meta.user.loadedAt && !user` in the first frame, with no request and no helper. A `data-sn-if` over the token
+  itself is decided by the head file before the body is parsed
+  ([first paint](first-paint.md#branches-the-head-file-decides)).
 - **Stored.** After a 2xx of an operation in `from`, the token is stored. Between no token and one (signing in,
   signing out, a 401), what sinter stored for the previous visitor goes, as `clearStored()` does.
 - **401.** A 401 from the API clears the token (and the page-load cache, as on any 401). A resource that needs it then
@@ -193,8 +197,8 @@ What happens:
   stored, and the page's resources of those APIs load again, signed out (in an app without a token it does nothing). `data-sn-on-click="signOut(); navigate('/')"`.
 
 A middleware that only reads responses keeps the early requests: RealWorld's turns any 4xx from `GET /user` into a 401
-(the suite signs out on those), and the request the early file sent is still the one the page sends. One that changes
-a request the early file sent gets a request of its own, and a dev warning names it.
+(the suite signs out on those), and the request the head file sent is still the one the page sends. One that changes
+a request the head file sent gets a request of its own, and a dev warning names it.
 
 The token never appears in the HTML or the bundle; only its storage key does. It is sent to no other origin. A
 token in localStorage is readable by any script on the page: where the API is yours, a session cookie (`HttpOnly`,
@@ -208,12 +212,11 @@ token in localStorage is readable by any script on the page: where the API is yo
 ```
 
 `data-sn-signed-in` on a page's `<html>`, or its layout's tag, sends a visitor with no token stored to the API's
-`signIn`, with the return URL, in the current history entry. A value is a condition over `$url` only. The early
-script does it before anything paints (nothing is requested, the page module does not mount); the page module does
-it at mount without one (`firstPaint: false`, a swap to the page), after a 401 that took the token, and when a
-`$url` change makes the condition true. `signOut()` leaves the visitor to the handler, which navigates on. A
+`signIn`, with the return URL, in the current history entry. A value is a condition over `$url` only. The head
+file does it before anything paints (nothing is requested or drawn, the page's code does not mount); the page's code
+does it at mount where the head file could not (a condition it cannot read, a swap to the page), after a 401 that
+took the token, and when a `$url` change makes the condition true. `signOut()` leaves the visitor to the handler, which navigates on. A
 prerendered page waits until it is shown; another page does not request a guarded page's data ahead while signed out.
-A guarded page always ships its early script and page module.
 
 Refused at build time (`SN347`): no API with a `token`, an API without `signIn`, two APIs with a token the page could
 mean, a condition that reads more than `$url`, the attribute on the sign-in page itself (a loop).

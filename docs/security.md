@@ -110,7 +110,7 @@ on sign-in and sign-out. The page-load cache and next-page data entries (in `ses
   boundary.
 - With swaps on (`sinter({ swap: true })`), the next page's HTML is fetched and swapped in: it is
   trusted as a load of it would be (your server's own HTML), but it runs under the first page's response
-  headers, so all pages that swap need one policy. Only the names the page modules list are kept, so a
+  headers, so all pages that swap need one policy. Only the names the pages' code lists are kept, so a
   `data-sn-permanent` injected into either page keeps nothing ([navigation.md](navigation.md#swaps)).
   Another origin's module scripts on the next page (an analytics beacon a CDN injects) run after the swap,
   as on a load: the swap makes a script element for each, with the page's attributes (its `integrity`
@@ -121,20 +121,22 @@ on sign-in and sign-out. The page-load cache and next-page data entries (in `ses
 
 Expressions are compiled at build time, so a policy needs no `unsafe-eval`. The core writes no
 HTML, so `require-trusted-types-for 'script'` works without a policy of your own: the templates a
-page renders are `<template>` elements in its HTML, and no HTML or script URL comes from a string
-(on the next back end, templates only an interaction opens are built with DOM calls, and the
-scripts the runtime loads later are clones of `<template>` scripts in the page). Built pages are
+page's draw and first render clone are `<template>` elements at the end of its `<body>`, templates only an
+interaction opens are built with DOM calls, and the scripts the page loads later (its first-render and rest
+files, and with swaps the next page's) are clones of `<template>` scripts in the page. No HTML or script URL
+comes from a string. An HTML post-processor, sanitizer or server layer that drops, moves or rewrites those
+`<template>` elements breaks the page ([first paint](first-paint.md#templates-at-the-end-of-the-body)). Built pages are
 tested under that policy, and sinter's own tests fail if the runtime or generated code uses an HTML
 or script-URL sink. One exception, by name in those tests: with swaps on, another origin's module
-scripts on the next page run after a swap (as on main and on a load), through a script element the swap
+scripts on the next page run after a swap (as on a load), through a script element the swap
 makes with the script's URL. Under `require-trusted-types-for 'script'` that URL goes through your
 default policy; with none, or one that refuses it, the script does not run and the swap warns in the
 console (`sinter: a script of the page swapped in did not run`), the page still swaps. The e2e navigation pages run under `script-src 'self'` and fail on any violation report.
 
 What the build adds to the page and how it fits a strict policy:
 
-- **Scripts and fonts are files.** Page scripts, the early scripts and bundled Google Fonts CSS are
-  separate files, so `script-src 'self'` and `style-src 'self'` are enough.
+- **Scripts and fonts are files.** The head file, the draw script, the first-render and rest files, the nav file
+  and bundled Google Fonts CSS are separate files, so `script-src 'self'` and `style-src 'self'` are enough.
 - **Speculation Rules** are an inline `<script type="speculationrules">`. A CSP in a `<meta>` gets
   their hash added by the build; a CSP sent as a response header needs
   `'inline-speculation-rules'` in `script-src`, or deliver the rules as a file with
@@ -143,15 +145,15 @@ What the build adds to the page and how it fits a strict policy:
   policy does not apply to it.
 - **Style bindings in the first frame are `style` attributes.** A `data-sn-style` value the build
   renders into the HTML (a size from state, a colour from embedded data) is written as a `style`
-  attribute, which `style-src 'self'` alone blocks: the element shows without it until the page
-  module sets it through the CSSOM, which the policy allows. For a right first frame, allow the
+  attribute, which `style-src 'self'` alone blocks: the element shows without it until the page's
+  code sets it through the CSSOM, which the policy allows. For a right first frame, allow the
   attributes with `style-src-attr 'unsafe-inline'` (they cannot run code); `style-src` itself can stay
   `'self'`.
 
 ### Content Security Policy
 
-On the next back end (`sinter({ backend: 'next' })`) sinter writes no inline script: a page's code
-is in files (the shared head file, the page's draw file, its first-render file), so a strict
+Sinter writes no inline script: a page's code is in files (the shared head file, the page's draw
+script, its first-render and rest files), so a strict
 `script-src 'self'` allows it as it is. The inline scripts a built page can have are your own (an
 inline `<script>` in your HTML) and the Speculation Rules (`prefetch.html`). The build hashes each
 (`sha256`) and adds the hashes to the policies you have, never `'unsafe-inline'`.

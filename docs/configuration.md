@@ -42,8 +42,7 @@ fixture pages, in `fixtures/` ([docs/libraries.md](libraries.md)).
 | --- | --- |
 | `src/sinter.helpers.js` | functions and namespaces for expressions, [below](expressions.md#helpers) |
 | `src/sinter.actions.js` | functions for `data-sn-call` and `<sn-resource call>` ([docs/actions.md](actions.md)) |
-| `src/sinter.config.js` | the module that calls `configure()`, [below](#the-config-module) |
-| `src/sinter.early.js` | code that runs before the first paint ([docs/first-paint.md](first-paint.md#your-own-early-code)). Main back end only: the next back end never runs it (SN550); its `configure()` call belongs in `src/sinter.config.js` |
+| `src/sinter.config.js` | the module that calls `configure()`, [below](#the-config-module); the first app code a page runs. A `src/sinter.early.js` is not run (SN550, [first paint](first-paint.md#no-early-module)): move its `configure()` call here |
 | `src/sinter.types.ts` (or `.d.ts`, `.js`) | the types `type="..."` may name ([docs/type-checking.md](type-checking.md)) |
 | `src/sinter.content.ts` | collections for `src="content:…"` ([docs/resources.md](resources.md)); `sinter({ content: false })` turns it off |
 
@@ -58,7 +57,7 @@ fixture pages, in `fixtures/` ([docs/libraries.md](libraries.md)).
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `typecheck` | on with TypeScript | run `sinter check` at the end of `vite build` and fail the build on type errors; `false` turns it off |
-| `compileHints` | `false` | each page module (on the next back end, each page's first-render and rest files, which hold the runtime) starts with V8's `//# allFunctionsCalledOnLoad`, so Chromium compiles it as the page loads instead of each function at its first call: worth it where a first render runs much of the code at once (a large parse in the browser); a large page module compiles longer up front. The file with sinter's core gets it too, as nearly all of it runs at every load. Other browsers ignore the comment |
+| `compileHints` | `false` | each page's first-render and rest files, which hold the runtime and the page's code, start with V8's `//# allFunctionsCalledOnLoad`, so Chromium compiles them as the page loads instead of each function at its first call: worth it where a first render runs much of the code at once (a large page, a parse in the browser); a large file compiles longer up front. The draw script is not hinted. Other browsers ignore the comment |
 | `complexity` | warnings | `SN507`, expressions that outgrew markup ([below](expressions.md#what-belongs-in-markup)): `{ level: 'error' }` fails the build, `false` turns it off |
 | `explainWrites` | `false` | `SN548` at each alias whose value the compiler cannot follow, which makes the handlers it reaches mark every state scope and resource (each re-renders everything that reads state): where it was made, what it holds, the handlers; and at each helper call whose result, held in state, makes the handlers that write inside that state also mark the state the helper was given (`draft = newDraft(item, today)`): the call, the handlers, the fields ([docs/diagnostics.md](diagnostics.md#sn548-untraceable-writes)). A warning, also in strict mode |
 | `expansionLimit` | `10000` | the most rows and component instances a page expands at build time; past it the list or tree renders in the browser, with `SN536` ([docs/static-pages.md](static-pages.md#what-is-static)) |
@@ -80,8 +79,7 @@ What the build writes for the site as a whole: page URLs, languages, and pages w
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `firstPaint` | `true` | write build-time values into the HTML and render what needs no data as the page loads. `false` waits for the page module ([docs/first-paint.md](first-paint.md)). Main back end only: the next back end decides per page whether a draw script helps, and `false` is an error there ([docs/first-paint.md](first-paint.md#the-next-back-end)) |
-| `firstPaint.budget` | `10000` | what runs before a page's first paint above this many gzipped bytes is a build warning (SN523): `firstPaint: { budget: 20000 }`. Main back end: the page's early script and the shared head script; next back end: the page's draw script and the head file |
+| `firstPaint.budget` | `10000` | a page's draw script and the head file above this many gzipped bytes together is a build warning (SN523, an error in strict mode): `firstPaint: { budget: 20000 }`. Build-time values are always written into the HTML, and the build decides per page whether a draw script helps; `firstPaint: false` is an error ([docs/first-paint.md](first-paint.md#what-runs-before-the-first-paint)) |
 | `minifyHtml` | `true` | builds: remove your comments, and the white space your stylesheets show to render nothing, from every page's HTML. Dev never minifies ([docs/minify.md](minify.md)) |
 | `embed` | `false` | for a server that writes each page's data into the HTML: pages get placeholders instead of early requests, and the build writes `sinter-embed.json` listing them. `vite dev` is unaffected |
 | `compute` | `[]` | with `embed`: helpers of lazy packages the server runs for a waiting let (`['md.parse']`): the page gets a placeholder for the result, and the build writes `sinter-compute.mjs` for the server. With the result in the page the let is in the first frame and the call loads nothing; without, it waits as before ([docs/compute.md](compute.md)) |
@@ -102,11 +100,11 @@ sinter({
 
 ### Content Security Policy
 
-On the next back end (`backend: 'next'`), builds only. [docs/security.md](security.md#content-security-policy) has the whole setup.
+Builds only. [docs/security.md](security.md#content-security-policy) has the whole setup.
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `csp` | no `<meta>` | sinter writes no inline script on this back end, so its code needs only `script-src 'self'`. The hashes of a page's inline scripts (your own, the Speculation Rules) go into the policies you have (a CSP `<meta>`, `public/_headers`) and `.sinter/csp.json`; no page gets a `<meta>` of the build's (in Chrome a CSP `<meta>` stops the preload scanner). `false`: the same |
+| `csp` | no `<meta>` | sinter writes no inline script, so its code needs only `script-src 'self'`. The hashes of a page's inline scripts (your own, the Speculation Rules) go into the policies you have (a CSP `<meta>`, `public/_headers`) and `.sinter/csp.json`; no page gets a `<meta>` of the build's (in Chrome a CSP `<meta>` stops the preload scanner). `false`: the same |
 | `csp.script` | `[]` | with `csp: { … }` (even `{}`) a built page whose scripts no policy of yours governs (no CSP `<meta>`, no `_headers` policy with `script-src` or `default-src`) gets a CSP `<meta>` first in `<head>`: `script-src 'self'`, its inline scripts' hashes, the origins of the external scripts its HTML names, and these sources: origins your code loads scripts from at runtime, `'wasm-unsafe-eval'` (`csp: { script: ['https://cdn.example'] }`) |
 
 ### Fonts
@@ -122,9 +120,9 @@ Google Fonts stylesheets are downloaded at build time and bundled as one of your
 sinter({ fonts: { preload: ['Inter', { family: 'Inter', weight: 700 }] } })
 ```
 
-The build fails when a page preloads a face of a family its stylesheets never use, or when no page has the face at all. In dev, sinter warns when a page did not render with the face in its first frames: a preload competes with what the first paint needs. On the next back end (`backend: 'next'`) the build also warns for each page whose preloaded font files weigh more than its scripts and data (gzip): there, no preload usually paints sooner.
+The build fails when a page preloads a face of a family its stylesheets never use, or when no page has the face at all. In dev, sinter warns when a page did not render with the face in its first frames: a preload competes with what the first paint needs. The build also warns for each page whose preloaded font files weigh more than its scripts and data (gzip): there, no preload usually paints sooner.
 
-Whatever this option says, on pages with an early script a build loads these faces of the page's bundled CSS (Google Fonts, self-hosted or your own `@font-face`), other than those in `preload`, after the window's `load` event (or 2 s after the first contentful paint): faces with `font-display: swap`, and faces of text fonts without a `font-display`, which become `swap` (icon fonts, told apart by their files, stay as they are). They move into a stylesheet of their own, which the page links in `<noscript>` and its early script adds, so they do not compete with the first paint's files; the text painted before them is in a fitted fallback family (a system font with the web font's metrics, named after the web font in the stylesheets' font lists). Builds only; there is no option. See [first paint](first-paint.md#fonts-after-the-load).
+Whatever this option says, on pages with a first-render file a build loads these faces of the page's bundled CSS (Google Fonts, self-hosted or your own `@font-face`), other than those in `preload`, after the window's `load` event (or 2 s after the first contentful paint): faces with `font-display: swap`, and faces of text fonts without a `font-display`, which become `swap` (icon fonts, told apart by their files, stay as they are). They move into a stylesheet of their own, which the page links in `<noscript>` and its first-render file adds, so they do not compete with the first paint's files; the text painted before them is in a fitted fallback family (a system font with the web font's metrics, named after the web font in the stylesheets' font lists). Builds only; there is no option. See [first paint](first-paint.md#fonts-after-the-load).
 
 To self-host fonts (no requests to Google, `font-src 'self'`), use a local package such as Fontsource instead of the Google Fonts link; `preload` finds its faces in the bundled CSS. See [first paint](first-paint.md#self-hosted-fonts).
 
@@ -162,18 +160,19 @@ configure({
 
 `configure()` takes only the keys you pass and leaves the rest as they were.
 
-Requests whose URL is known before the page script are sent early, before this module runs
+Requests whose URL only the page's address decides are sent early by the head file, before this module runs
 ([first paint](first-paint.md#requests-start-early)). `header()`, or a `request` middleware that may change the request,
 turns that off for APIs without a `token`; `onUnauthorized()` and a middleware that passes the request it was given to
-`next` untouched do not. The build reads which is which from this module's code
+`next` untouched do not. The build reads which is which from this module's code, and from `early`
 ([first paint](first-paint.md#request-middleware-and-sign-in)).
 
 | Key | Type | Purpose |
 | --- | --- | --- |
 | `request` | `Middleware[]` | the [request layer](#the-request-layer) |
+| `early` | `{ safe: true }` or `{ headers }` | what `request` does to the head file's early requests: passes them on unchanged, or adds only these constant headers. Read from this module's code at build time; with it the early requests are sent again whatever the middleware ([first paint](first-paint.md#request-middleware-and-sign-in)) |
 | `sessionProbe` | URL | a cheap authenticated endpoint. After a network error, and before a stream reconnects, sinter requests it: a 2xx means go on, a 401 goes to your login handler, anything else waits and tries again ([docs/retry.md](retry.md), [docs/sync.md](sync.md)) |
 | `onError` | `(error, element) => void` | called for an action or load error nothing else handled. `element` is the element that started it, or `null` |
-| `locale` | `{ get(), set(locale) }` | connects your own locale source to `$locale` and the date and number helpers (a message library that switches language in place). Not needed with [`inlang()`](messages.md), whose pages each have one language. Without it, an app without languages uses the page's literal `<html lang>`; with it (a `locale` key in this module, the early module or an app module they import; on the next back end, which runs no early module, put it in this module), the build formats nothing in `<html lang>` ([docs/expressions.md](expressions.md#built-in-formatters)) |
+| `locale` | `{ get(), set(locale) }` | connects your own locale source to `$locale` and the date and number helpers (a message library that switches language in place). Not needed with [`inlang()`](messages.md), whose pages each have one language. Without it, an app without languages uses the page's literal `<html lang>`; with it (a `locale` key in this module or an app module it imports), the build formats nothing in `<html lang>`, and bindings over `$locale` are left out of the first frame ([docs/expressions.md](expressions.md#built-in-formatters)) |
 | `origins` | `string[]` | allowed origins besides the page's own. Replaces the list; prefer `sinter({ origins })` |
 | `urlSchemes` | `string[]` | extra URL schemes allowed in bound `href` and `src`, e.g. `['sms']`. `http`, `https`, `mailto` and `tel` are always allowed; `javascript:`, `vbscript:` and `data:` never are |
 | `transport` | `(url) => Transport \| undefined` | the connection for a `<sn-sync src>`. Return `undefined` for the default `EventSource` ([docs/sync.md](sync.md)) |

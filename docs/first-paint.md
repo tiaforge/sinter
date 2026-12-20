@@ -10,9 +10,10 @@ What can be in the first frame depends on where the value comes from:
 | The value comes from | In the first frame | How |
 | --- | --- | --- |
 | A literal `data-sn-state` field | yes, even without scripts | [Build-time constants](#build-time-constants) |
-| Messages, persisted values, helpers, `$locale`, the URL (`$url`) | yes | [The early script](#the-early-script) |
+| A stored sign-in token, or a `$url` parameter, in a `data-sn-if` | yes, decided before the body is parsed | [Branches the head file decides](#branches-the-head-file-decides) |
+| Messages, persisted values, helpers, `$locale`, the URL (`$url`) | yes | [The draw script](#what-runs-before-the-first-paint) |
 | Your API, with the server layer | yes | [Embedded data](#embedded-data) |
-| Your API, without it | after one round trip, started before the page script runs | [Requests start early](#requests-start-early); its list's space and its loading branch are in the first frame: [reserved space](#reserved-space) |
+| Your API, without it | after one round trip, started by the head file before the stylesheets | [Requests start early](#requests-start-early); its list's space and its loading branch are in the first frame: [reserved space](#reserved-space) |
 
 ## Build-time constants
 
@@ -33,12 +34,12 @@ A binding qualifies when it reads only `data-sn-state` fields with a constant in
 constants. Fields count one by one: in `{ here: '/mail/', at: $now }`, `here` is still constant.
 A helper call over constants is a constant too, when the helper's code can run at build time (it
 uses only JavaScript's own deterministic globals: [static pages](static-pages.md#helpers-and-files-at-build-time)).
-Other helpers, `$locale` and persisted values are not constants (the early script handles those). A
+Other helpers, `$locale` and persisted values are not constants (the draw script handles those). A
 refused URL or style is left out.
 
 A binding that reads nothing that can change, such as a component's prop given as a literal
 (`<seo-tags data-sn-with="{ title: 'About' }">`) or a state field that nothing on the page writes
-(`nav: 'home'` read by a nav link's class), is only in the HTML: the page script carries nothing for
+(`nav: 'home'` read by a nav link's class), is only in the HTML: the page's code carries nothing for
 it. One that reads state a handler, a model, a `then` or a component's script writes stays bound.
 The same holds inside templates: such a binding is written into the template's markup, so every
 row or branch is cloned with it. And a `data-sn-if` over state nothing writes is decided at build
@@ -59,173 +60,175 @@ optimizes images and computes the layout, so a constant image is optimized like 
 A page where all of it is constant has nothing left to run, and ships no JavaScript at all: see
 [pages without JavaScript](static-pages.md).
 
-## The early script
+## What runs before the first paint
 
-Two words, one feature: *first paint* is the goal, and names the option (`sinter({ firstPaint })`, its
-`budget`, SN523); *early* is how sinter gets there, and names the parts that run before the first
-paint: the early script, `src/sinter.early.ts`, `data-sn-early` and `<sn-resource early>`.
+Two words, one feature: *first paint* is the goal, and names the option (`sinter({ firstPaint: { budget } })`,
+SN523); *early* is how sinter gets there, and names the parts that act before the page's code runs:
+`data-sn-early`, `<sn-resource early>` and the early requests.
 
-Anything that needs a little code, but no data, is rendered by an early script that runs before
-the first paint:
+A built page has up to four scripts of its own, all classic scripts and all files (sinter writes no inline script):
 
-- messages, in the language picked from the visitor's saved choice or browser settings
+| File | Loads | Holds |
+| --- | --- | --- |
+| the head file, `assets/app-head-<hash>.js` | parser-blocking, in the head before the stylesheets | one per build, shared by every page and cached across them: each page's facts for its [CSS branches](#branches-the-head-file-decides), its `data-sn-signed-in` guard and its [early requests](#requests-start-early). No app code |
+| the draw script, `assets/<page>-draw-<hash>.js` | `async`, in the head, after the head file | the page's first frame, drawn from build-time plans |
+| the first-render file, `assets/<page>-<hash>.js` | inserted by the draw script once the document is parsed (`async` at the end of the body on a page without a draw script) | the runtime and the page's code: it imports your config module first, then takes over what the draw drew |
+| the rest file, `assets/<page>-rest-<hash>.js` | requested at low priority as the page mounts; it runs once the page has settled, or sooner when an interaction needs it | handlers, actions, forms, and the branches only an interaction or an error opens |
+
+A page with no early code gets no head script, and a page whose rest is small is built as one file. With
+[`swap`](navigation.md#swaps), the pages also load the build's nav file, `assets/app-nav-<hash>.js`, after the rest
+file.
+
+The **draw script** draws, with the page's own templates, anything that needs a little code but no interaction:
+
+- messages, in the language of the page (texts are compiled in per page and language: [messages](messages.md))
 - persisted values (`data-sn-persist`)
 - state fields initialized by helpers or `$locale`
 - the URL: `$url`'s query and its `data-sn-path` parameters (the current nav item, a tab from `?feed=`)
-- `data-sn-if` branches over that state
+- `data-sn-if` branches and `data-sn-for` rows over all that, at any depth
+- embedded data and server results ([below](#embedded-data)), rows a `cache` holds, the responses of the head file's
+  early requests that have arrived by then, and next-page data prefetched on the page before
 - a resource's status before its data: no rows yet, and loading when it will load (`$meta.<name>.loading`,
   `.error`, `.loadedAt`), so a "Loading…" branch is in the first frame ([below](#loading-branches))
-- your own code in `src/sinter.early.ts` (main back end only: [below](#your-own-early-code))
 - a component's [early renderer](components.md#early-renderers) (`<name>.early.ts` beside its script), for a use
-  whose props are known early: what the script would build at mount, built before the first paint, on the pages
-  that use it so
+  whose props the draw knows: what the script would build at mount, built before the runtime, on the pages that use
+  it so
 
-Each page gets two small classic scripts first in the head, before the stylesheets: one shared by
-every page (so it is cached across pages) and one with the page's own bindings. The shared one holds only the
-parts of the early runtime the site's pages use (no reader of embedded data on a site without any, no request
-machinery on a site without early requests). Nothing hides the
-page while they run. They render each element as the browser parses it, before it can be painted,
-so there is no flash in Chromium, Firefox or Safari. Attributes and classes are written as soon as
-the element exists; its content once the parser has closed it.
+It runs as soon as it arrives (preparation only), and draws once the document is parsed. Nothing hides the page
+while it loads: when the stylesheets and the HTML arrive before it, the browser may paint the HTML's static frame
+(its CSS branches already decided, its lists' space already held) and the drawn content follows. A response to an
+early request that comes after the drawing draws the page again, as long as the runtime has not taken over. The draw
+sets up no binding and sends no request. A click or a submit on an element with a handler before the runtime runs is
+recorded and replayed once the page has mounted, and what a visitor typed stays; a plain link or control works as
+without script.
 
-The runtime then takes over: on mount it computes the same values, writes nothing new, and nothing
-flashes or resets. Early code runs once and keeps no listeners.
+The **first-render file** then mounts the page: it computes the same values, finds the nodes the draw drew and
+adopts them instead of rendering them again, so nothing flashes or resets. A value the draw got wrong costs one
+write, not a re-render. A drawing that has not run by then never runs.
 
-The built-in formatters `date()`, `number()` and `bytes()` are early too: the early
-file carries the runtime's own, over the same locale, so a date under an article's title is in the first frame
-and the page script writes nothing new at mount. A page's early file includes only the formatters its early
-bindings call. `relative()` reads the clock and waits for the page script.
+The build decides per page whether a draw script helps. A page whose draw would show none of its content (no
+template, no component, and nothing written into the page's own elements but a field's value or the loading state
+of data it does not have yet, such as the weather example's home, which waits for its forecast) gets none: its HTML
+is its first frame, and its first-render file loads `async` at the end of the body, its requests leaving at once. A
+page whose first frame waits only for data the HTML requests itself (a `<link rel="preload" as="fetch">`:
+RealWorld's home and its tags) gets its first-render file preloaded at low priority beside the draw, so it can render
+that data as it comes. A page whose first frame waits for data the draw cannot have (a resource that is not
+embedded and not requested early) gets it preloaded with the stylesheets: the content needs the runtime. There is no
+option for any of this; `sinter({ firstPaint: false })` is an error.
 
-The first `Intl` formatter a document builds costs the browser about 10 ms, and about 40 ms on a phone (its locale
-data, measured in Chromium; the ones after it a fraction of a millisecond), and the early script would spend that
-before the first paint. So a date in a date style alone (`date(v)`, `date(v, 'long')`), on a page in one language, is
-not formatted with `Intl`: the build writes the style's patterns into the page's scripts, and the early script and
-the page module fill them in ([expressions](expressions.md#date-styles-from-the-build)). On RealWorld's home page
-with embedded data, the script that runs before the first paint went from 67 ms to 31 ms on a CPU slowed 4× (the
-article page: 95 to 56 ms), and the first paint came 30 ms sooner. A date with a time, `number()` and `bytes()` still
-build a formatter, before the first paint where an early binding calls them.
+The built-in formatters `date()`, `number()`, `bytes()` and `relative()` are drawn too: the draw carries the
+runtime's own, over the same locale, so a date under an article's title is in the first frame and the first render
+writes nothing new. A page's draw script includes only the formatters its drawn bindings call. On a page in one
+language a date in a date style alone (`date(v)`, `date(v, 'long')`) is not formatted with `Intl`, whose first
+formatter costs the browser about 10 ms (about 40 ms on a phone): the build writes the style's patterns into the
+page's scripts ([expressions](expressions.md#date-styles-from-the-build)). `relative()` is drawn with the browser's
+clock when the draw runs.
 
-What waits for the page script: `$url`, `$now`, `$meta` (but a resource's status before its data, [below](#loading-branches)), `$el`, loop variables, store functions and
-`relative()`.
+`$locale`: on a page of an app without a locale source of its own, the draw uses the page's language. With
+`configure({ locale })` in the config module, bindings over `$locale` are left to the first render, and a page whose
+state or resources read `$locale` gets no draw script: its first frame is the HTML.
 
-### What an early file leaves out
+### What the draw leaves out
 
-An early file holds what can show in the first frame, and nothing the page script alone can show:
+The draw holds what can show in the first frame, and nothing the runtime alone can show:
 
 - a binding the build wrote into the HTML ([build-time constants](#build-time-constants));
-- a binding that reads, whatever the state, data that is not in the page ([embedded data](#embedded-data));
+- a binding that reads, whatever the state, data the first frame cannot have: a resource that is not embedded,
+  cached, requested early or prefetched ([embedded data](#embedded-data));
+- the data of a resource with `then`: the draw paints it loading, and the runtime runs `then` at mount;
+- a branch whose data, from the cache or an early response, picks a component with a script (the script fills its
+  element after the runtime, so what follows it would move);
 - a branch the resources' status closes at mount ([loading branches](#loading-branches)), also on an API with a
   token: `data-sn-if="user"` is closed signed out and while the user loads, so only the signed-out branch
-  (`$meta.user.loadedAt && !user`) is early;
+  (`$meta.user.loadedAt && !user`) is drawn;
 - a branch that is closed when the page starts: a `data-sn-if` without a `data-sn-else` whose condition is made of
   state fields, literals and operators alone (`open`, `view !== 'grid'`, `step > 1 && !done`) and is false over the
-  values `data-sn-state` writes for those fields. A closed menu or a form's error message is rendered by the page
-  script when a handler opens it; the early script would only find it closed. Its markup is at the end of the
-  `<body>`, not in the `<head>`;
-- the setter of a `data-sn-model` that is not persisted (the early script only shows such a model's value);
-- an [early request](#requests-start-early) whose `when` is such a condition and false over the initial values
-  (`when="detail"` with `detail: null`: a dialog's data): the early script would not send it. The page script
-  requests it when the state lets it, as before.
+  values `data-sn-state` writes for those fields. A closed menu or a form's error message is rendered by the page's
+  code when a handler opens it; its template is in the rest file, not in the HTML;
+- the setter of a `data-sn-model` (the draw only shows a model's value);
+- a use with [`data-sn-early="off"`](components.md#leaving-a-component-out-of-the-first-frame), at any depth.
 
-The rule is narrow on purpose. Each field the condition reads must be written in `data-sn-state` as a plain value: a
-string, a number, `true`, `false` or `null` (or a helper's result the build computed and wrote into the page, when it
-is one of those). The condition reads the field itself, not something inside it: `sel.busy` and `items.length` keep
-their branch early, because an object or a list can be reached from elsewhere (a child state that copies it, a
-component that keeps it) and changed there by a stored value before the first paint. Also kept early, where the
-visitor's stored value or URL may open it before the first paint: a field with `data-sn-persist` (on the state or on a
-model of the field), a field whose initializer reads another field, the URL or the clock or calls anything the build
-did not run, a condition that calls a helper or a method, and every branch of a page on which a persisted model
-writes inside an object (`data-sn-model="prefs.dense" data-sn-persist`). To let a branch leave the early file, keep
-what it reads in a field of its own: `selecting: false` rather than `sel: { selecting: false }`.
+The rule for closed branches is narrow on purpose. Each field the condition reads must be written in
+`data-sn-state` as a plain value: a string, a number, `true`, `false` or `null` (or a helper's result the build
+computed and wrote into the page, when it is one of those). The condition reads the field itself, not something
+inside it: `sel.busy` and `items.length` keep their branch drawn, because an object or a list can be reached from
+elsewhere (a child state that copies it, a component that keeps it) and changed there by a stored value before the
+first paint. Also kept, where the visitor's stored value or URL may open it before the first paint: a field with
+`data-sn-persist` (on the state or on a model of the field), a field whose initializer reads another field, the URL
+or the clock or calls anything the build did not run, a condition that calls a helper or a method, and every branch
+of a page on which a persisted model writes inside an object (`data-sn-model="prefs.dense" data-sn-persist`). To let
+a branch leave the first frame, keep what it reads in a field of its own: `selecting: false` rather than
+`sel: { selecting: false }`.
 
-A page whose early file is left with nothing this way keeps it, empty (about 120 bytes), so that what depends on a page
-having one does not change: its [web fonts still load after the window's `load`](#fonts-after-the-load).
+### No early module
 
-The same idea keeps the page itself small. The early script has the [texts of the messages](messages.md#messages-in-the-early-script)
-its modules call written in, in the page's language, and carries no dictionary and no messages module; the messages
-the page script calls are in a cached file it imports first ([the page's dictionary](messages.md#the-pages-dictionary)).
-The HTML holds an entry only where the early script still reads one (a plural).
-
-### Your own early code
-
-`src/sinter.early.ts` is optional app code that runs before anything is rendered, for example to
-connect another i18n library's locale, so the first paint is already in the visitor's language:
+The page's first app code is the config module, `src/sinter.config.ts`, which the first-render file imports before
+the page mounts. There is no early module: an app's `src/sinter.early.ts` is not run, and a build, the dev server and
+`render()` warn with [SN550](diagnostics.md#sn550-early-module-unused) (an error in [strict mode](strict.md)). Move
+its `configure()` call into the config module, for example to connect another i18n library's locale:
 
 ```ts
-// src/sinter.early.ts
+// src/sinter.config.ts
 import { configure } from '@tiaforge-ui/sinter';
 import { getLocale, setLocale } from './paraglide/runtime.js';
 configure({ locale: { get: getLocale, set: setLocale } });
 ```
 
-Because the early files block the parser, keep them small. The build prints each page's early size
-(gzip, the page's script and the shared one together) and warns above `sinter({ firstPaint: { budget } })`
-(default 10000 bytes), naming the largest modules. A heavy import in the early module, or in a
-helper an early binding calls, shows up there.
+What reads that locale (`$locale`, the date and number helpers) is then left out of the first frame and rendered
+at mount. Sinter's own languages ([`inlang()`](messages.md)) need nothing of the kind.
 
-On the next back end the same budget applies to each page's draw script and the head file (gzip): the draw script
-does not block the parser, but the page's first drawn frame waits for it. The helpers the draw calls and the
-components' early renderers are in it; keep a heavy one out with `data-sn-early="off"` on the element, or by
-listing its package in `sinter({ lazy })`, or raise the budget.
+### Size
 
-On the next back end (`sinter({ backend: 'next' })`) there is no early module: the build never runs
-`src/sinter.early.ts` and warns ([SN550](diagnostics.md#sn550-early-module-unused)). Put the `configure({ locale })` call
-in the config module, `src/sinter.config.ts`, instead: the first-render file runs it before the page mounts, and
-what reads the locale (`$locale`, the date and number helpers) is left out of the first frame the page's draw file
-paints, then rendered at mount. Sinter's own languages ([`inlang()`](messages.md)) need neither file.
+The draw script does not block the parser, but the page's drawn frame waits for it, and the head file does block
+it. The build prints each page's draw script, first-render, rest and head file sizes, and warns
+([SN523](diagnostics.md#sn523-first-paint-budget)) when a page's draw script and the head file together are above
+`sinter({ firstPaint: { budget } })` (gzip, default 10000 bytes). The helpers the draw calls and the components'
+early renderers are in it: keep a heavy one out with `data-sn-early="off"` on the element, or by listing its package
+in `sinter({ lazy })`, or raise the budget.
 
-### Own copies
+The draw bundles the helpers and renderers it calls; the first-render file has its own copy. A module both use
+(a parser an early renderer calls) is downloaded twice, and state the draw's copy keeps is not the runtime's.
 
-Early code is bundled apart from the page script, so any module both use exists twice, as separate
-instances. State you set early is not seen by the page script; set it again there, for example by
-calling the same function from `src/sinter.config.ts`. sinter's own state (rendered values,
-messages) is handed over for you. Don't configure the locale: sinter owns it.
+### Branches the head file decides
 
-Helper modules are the exception. When an early binding calls a helper (`md.parse(article.body)` with
-[embedded data](#embedded-data)), the module that declares it is in the page's early file. If the page
-script uses that module too, it uses the early file's instance instead of downloading a copy of its own.
-The module's state (`md.parse`'s cache of trees) is then one for both, so the page script does not
-parse the article again. This happens when:
+A `data-sn-if` at the page's top level whose condition is a stored sign-in token of an API, a `$url` parameter's
+value (`$url.tab == 'all'`) or whether one is set, has every outcome's template written into the HTML, each marked
+with the facts it needs. The head file, which runs before the body is parsed, sets an attribute on `<html>`
+(`data-sn-f0`, …) for each fact that is true, and a rule hides the variants that do not apply. So a signed-in
+visitor's navigation and a signed-out one's are both right in the first frame, and nothing moves when the draw runs.
+The draw and the first render remove the variants that do not apply. A branch a stored token opens once its
+resource has loaded is held as a hidden placeholder of its size until then.
 
-- every early file that imports the module imports all of its exports (otherwise the early file would
-  grow by the rest), and
-- the build target supports top-level `await` (Vite's default does).
+The rules are a `<style>` after the head file, or, on a page whose own policy refuses an inline `<style>`
+([security](security.md#content-security-policy)), a stylesheet file.
 
-When the early file has not run (a [swap](navigation.md#swaps) runs no head script, or the script
-failed to load), the page script imports the module's own copy, a chunk of its own, and waits for it
-before it runs. On the pages whose early file has the module, the page names that chunk for the swap
-(`<link data-sn-shared>`, which fetches nothing on a load), so it loads beside the page script (fetched, and
-run by the page script, after [its dictionary file](messages.md#the-pages-dictionary)). A page
-that uses the module but has no early copy of it fetches the chunk with the page (`modulepreload`).
-A build in which no early file calls a helper module (no embedded data, nothing early that calls
-one) is unchanged.
+### Templates at the end of the body
 
-The build's line for each page names the modules of 4 kB or more that are still in both files, and
-why a helper module was not shared:
-
-```text
-sinter: early script of index.html: … gzip; in the page bundle too: src/format.ts 6.2 kB (src/format.ts is not shared: the early file of index.html uses 2 of its 9 exports)
-```
-
-Split such a module (the helpers early bindings call in a module of their own), or accept the copy.
+The templates a page's draw and first render clone are `<template id="sn-t-<n>">` elements at the end of its
+`<body>`, followed by `<template id="sn-d">` (the draw starts once it is parsed), `<template id="sn-f">` (the
+first-render file's script, which the draw inserts) and, for a page with a rest file, `<template id="sn-r">`.
+Templates only an interaction opens are not in the HTML: the rest file builds them with DOM calls. sinter turns no
+string into HTML or into a script URL, so the page works under Trusted Types without a policy
+([security](security.md#csp-and-trusted-types)). An HTML post-processor, sanitizer or server layer must leave these
+elements where they are: a page without them does not render.
 
 ### The stylesheets are asked for first
 
-In builds, the page's stylesheets come before the page script and its `modulepreload` links in the head (after the
-early script). A server sends in the order it is asked, and over HTTP/2 from one large send buffer: a stylesheet asked
-for after the modules arrives after all of them, and the first paint waits for it. Measured on Caley (nginx 1.24 with
+In builds, the page's stylesheets come right after the head file and the draw script, before anything else of the
+page's. A server sends in the order it is asked, and over HTTP/2 from one large send buffer: a stylesheet asked for
+after the scripts arrives after all of them, and the first paint waits for it. Measured on Caley (nginx 1.24 with
 its defaults, HTTP/2, 1.6 Mbit/s on the path, 150 ms round trip, 4x CPU, cold): first paint 1,136 → 588 ms on mail,
 808 → 548 ms on calendar, mount and largest paint unchanged. Stylesheets your page writes before its scripts stay
 where they are. To measure page loads like this, see [bench/realnet](../bench/realnet/README.md): the browser's own
 network throttling hides how a server orders its bytes.
 
-### The page script is `async`
+### The page's code runs after the parse
 
-In builds the page script is `async`, so it does not wait for stylesheets and starts its requests
-sooner. It may therefore run before the body is parsed. sinter waits for the parse (and the early
-script) before it mounts, but your code at the top level of a page-bundle module must not read the
-body, and a custom element must not read its children or later siblings in `connectedCallback`; read them
-when sinter sets a prop or on an event.
+The first-render file is inserted once the document is parsed (on a page without a draw script it is `async` at the
+end of the body, after the HTML before it). It does not wait for the stylesheets, and runs before the window's
+`load`. Your config module and the modules it imports run at its start: their top-level code must not read layout,
+and a custom element must not read its children or later siblings in `connectedCallback` before sinter sets a prop;
+read them then, or on an event.
 
 ## Embedded data
 
@@ -235,17 +238,16 @@ A resource can start with its data inside the page. If the head contains
 <script type="application/json" data-sn-resource="contacts">[{"id":1,"name":"Ada"}]</script>
 ```
 
-then `contacts` has that data and makes no first request. The early script reads it too, so
-bindings over it, `data-sn-for` loops included, are in the first frame. The page script adopts
+then `contacts` has that data and makes no first request. The draw script reads it too, so
+bindings over it, `data-sn-for` loops included, are in the first frame. The first render adopts
 the rows that are there instead of cloning them again.
 
 This is decided per resource. A binding that reads, whatever the state, the data of a resource without
-embedded data (`feed.length`, a `data-sn-for` over `feed`) is not in the early script, nor are the
-helpers only it calls: that data cannot be there before the page script, since the early script renders
-as the HTML is parsed and never waits for a response (an early request's response goes to the page
-script). A binding that reads it in one branch only (`$url.feed ? feed : contacts`) stays: it paints
-when the URL picks `contacts`. A resource's status before data still is early (a "Loading…" branch,
-[below](#loading-branches)).
+embedded data (`feed.length`, a `data-sn-for` over `feed`) is drawn only when that data is there as the draw runs: a
+`cache` entry, next-page data, or the response to an early request that came in time (a later one draws the page
+again). Otherwise it waits for the runtime. A binding that reads it in one branch only (`$url.feed ? feed :
+contacts`) is drawn when the URL picks `contacts`. A resource's status before data is always drawn (a "Loading…"
+branch, [below](#loading-branches)).
 
 Who writes the JSON is up to you. A server that only fetches your API and writes the response
 into the page is enough: it renders nothing. The placeholders must sit in `<head>`, once per resource;
@@ -284,7 +286,8 @@ Two things to know:
   reloaded. Declare the token on the API (`apis.<name>.token`): its operations get no placeholder (unless the
   spec says the answer is the same for everyone), so the browser requests them, with the token.
 - A server that cannot fetch a page's data may end the page with `<body data-sn-failed>` (what
-  `sinter-axum`, `Sinter.AspNetCore` and `@tiaforge-ui/sinter/server` do). The page script then does not mount. Pages never write that attribute
+  `sinter-axum`, `Sinter.AspNetCore` and `@tiaforge-ui/sinter/server` do). The draw script then neither draws nor
+  loads the page's code, and nothing mounts. Pages never write that attribute
   themselves.
 
 For the browser-side cache that works without a server, see `cache` on a resource in
@@ -306,39 +309,35 @@ sinter({ embed: true, lazy: ['@tiaforge-ui/sinter-markdown'], compute: ['md.pars
 ```
 
 The page gets one more placeholder, after its data placeholders, and the build writes `sinter-compute.mjs`, which
-the server layer runs once it has the article's data. With the result in the page, the early script paints the
-let with it and the page module takes it over; the parser leaves the early file, the call parses nothing in the
-browser, and while the page has the result the parser is not downloaded at all.
-
-On RealWorld's article page, against the parser in the early file (the first row of [sinter-markdown's
-table](../packages/sinter-markdown/docs/markdown.md#three-places-one-function)): the page's early script went from
-26.8 kB to 4.7 kB gzip, the script that runs before the first paint from 54 ms to 31 ms on a CPU slowed 4×, and the
-first paint, with the article in it both times, came 24 ms sooner (167 to 143 ms), and 300 ms sooner on a slow
-connection (1,007 to 706 ms; 150 ms per request, 1.6 Mbit/s; Chromium, `@tiaforge-ui/sinter/server` on Node,
-2026-12-10). With the package lazy and no result in the page, the first paint is as early but the article follows
-later (at 325 ms, and at 1,423 ms on the slow connection).
+the server layer runs once it has the article's data. With the result in the page, the draw script paints the
+let with it and the first render takes it over; the call parses nothing in the browser, and while the page has the
+result the parser is not downloaded at all. With the package lazy and no result in the page, the first paint is as
+early but the article follows once the package has loaded.
 
 An empty placeholder is not a failure. A server without compute, a job that ran out of time, or arguments that have
 changed since leave the page as it is without `compute`: what reads the let is not in the first frame, and the
-page module computes it once the package has loaded. Which calls qualify, and the contract for a server layer: [compute.md](compute.md).
+page's code computes it once the package has loaded. Which calls qualify, and the contract for a server layer: [compute.md](compute.md).
 
 ## Requests start early
 
-Without embedded data, a resource's request still leaves before the page script is running:
+Without embedded data, a resource's request still leaves before the page's code is running:
 
 - **Preload.** A resource with a literal same-origin `src`, no `when` and not `for`, `call` or
   embedded gets `<link rel="preload" as="fetch" crossorigin>` in the head. The request starts while
   the head is parsed. A paginated resource is preloaded at its first page.
-- **Early request.** A resource whose URL reads only things the early script knows (state without
-  data, persisted values, `$now`, `$url`, helpers) is requested as soon as the early script runs,
-  if its `when` holds.
+- **Early request.** A resource whose URL and `when` read only the URL (`$url`), constants and an API's stored
+  token is requested by the head file, before the stylesheets, with high priority, if its `when` holds. Its
+  response is drawn when it arrives before the document is parsed (and draws the page again when it comes later,
+  until the runtime takes over). A request whose URL reads state, a persisted value, `$now`, a helper or another
+  resource waits for the first-render file.
 - **Preconnect.** Every origin a literal `src` of a resource or stream names gets
   `<link rel="preconnect" crossorigin>`.
 
 The page's resource takes the response when it loads, so there is one request. It goes through your
 request middleware as always: the early response is used at the end of the chain if the request is
-exactly the one sent early (a plain GET with no extra headers), so response middleware such as
-`onUnauthorized` still runs.
+exactly the one sent early (the same URL, headers and credentials), so response middleware such as
+`onUnauthorized` still runs. A request the chain changed does not take it: the early request is aborted and the
+page's own is sent.
 
 ### Request middleware and sign-in
 
@@ -372,12 +371,25 @@ configure({ request: [
 factory call), or a `request` anywhere else in the module count as changing requests. If the build is wrong about a
 middleware, nothing breaks: a request the chain changed does not take the early response and is sent again, once.
 
+When you know what your middleware does to these requests, say so in the config module, and the build sends them
+early again:
+
+```js
+configure({ request: [authHeaders, logging], early: { safe: true } });           // passes them on unchanged
+configure({ request: [appVersion], early: { headers: { 'X-App': '1' } } });       // adds only these constant headers
+```
+
+`early` takes one of the two forms (anything else throws). The build reads it from the config module's code. A
+middleware that changes an early request anyway costs a second request: the early one is aborted, except a preload
+link's, which the browser gives the page's request by URL.
+
 A token the page keeps goes on its API instead, `sinter({ apis: { main: { token: { storage: 'local:jwt' } } } })`
-([apis](apis.md#a-token)): the early script reads it from the same storage and sends it, so the API's resources are
+([apis](apis.md#a-token)): the head file reads it from the same storage and sends it, so the API's resources are
 requested early again, with the token, whatever the middleware; never by a preload link, which cannot carry it.
-With none stored, a resource that needs it is not requested at all and is loaded, empty, at mount, which the early
-script knows too: `$meta.user.loadedAt && !user` is the signed-out branch in the first frame. A page that needs a
-session (`data-sn-signed-in`) sends a signed-out visitor to sign in from the early script, before anything paints.
+With none stored, a resource that needs it is not requested at all and is loaded, empty, at mount, which the draw
+knows too: `$meta.user.loadedAt && !user` is the signed-out branch in the first frame, and a branch over the token
+itself is [decided by the head file](#branches-the-head-file-decides). A page that needs a session
+(`data-sn-signed-in`) sends a signed-out visitor to sign in from the head file, before anything paints.
 
 If you control the API, sign in with a session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`) rather
 than a token the page keeps in localStorage and adds in a middleware. The browser sends the cookie with
@@ -394,8 +406,9 @@ sinter({ origins: ['https://api.example.com'] })
 
 List API origins here, not in `configure({ origins })`: every page adds this list to the runtime's
 allowlist, and nothing the runtime would refuse is sent early. An origin listed only in
-`configure()` is allowed but requested by the page script. The build tells you which origins it
-left to the page script. Cross-origin early requests are sent without credentials.
+`configure()` is allowed but requested by the page's code. The build tells you which resources it
+left to the page's code (`requested by the page's code, not early: …`). Early requests carry the API's
+`credentials`, as the page's own would.
 
 ### Keeping a resource out
 
@@ -406,8 +419,8 @@ nothing: with such a config nothing of its API is requested early (see above); a
 
 ### Low priority for dialog-only data
 
-A resource that only elements inside a `<dialog>` read is preloaded with `fetchpriority="low"` and
-fetched with low priority, so it does not compete with what the visitor sees.
+A resource that only elements inside a `<dialog>` read is neither preloaded nor requested early: the page's code
+requests it with low priority, so it does not compete with what the visitor sees.
 
 ## Google Fonts
 
@@ -432,7 +445,7 @@ The bundled Google Fonts CSS still loads the font files from `fonts.gstatic.com`
 browser contacts Google, and a CSP needs `font-src https://fonts.gstatic.com`. To serve the files
 yourself, use a local font package instead of the link, for example
 [Fontsource](https://fontsource.org): `npm install @fontsource-variable/figtree`, then
-`import '@fontsource-variable/figtree';` in your page module (or `@import` it in your stylesheet).
+`@import '@fontsource-variable/figtree';` in your stylesheet.
 Vite bundles the font files as hashed assets, so `font-src 'self'` is enough.
 
 `preload` works for these too: a face no Google Fonts stylesheet has is looked up in the
@@ -444,9 +457,9 @@ its range with one file, so one preload covers them all. In dev, local faces are
 ### Fonts after the load
 
 Text does not wait for its web font, and the font's file does not compete with what the first paint
-needs. In a build, on a page with an early script, sinter moves these `@font-face` rules of the page's
+needs. In a build, on a page with a first-render file, sinter moves these `@font-face` rules of the page's
 bundled CSS (Google Fonts stylesheets it bundles, Fontsource or any self-hosted font, your own
-rules) into a stylesheet of their own, which the early script links after the window's `load` event,
+rules) into a stylesheet of their own, which the first-render file links after the window's `load` event,
 or 2 s after the first contentful paint when the load takes longer:
 
 - a face with `font-display: swap`;
@@ -475,8 +488,8 @@ stylesheets names gets no fitted face (a Google Fonts URL often asks for more th
 nor does a monospace family, nor
 does Android, which has neither system font (the face does not apply there).
 
-- A reader who has had the fonts gets them at once: when the faces a page uses have loaded, the early
-  script notes the fonts stylesheet's name in `localStorage` (`sn-fonts`), and the next page load links
+- A reader who has had the fonts gets them at once: when the faces a page uses have loaded, the first-render
+  file notes the fonts stylesheet's name in `localStorage` (`sn-fonts`), and the next page load links
   it right away, so cached fonts are there for the first paint.
 - The faces in `fonts.preload` stay where they are: you asked for them early.
 - A face with `font-display` `block`, `fallback` or `optional` stays.
@@ -484,12 +497,12 @@ does Android, which has neither system font (the face does not apply there).
 - The page links the stylesheet inside `<noscript data-sn-fonts>` at the start of its head, so the fonts load without
   JavaScript too, and its stylesheets lose the rules: each one becomes a copy without them (a
   hashed file like any other; one fonts file per distinct set of faces).
-- A page without an early script (a page with nothing to run, or `data-sn-early="off"` everywhere)
+- A page without a first-render file (a page with nothing to run)
   that links a stylesheet a deferring page changed links the same copy, and the fonts file as a
   plain stylesheet before it. Its fonts load as before (render-blocking rules, files on first use),
   every page caches one stylesheet, and the fitted fallback fonts apply there too while the fonts
   swap in.
-- No inline script, style or `onload` attribute: the early script adds a `<link>` element, so
+- No inline script, style or `onload` attribute: the first-render file adds a `<link>` element, so
   `script-src 'self'; style-src 'self'` needs no change. A [swap](navigation.md#swaps) adds the next
   page's fonts stylesheet with its other stylesheets.
 
@@ -501,7 +514,7 @@ A package only some interactions need (crypto, charts, a PDF renderer) does not 
 first paint's path: `sinter({ lazy: ['openpgp'] })` loads it on first call. Per page, in the markup,
 `data-sn-import="openpgp"` loads it once the page has taken over, and `data-sn-preload="openpgp"`
 fetches it with the page, for pages whose first content needs it. A `data-sn-let` over a helper module
-that reaches such a package waits for it and is not early; the rest of the page is. See
+that reaches such a package waits for it and is not drawn; the rest of the page is. See
 [lazy packages](lazy.md#helpers-that-wait).
 
 ## Reserved space
@@ -520,18 +533,18 @@ build holds that room from the first frame:
 ```
 
 The built page has an empty, `aria-hidden` element after the template, 12 × 57 px tall (from a rule in the
-page's stylesheet: no inline style, nothing for a CSP to allow). The page module removes it in the same
+page's stylesheet: no inline style, nothing for a CSP to allow). The page's code removes it in the same
 update that inserts the rows, or as soon as no load is running (it ended empty or failed, or it never
 started). Nothing moves when the rows arrive.
 
 How many rows: a paginated resource's `size`. A list without pages has no count the build can
 know, and gets no space. The list may be the resource itself (`p in people`) or a choice between
 resources (`a in list` with `data-sn-let="{ list: $url.feed ? feed : articles }"`, or a resource with a
-`when`): then the placeholder is a branch the early script shows while one of them loads with no rows,
+`when`): then the placeholder is a branch the draw shows while one of them loads with no rows,
 when it can tell (their `when` reads only the URL), so a resource that will not load holds nothing.
 That branch's `<template>` stays after the rows once they are in, so a `:last-child` rule (or
 `:nth-last-child()`, `:only-child`) never matches one of them; the space counts it the same way. Either
-form needs the load to start when the page module mounts: a `src` or `when` that reads state or another
+form needs the load to start when the page mounts: a `src` or `when` that reads state or another
 resource holds nothing.
 
 How large: what the stylesheets say about each row in its place (`.row + .row`, `:first-child`,
@@ -594,7 +607,7 @@ of one-line rows with collapsed borders; the median of 3 loads):
 
 (The table's 0.001 is its collapsed borders, which count as nothing.)
 
-Builds only (`vite dev` serves the rules with the page module, after the first paint, so it writes no
+Builds only (`vite dev` serves the rules with the page's code, after the first paint, so it writes no
 placeholders; it plans them the same way, so `SN529` says what a build says). Not for a resource
 with embedded data (its rows are in the first frame), with a `src` or `when` over state or another
 resource (the build cannot tell whether it loads at mount), `for` or `call`, rows a component's own
@@ -603,8 +616,8 @@ resources (`people.filter(…)`: the build cannot count it), nor for rows side b
 their own (or with a `flex-basis`), absolutely positioned, with `content-visibility`, table rows outside
 a `<tbody>`, or a template with more than one element. The build prints each paginated list it holds no space for, and why
 (`sinter: index.html:43: no space held for this list's rows before its data: …`).
-`sinter({ firstPaint: false })` turns it off with the rest of the first-paint work (main back end only; the next
-back end has no such switch: [below](#the-next-back-end)).
+There is no switch: a page without a draw script holds the space too, since its first-render file runs after the HTML
+may have painted.
 
 A "Loading…" branch over the same status right before the list (`$meta.people.loading && !people.length`,
 one element) takes the placeholder's place: while it shows it has the rows' height and outer margins, and
@@ -642,11 +655,11 @@ sinter: index.html:43: what follows <div.col-md-9> stays hidden while this list'
 - Only at the screen widths where the box follows its content (RealWorld's theme: below 768 px; from there
   the columns have a width, and nothing is hidden), and only the boxes after it in its container.
 - Only the first load: the list's resource that always loads, until it has rows or no load is running
-  (the marker that hides them is removed for good); a choice between resources, while one the early script
+  (the marker that hides them is removed for good); a choice between resources, while one the draw
   knows (`src` and `when` over the URL) makes its first load (`!$meta.<name>.loadedAt`). One it cannot tell
   (RealWorld's "Your Feed", whose `when` waits for the user) hides nothing. Cached rows show at once, so
   nothing is hidden then either.
-- For at most 3 s, whatever happens (an animation in the rule): a page script that never runs leaves
+- For at most 3 s, whatever happens (an animation in the rule): page code that never runs leaves
   nothing hidden for good.
 - It needs `:has()`; a browser without it shows them, and they move, as before.
 - While they are hidden they are out of the accessibility tree and tab order, and their content
@@ -666,34 +679,31 @@ or height in CSS) grows its row again when its file loads: `SN530`.
 
 ### Loading branches
 
-The early script knows a resource's status when the page module mounts: no data, and loading if its
-`when` holds (or it has none). So a branch over it renders before the first paint, and the page module
-adopts it:
+The draw knows a resource's status when the page mounts: no data, and loading if its `when` holds (or it has
+none). So a branch over it is drawn before the runtime, and the first render adopts it:
 
 ```html
 <template data-sn-if="$meta.people.loading && !people.length"><p>Loading…</p></template>
 ```
 
-That holds for a resource that is not embedded, `for` or `call`, whose `src` and `when` read only what the
-early script knows (`$url`, `$now`, `$locale`, your helpers; not state, another resource or the
-built-in formatters such as `date()`). With `cache`, or in an app with next-page data, only
+That holds for a resource that is not embedded or `call`, whose `src` and `when` read only what the draw knows
+(`$url`, `$now`, `$locale`, your helpers; not state, another resource or the built-in formatters such as
+`date()`). A `for` resource is drawn loading while an item of its list has a URL, and a POST resource as a GET. With `cache`, or in an app with next-page data, only
 in a tab that holds no cached or prefetched rows of that resource: otherwise they are there at mount.
 A branch the status closes at mount whatever the load does (`data-sn-if="user"`, an error, "loaded and
-empty") is left out of the early script: the HTML shows it closed already. A list's empty state (the
+empty") is left out of the draw: the HTML shows it closed already. A list's empty state (the
 `data-sn-else` after a `data-sn-for`, [resources](resources.md#loading-empty-error)) is such a branch while its
-resources load; over state or a `file:` list, it is painted early or written at build time like any other.
-An embedded resource (its data in the page: `data-sn-resource`, `embed: true`) has loaded when the page module
-mounts, is not loading and has no error, so a branch over that status is painted early too, and a list's empty
-state over embedded data (also through a component's prop or a slot's `$slot`) is in the first paint. Not with
-`when`, `paginate` or an `<sn-event>` feeding it, and not a binding that shows `loadedAt` itself (the time of the
-mount), only one that tests it.
-`loading`, `error` and `loadedAt` are known, also through a `data-sn-let` of the whole status; other status
-fields (a page number) are the page module's, and a binding that reads one renders when it mounts. The values are compiled into the page's early file: its
-runtime is the same.
+resources load; over state or a `file:` list, it is drawn or written at build time like any other.
+An embedded resource (its data in the page: `data-sn-resource`, `embed: true`) has loaded when the page
+mounts, is not loading and has no error, so a branch over that status is drawn too, and a list's empty
+state over embedded data (also through a component's prop or a slot's `$slot`) is in the first paint, paginated or
+not. `loading`, `error`, `loadedAt` and a pager's fields are drawn, also through a `data-sn-let` of the whole
+status. A binding that shows `loadedAt` itself shows the time the draw ran, which the runtime keeps (the clock is
+handed over, so nothing is written again at mount).
 
 ## Page chrome outside data templates
 
-Chrome renders before the page script only outside data templates. A `data-sn-if="user"` around
+Chrome is drawn before the page's code only outside data templates. A `data-sn-if="user"` around
 the navigation hides it until the user has loaded:
 
 ```html
@@ -712,27 +722,26 @@ Put only what needs data inside the template. The complete version is in
 
 | To | Do |
 | --- | --- |
-| Turn off the early script and reserved space for the app (main back end) | `sinter({ firstPaint: false })`: bindings that need no data wait for the page script; build-time constants are still written into the HTML, and pages with nothing to run still ship no JavaScript. The next back end decides per page instead ([below](#the-next-back-end)); there the option is an error |
+| Leave one component use out of the first frame | `data-sn-early="off"` on its tag ([components](components.md#leaving-a-component-out-of-the-first-frame)) |
 | Keep one resource out of preload and early request | `<sn-resource early="off">` |
 | Skip Google Fonts bundling | `sinter({ fonts: false })` |
 | Leave out next-page data and Speculation Rules | `sinter({ prefetch: false })` or `<html data-sn-prefetch="off">`, see [navigation.md](navigation.md) |
 
-### The next back end
+There is no switch for the draw script itself: the build gives a page one only where it shows some of the page's
+content ([above](#what-runs-before-the-first-paint)). `sinter({ firstPaint: false })` is a build error; remove it.
 
-On the next back end (`sinter({ backend: 'next' })`) a page's first frame is drawn by its draw script, and the build
-decides per page whether that helps; there is no option for it. A page whose draw would show none of its content gets
-no draw script: it draws no template and no component, and what it would write into the page's own elements is only
-a field's value or the loading state of data it does not have yet (the weather example's home, whose content waits for
-its forecast; a page whose only drawn component has `data-sn-early="off"`). The parsed HTML is that page's first frame, and its
-first-render script loads async at the end of the body, with its requests leaving at once. A page whose first frame
-waits only for data the HTML itself requests (a `<link rel="preload" as="fetch">`: RealWorld's home and its tags) has
-its first-render script requested beside the draw script, at low priority, so it can render that data as it comes.
-`sinter({ firstPaint: false })`, main's switch, is an error there: remove it.
+### Without a draw script
+
+A page with no draw script (its draw would show none of its content) is the HTML with its build-time values, its CSS
+branches and its lists' reserved space; its first-render file loads `async` at the end of the body, preloaded at low
+priority where its templates begin, and its requests leave at once. Its web fonts still load after the window's
+`load`. Early clicks are not replayed there: a native link or form works as without script until the page has
+mounted.
 
 ## Testing
 
-`firstPaint` from the testing module returns the page as the browser shows it before the page
-script runs: build-time constants, then what the page's draw script draws over the HTML, generated as a
+`firstPaint` from the testing module returns the page as the browser shows it before the first-render
+file runs: build-time constants, then what the page's draw script draws over the HTML, generated as a
 build generates it.
 
 ```ts
@@ -743,8 +752,9 @@ const { root, html } = await firstPaint(pageHtml, { helpers, storage: localStora
 expect(root.querySelector('a[aria-current]')?.getAttribute('href')).toBe('/mail/');
 ```
 
-Options: `helpers`, `files`, `storage` (a `Storage` holding persisted values, keys prefixed `sn:`), `messages` and
-`locale`. An app's `src/sinter.early.ts` is not run (a build warns with SN550).
+Options: `helpers`, `files`, `storage` (a `Storage` holding persisted values, keys prefixed `sn:`), `messages`,
+`locale` and `url` (the page's address, for `$url` and the route's parameters), and the others of
+[testing.md](testing.md#firstpaint). An app's `src/sinter.early.ts` is not run (SN550).
 
 To test the takeover, pass `firstPaint` to `render`: `render(html, { firstPaint: { afterDraw } })`
 mounts over that first paint, and `afterDraw` runs in between, so a test can assert what mounting
@@ -754,8 +764,8 @@ changes (it should be nothing).
 
 Bindings in the head follow the same rules: in a page's head, a [layout's](layouts.md) or a head
 component's, `<title data-sn-text>` and the `content` of a `<meta name|property|itemprop>` are
-written into the HTML when they are build-time constants and rendered by the early script when it
-knows their inputs, as the head is parsed. A value from a request renders when it arrives. Scrapers
+written into the HTML when they are build-time constants and drawn by the draw script when it
+knows their inputs, once the document is parsed. A value from a request renders when it arrives. Scrapers
 that run no script (most link previews) see what is in the HTML: the constants, and the literal
 content of the rest, so give each bound element a good fallback: `<title data-sn-text="…">My
 Blog</title>`.
