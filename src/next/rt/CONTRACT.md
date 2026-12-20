@@ -819,6 +819,22 @@ of an API, `$url.<p> == '<literal>'` or `$url.<p>` set; a classic script at the 
 branch a stored token opens once its resource loads is written before its anchor as a **held placeholder**
 (`data-sn-h="<anchor>"`, `aria-hidden`, `visibility: hidden`): it keeps the space.
 
+**Persisted facts** (p5-mailcls, 2026-12-20; branches.ts `persistedFacts`, "Draw pass" 15). A root `if` anchor the
+facts above leave undecided whose condition reads persisted state (`data-sn-persist`) gets its template in the HTML as
+a variant of one more fact, `data-sn-f<i>` set by the draw module's top level, not the head file (the condition may
+call the app's helpers, which the build never runs; the draw imports them). Only when: the condition, and the init of
+every state it reads (and those those inits read), read nothing but `$url` parameters and those states (no resource,
+embedded or folded data, row, `$el`, locale or clock: no other `$` read in the compiled code); at least one of those
+states is persisted; no persisted model writes into them; its template is plain (`mark`) and the draw module draws it
+(not the rest module's); the page has a draw module (else nothing is written). The fact is true when one of those
+states' keys is stored (`localStorage['sn:<key>']` present) and the condition, evaluated over the states as the
+drawing makes them (init, then the stored fields: persist.ts `kept`), is truthy; a throw leaves it unset. So a first
+visit (nothing stored) is unchanged: the anchor empty until the drawing. Only the true branch is written (an `else`
+is not: a first visit would show it). One fact per distinct condition over the same states (Caley's mail: its
+toolbar and its search field share one). The page's facts count against `MAX_FACTS` (3) together: the URL and token
+facts are chosen first; a persisted anchor past the limit is left to the drawing (a note), never one of those. The
+variant is removed as any (`unvary`: the drawing's first step and the mount's).
+
 - dom.ts `unvary()`: the page's first statement; removes every variant but the held placeholders.
 - dom.ts `hold(id, f, d)`: a `bind` that removes anchor `id`'s held placeholders once `f($)` (the anchor's condition,
   or its resources no longer loading) is true.
@@ -1215,6 +1231,19 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    / shown −93 (7/7); every other measured page keeps its draw (RealWorld's, Caley's mail and contacts: their files
    unchanged). Bytes: the draw script (weather 2.1 kB gzip, mail view 0.6) and 0.3 kB of adoption code in the
    first-render file. SN551 still reports a draw left bare by `data-sn-early="off"` alone.
+
+15. **Persisted facts (p5-mailcls, 2026-12-20; §3.2 "Persisted facts").** The module's top level, after its functions and
+   before the early-event listener, sets those facts on `<html>` (preparation: `<html>` only, no body access; each fact
+   in its own `try`): `$url` read as the drawing reads it, each state the condition needs made as `PK` makes it (`PR` and
+   `PK` are module-level on such a page), the compiled condition called with the drawing's own function. On a repeat
+   visit the cached draw file runs before a frame of the half-parsed body can paint (that frame showed the anchor empty,
+   then the drawing moved what follows: Caley's mail, the search field over the remembered view, CLS 0.046 in about half
+   of the repeat visits over HTTP/1.1); the frame now shows the variant, and the drawing puts the same template in its
+   place. A draw file that comes after a painted frame (not cached) sets the fact as it draws: one shift, as before
+   (measured: the draw file held 600 ms, 0.0457 on both). The drawing ends in the DOM it draws without the variant, and
+   the first module adopts it (test/next/gen/persisted-facts.test.ts: stored state and `$url` each deciding either way,
+   nothing stored). Bytes on such a page: the variant's HTML and the module's top-level code (Caley mail: HTML +243 B,
+   draw +145 B gzip; tasks +166 / +109); none elsewhere (RealWorld has no persisted state: identical).
 
 ### The draw module's templates (gen/emit-draw.ts `firstFrame`; implements point 9's draw side)
 

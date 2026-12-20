@@ -20,6 +20,7 @@ import { NAME_START, type Imports } from './imports.js';
 import { takesAhead, tokenApi, urlStart } from './emit-res.js';
 import { SUBMIT_MARK } from './tpl-html.js';
 import { modelsFirst, persistedModels, statesOf } from './kept.js';
+import type { PersistedFact } from './branches.js';
 
 /** A page's draw module, or why it has none. */
 export interface Draw {
@@ -81,6 +82,11 @@ export interface DrawIn {
   early?: string[];
   /** the page's CSS branches are in its HTML (`[data-sn-v]`): removed first, as the mount's `unvary()` */
   unvary?: boolean;
+  /**
+   * persisted facts (branches.ts `persistedFacts`, CONTRACT.md §3.2): set on `<html>` by the module's top level, before
+   * the body parses, when one of the anchor's persist keys is stored and its condition holds over the stored state
+   */
+  pfacts?: PersistedFact[];
   /**
    * a build's early code (gen/inline.ts `EarlyHead.script`), in the head file that runs before the module (CONTRACT.md
    * "Draw pass" 12); `si`: it sends a signed-out visitor to sign in (`self.sn$si`), so the drawing's own guard only
@@ -194,6 +200,8 @@ function emit(d: DrawIn, out: number[], lateOut: string[], texts: DrawText[], ni
   // module-level names avoid every identifier of the page's functions (they are module-level too); the draw
   // function's own locals cannot shadow what those read
   const L: Record<string, string> = { R: 'R', K: 'K', A: 'A', S: 'S', Q: 'Q', C: 'C', L: 'L', W: 'W', E: 'E', PR: 'PR', PK: 'PK' };
+  // (module-level with persisted facts: names that avoid the page's)
+  if (d.pfacts?.length) { L.PR = d.name('PR'); L.PK = d.name('PK'); }
   for (const n of ['put', 'tx', 'ta', 'tc', 'tv', 'ts', 'tk', 'tu', 'sch', 'X', 'T', 'M', 'c', 'fw', 'so', 'at', 'col', 'same', 'path', 'draw', 'done', 'go', 'ee', 'er', 'rd']) L[n] = d.name(n);
   const fname = new Map<number, string>();
   // (only what the first frame can render: firstFrame)
@@ -341,10 +349,24 @@ function emit(d: DrawIn, out: number[], lateOut: string[], texts: DrawText[], ni
   // (held placeholders: dom.ts `hold`'s test, after the roots are drawn)
   const holdLines = (d.holds ?? []).map((h) => `  try { if (${F(h.f)}($) || !(${h.res.map((r) => `$.$meta[${lit(r)}]?.loading`).join(' || ')})) for (const e of root.querySelectorAll('[data-sn-h="${h.id}"]')) e.remove(); } catch {}`);
   if (locale == null && [...used].some(readsLocale)) no('`$locale` or a formatter before the runtime, which the app\'s locale source sets, in a state\'s init or a resource');
+  // persisted facts (§3.2): at the module's top level, before the body parses; `<html>` only. Each in its own try (one
+  // that throws sets nothing); the states made as the drawing makes them (`PK`: the init, then the stored fields)
+  const top: string[] = [];
+  if (d.pfacts?.length) {
+    const st = d.name('st');
+    top.push(`{ const ${st} = (k) => { try { return localStorage.getItem("sn:" + k) != null; } catch {} }, $ = {};`, 'try {');
+    for (const p of d.pfacts.filter((p, k, a) => a.findIndex((q) => q.i == p.i) == k)) {
+      let s = '$';
+      const lines = p.chain.map((j) => { const x = ir.roots[j]!, s1 = d.name('$'); const l = `const ${s1} = Object.create(${s}); ${s1}.$s${x.sid} = ${init(x)}(${s});`; s = s1; return l; });
+      top.push(`  try { if (${p.keys.map((k) => `${st}(${lit(k)})`).join(' || ')}) { ${lines.join(' ')} if (${F(p.f)}(${s})) document.documentElement.setAttribute("data-sn-f${p.i}", ""); } } catch {}`);
+    }
+  }
   const setupUrl = urlSetup(d);
+  if (top.length) top.splice(2, 0, ...setupUrl.map((l) => l.slice(2)));
+  if (top.length) top.push('} catch {} }');
   // a function used once, with a `$` parameter and an expression body, inlined where it is called (a value write in
   // its own try, as `X`; a condition or list in its closure), its scope's name for `$`
-  const code = [guard, makes, res, roots];
+  const code = [guard, makes, res, roots, top];
   const inlined = new Set<number>();
   for (const i of used) {
     const n = fname.get(i)!, m = /^\(\$\) => ([^{][\s\S]*)$/.exec(fns[i]!);
@@ -405,6 +427,7 @@ function emit(d: DrawIn, out: number[], lateOut: string[], texts: DrawText[], ni
     ...holdLines,
     `  return ${L.Q};`,
     '}',
+    ...top,
     ...(d.format == 'module' ? selfStart(L, ir.ev ?? [], hasHandlers(ir), true) : [`return ${L.draw};`]),
   ];
   // (the drawing's time, for the dates it writes (`loadedAt`, `$now`): the runtime's `now()` in its paint pass, env.ts
@@ -823,11 +846,12 @@ function prelude(d: DrawIn, L: Record<string, string>, h: Set<string>, W: number
   // they read is loading (`l`): `snE` set when it filled the root (not false, no throw), for the instance that adopts
   // it (components.ts `early`); a throw is reported, the root left to the script (a drawing again tries again)
   if (h.has('cr')) outer.push(`const ${L.cr} = (e, r, f, l) => { e.snE = 0; if (l) return; let v; try { v = f(); } catch { return; } try { if (r(e, v) !== false) e.snE = 1; } catch (x) { setTimeout(() => { throw x; }); } };`);
-  if (h.has('PR') || h.has('PK')) inner.push(
-    // persisted state and models (persist.ts): the stored JSON under `sn:<key>`
-    `  const PR = (k) => { try { const v = localStorage.getItem("sn:" + k); return v == null ? void 0 : JSON.parse(v); } catch {} };`,
-    `  const PK = (f, k) => ($) => { const o = f($), v = PR(k); if (v && typeof v == "object") for (const x of Object.keys(o)) if (!/^(constructor|__proto__|prototype)$/.test(x) && Object.hasOwn(v, x)) o[x] = v[x]; return o; };`,
-  );
+  // persisted state and models (persist.ts): the stored JSON under `sn:<key>` (module-level for persisted facts, which
+  // the top level evaluates; else the drawing's own)
+  if (h.has('PR') || h.has('PK')) (d.pfacts?.length ? outer : inner).push(...[
+    `const ${L.PR} = (k) => { try { const v = localStorage.getItem("sn:" + k); return v == null ? void 0 : JSON.parse(v); } catch {} };`,
+    `const ${L.PK} = (f, k) => ($) => { const o = f($), v = ${L.PR}(k); if (v && typeof v == "object") for (const x of Object.keys(o)) if (!/^(constructor|__proto__|prototype)$/.test(x) && Object.hasOwn(v, x)) o[x] = v[x]; return o; };`,
+  ].map((l) => (d.pfacts?.length ? l : '  ' + l)));
   if (h.has('S')) {
     // a state scope (scope.ts): its object made once per element, a throwing init `{}`
     outer.push(`const ${L.so} = new WeakMap();`);

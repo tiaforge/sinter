@@ -15,7 +15,7 @@ import type { CompileOptions, CompiledParts, HelperManifest } from '../../compil
 import { localSignIn } from '../../compiler/url-code.js';
 import { compactIR, type IR, type ResourceDef } from '../../ir.js';
 import { emitRoots, emitTemplate, reachable, rowTemplates, type Cx } from './emit-dom.js';
-import { branches } from './branches.js';
+import { branches, persistedFacts, persistedVariants, type PersistedFact } from './branches.js';
 import { actionTokens, emitResources } from './emit-res.js';
 import { emitSyncs } from './emit-sync.js';
 import { lazyBindings, lazySetup } from './emit-lazy.js';
@@ -408,12 +408,20 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   if (early?.facts) flags = null;
   else if (early && flags) early = earlyHead(parts as Parameters<typeof earlyHead>[0], opts.early!, []);
   if (early?.early.length) im.side(RT + 'handover');
+  // persisted facts (§3.2): root anchors over persisted state, their condition evaluated by the draw module's top level;
+  // only with a draw module that draws the template (else nothing is written)
+  let pf: PersistedFact[] = [];
+  if (opts.branches && opts.draw) {
+    const taken = new Set([...(br?.anchors ?? []), ...(br?.holds ?? []).map((h) => h.id)]);
+    pf = persistedFacts({ ir, fns: parts.fns, templates }, taken, br?.facts.length ?? 0, br ? br.notes : []).filter((p) => !toRest.has(p.x));
+  }
   // the draw module (emit-draw.ts): its own imports, the same templates
   let draw: Draw | undefined;
   if (opts.draw) {
     const dim = new Imports(name);
     draw = emitDraw({
-      ir: drawIR(ir, bfns), fns: bfns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length, early: early?.early ?? [],
+      ir: drawIR(ir, bfns), fns: bfns, templates: templates.map((x, i) => (toRest.has(i) ? null : x)), im: dim, name, apis: opts.apis, format, unvary: !!br?.anchors.length || pf.length > 0, early: early?.early ?? [],
+      ...(pf.length ? { pfacts: pf } : {}),
       ...(early?.script && format == 'module' ? { pre: { si: !!early.si } } : {}),
       ...(br?.holds.length ? { holds: br.holds } : {}),
       ...(opts.ahead ? { ahead: opts.ahead } : {}),
@@ -429,6 +437,10 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
       },
     });
   }
+  // the persisted facts' variants, when the draw module draws their templates; the mount removes them as any variant
+  const pv = draw?.code ? pf.filter((p) => draw!.ids?.includes(p.x)) : [];
+  const pw = pv.length ? persistedVariants(br?.html ?? html, templates, pv) : null;
+  if (pw && !br?.anchors.length && !br?.holds.length) body.unshift(`  ${im.rt('dom', 'unvary')}();`);
   // the rest module, when the page has anything for it; the first module asks for it (a build) or render() gives it
   const hasRest = split && (restBody.length > 0 || imr.specifiers().length > 0);
   // a page of a `localePrefix` build records its language per visit (main's page module; docs/static-pages.md): the
@@ -499,7 +511,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
     '',
   ].join('\n');
   const streams = opts.swap && ir.syncs?.length ? `[${[...[...opens].map(([u, n]) => `[${u},${JSON.stringify([...n])}]`), ...(dynamic ? ['0'] : [])].join(',')}]` : null;
-  return { code, ...(cx.flags ? { rows: cx.flags } : {}), ...(split ? { rest: restCode } : {}), ...(holds ? { hold: true as const } : {}), ...(streams ? { streams } : {}), html: withTemplates(br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: br?.css ?? '', head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}), ...(draw.r ? { drawR: true as const } : {}), ...(draw.code && draw.late ? { drawLate: draw.late } : {}), ...(draw.code && draw.bare ? { drawBare: true as const } : {}), ...(draw.code && draw.texts ? { drawTexts: draw.texts } : {}) } : {}) };
+  return { code, ...(cx.flags ? { rows: cx.flags } : {}), ...(split ? { rest: restCode } : {}), ...(holds ? { hold: true as const } : {}), ...(streams ? { streams } : {}), html: withTemplates(pw?.html ?? br?.html ?? html, templates.map((x, i) => (data.has(i) ? null : x)), draw?.code ? draw.ids ?? [] : null), templates, ...(data.size ? { dataT: [...data] } : {}), imports: im.specifiers(), todo, ...(opts.branches ? { css: (br?.css ?? '') + (pw?.css ?? ''), head: flags, notes: br?.notes ?? [] } : {}), ...(early ? { early } : {}), ...(draw ? { draw: draw.code, ...(draw.reason ? { drawReason: draw.reason } : {}), ...(draw.ids ? { drawT: draw.ids } : {}), ...(draw.r ? { drawR: true as const } : {}), ...(draw.code && draw.late ? { drawLate: draw.late } : {}), ...(draw.code && draw.bare ? { drawBare: true as const } : {}), ...(draw.code && draw.texts ? { drawTexts: draw.texts } : {}) } : {}) };
 }
 
 /**

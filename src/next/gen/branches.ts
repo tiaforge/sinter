@@ -24,6 +24,7 @@ import * as parse5 from 'parse5';
 import type { ApisDef } from '../../compiler/apis.js';
 import type { IR, ResourceDef } from '../../ir.js';
 import { urlStart } from './emit-res.js';
+import { statesOf } from './kept.js';
 
 /** A fact the head script sets as `data-sn-f<i>` on <html>. */
 export type Fact =
@@ -465,4 +466,79 @@ export function headScript(facts: Fact[], pats: string[]): string {
     + (url ? ',l=location,q=new URLSearchParams(l.search),m={},u=n=>n in m?m[n]:q.getAll(n).pop()' : '')
     + (paths ? `,s=l.pathname.split("/").filter(Boolean);${JSON.stringify(pats)}.some(p=>(p=p.split("/").filter(Boolean)).length==s.length&&p.every((x,i)=>x[0]==":"||x==s[i])&&!p.forEach((x,i)=>x[0]==":"&&(m[x.slice(1)]=g(()=>decodeURIComponent(s[i]))??s[i])))` : '')
     + `;[${facts.map(one).join(',')}].forEach((v,i)=>v&&d.setAttribute("data-sn-f"+i,""))})()`;
+}
+
+/**
+ * A persisted fact (§3.2, "Draw pass" 12): root `if` anchor `id`'s condition, which reads persisted state, evaluated by
+ * the draw module's top level (the build cannot run the app's helpers); `i` its fact's index (`data-sn-f<i>`), `x` the
+ * template it shows, `chain` the state nodes around it (indices into the roots, outermost first), `keys` their persist
+ * keys (one stored: a returning visit).
+ */
+export interface PersistedFact { id: number; i: number; x: number; f: number; chain: number[]; keys: string[] }
+
+/**
+ * The root `if` anchors whose condition the draw module's top level can evaluate before the body parses, from persisted
+ * state: it and every state init around it read only `$url` parameters and those states (no resource, embedded or
+ * folded data, row, `$el`, locale or clock), at least one of the states is persisted (`data-sn-persist`) and read by the
+ * condition, no persisted model writes into them, and its template is plain (`mark`). Fact indices follow the page's
+ * URL and token facts (`used`); past MAX_FACTS the anchor is skipped (those facts are kept).
+ */
+export function persistedFacts({ ir, fns, templates }: Pick<BranchInput, 'ir' | 'fns' | 'templates'>, taken: Set<number>, used: number, notes: string[]): PersistedFact[] {
+  const out: PersistedFact[] = [];
+  if (!ir.roots.some((nd) => nd.persist != null)) return out;
+  // states a persisted model writes (persist.ts `keepModel`: its stored value goes in after the init)
+  const modeled = new Set<number>();
+  for (const nd of [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])]) for (const b of nd.b) if (b.k == 'model' && b.p != null && b.a != null) for (const m of fns[b.a]!.matchAll(/\$\.\$s(\d+)\b/g)) modeled.add(+m[1]!);
+  /** whether function `i` reads only `$.$url.<p>` and the states `sids` (by `$.$s<sid>`), and which of them */
+  const reads = (i: number, sids: Set<number>): Set<number> | null => {
+    let s = fns[i]!.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
+    if (s.includes('`') || !s.startsWith('($) => ')) return null;
+    s = s.slice(7);
+    const got = new Set<number>();
+    for (const m of s.matchAll(/\$\.\$s(\d+)\b/g)) { if (!sids.has(+m[1]!)) return null; got.add(+m[1]!); }
+    s = s.replace(/\$\.\$url\??\.[A-Za-z_$][\w$]*/g, '0').replace(/\$\.\$s\d+\b/g, '0');
+    // (any other read of the scope: a resource, a row, `$el`, `$d`, the scope whole)
+    return /(?<![\w$.])\$(?![\w$])/.test(s) ? null : got;
+  };
+  for (let r = 0; r < ir.roots.length; r++) {
+    const nd = ir.roots[r]!, b = nd.b[0];
+    if (nd.tag != '#' || nd.id == null || nd.dl || nd.b.length != 1 || b?.k != 'if' || b.f == null || b.x == null || taken.has(nd.id)) continue;
+    const around = statesOf(ir.roots, r).filter((j) => ir.roots[j]!.sid != null && ir.roots[j]!.state != null);
+    const sids = around.map((j) => ir.roots[j]!.sid!);
+    // the states the condition reads, and those their inits read (each init reads states around its own only)
+    const need = reads(b.f, new Set(sids));
+    if (!need) continue;
+    let ok = true;
+    for (let k = around.length - 1; k >= 0 && ok; k--) {
+      const x = ir.roots[around[k]!]!;
+      if (!need.has(x.sid!)) continue;
+      const got = reads(x.state!, new Set(sids.slice(0, k)));
+      if (!got || modeled.has(x.sid!)) ok = false;
+      else for (const g of got) need.add(g);
+    }
+    const chain = around.filter((j) => need.has(ir.roots[j]!.sid!)), states = chain.map((j) => ir.roots[j]!);
+    // (read by the condition itself: a persisted state there)
+    const keys = states.flatMap((x) => (x.persist != null ? [x.persist] : []));
+    if (!ok || !keys.length) continue;
+    const src = templates[b.x];
+    if (src == null || ir.templates[b.x]?.w || mark(src, 'f0') == null) { notes.push(`<!--sn ${nd.id}-->: over persisted state, its template has text, an anchor or foreign content at its top level: drawn at mount`); continue; }
+    // (the same condition over the same states: one fact)
+    const same = out.find((p) => fns[p.f] == fns[b.f!] && p.chain.join() == chain.join());
+    const n = new Set(out.map((p) => p.i)).size;
+    if (!same && used + n >= MAX_FACTS) { notes.push(`<!--sn ${nd.id}-->: over persisted state, more than ${MAX_FACTS} facts on the page (the URL and token facts first): drawn at mount`); continue; }
+    out.push({ id: nd.id, i: same ? same.i : used + n, x: b.x, f: b.f, chain, keys });
+  }
+  return out;
+}
+
+/** The page's HTML with each persisted fact's variant after its anchor, and their rules. */
+export function persistedVariants(html: string, templates: Array<string | null>, pf: PersistedFact[]): { html: string; css: string } {
+  let css = '';
+  for (const p of pf) {
+    const at = `<!--sn ${p.id}-->`, i = html.indexOf(at);
+    if (i < 0 || html.indexOf(at, i + 1) >= 0) continue;
+    html = html.slice(0, i + at.length) + mark(templates[p.x]!, `f${p.i}`)! + html.slice(i + at.length);
+    if (!css.includes(`"f${p.i}"`)) css += rule(`f${p.i}`);
+  }
+  return { html, css };
 }
