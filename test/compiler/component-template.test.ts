@@ -7,7 +7,7 @@ import { componentKinds, declaringTemplate } from '../../src/compiler/head.js';
 import { contractOf } from '../../src/components-build.js';
 import { tagCompletions } from '../../src/lsp/markup.js';
 import { render } from '../../src/testing/index.js';
-import { Component } from '../../src/components.js';
+import { Component } from '../../src/next/rt/components.js';
 import * as parse5 from 'parse5';
 
 function run(html: string, components: Record<string, string>, scripts: Record<string, string> = {}) {

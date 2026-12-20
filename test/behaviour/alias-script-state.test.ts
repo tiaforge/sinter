@@ -3,7 +3,7 @@
 // a value that holds none of the page's objects (src/script-values.ts), the state is no alias of anything; else its
 // fields may hold any object, and a write inside one marks everything.
 import { describe, expect, test } from 'vitest';
-import { Component } from '../../src/components.js';
+import { Component } from '../../src/next/rt/components.js';
 import { compileParts } from '../../src/compiler/index.js';
 import { render } from '../../src/testing/index.js';
 

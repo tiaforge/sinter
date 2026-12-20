@@ -1,12 +1,9 @@
-// Small pure functions of the runtime.
+// Small pure functions of the runtime (src/shared, src/next/rt).
 import { expect, test } from 'vitest';
-import { withParams } from '../src/runtime/app.js';
-import { lists } from '../src/runtime/lists.js';
-import { readUrl } from '../src/runtime/url.js';
-import { requests } from '../src/early.js';
-import { serialize } from '../src/form.js';
-import { bytes, date, number, relative } from '../src/runtime/helpers.js';
-import { configure } from '../src/runtime/config.js';
+import { lists } from '../src/shared/lists.js';
+import { readUrl, withParams } from '../src/shared/url.js';
+import { serialize } from '../src/next/rt/form.js';
+import { bytes, date, L, number, relative } from '../src/next/rt/helpers.js';
 
 test('withParams: only the first `?` starts the query; the hash stays last', () => {
   expect(withParams('/a?x=1?y', { p: '2' })).toBe('/a?x=1%3Fy&p=2');
@@ -33,7 +30,7 @@ test('built-in formatters: one Intl formatter per kind, locale and options, reus
   const Real = Intl.DateTimeFormat;
   const spy = function (this: unknown, l?: string, o?: Intl.DateTimeFormatOptions) { made.push(`${l}|${JSON.stringify(o)}`); return new Real(l, o); } as unknown as typeof Intl.DateTimeFormat;
   let locale = 'en-US';
-  configure({ locale: { get: () => locale, set: (l) => { locale = l; } } });
+  L.get = () => locale;
   Intl.DateTimeFormat = spy;
   try {
     const d = '2026-11-08T10:00:00Z';
@@ -47,7 +44,7 @@ test('built-in formatters: one Intl formatter per kind, locale and options, reus
     expect(relative('2026-11-07T10:00:00Z', d)).toBe('gestern');
   } finally {
     Intl.DateTimeFormat = Real;
-    configure({ locale: null });
+    L.get = undefined;
   }
 });
 
@@ -56,7 +53,7 @@ test('a calendar date is the same day for every visitor: formatted in UTC, where
   const made: string[] = [];
   Intl.DateTimeFormat = function (this: unknown, l?: string, o?: Intl.DateTimeFormatOptions) { made.push(JSON.stringify(o)); return new Real(l, { ...o, ...(o?.timeZone ? {} : { timeZone: 'America/Los_Angeles' }) }); } as unknown as typeof Intl.DateTimeFormat;
   // (a locale no other test formats with: formatters are cached)
-  configure({ locale: { get: () => 'en-GB', set: () => {} } });
+  L.get = () => 'en-GB';
   try {
     // midnight UTC is the evening before in Los Angeles: a calendar date keeps its day
     expect(date('2026-11-11', 'long')).toBe('11 November 2026');
@@ -64,14 +61,12 @@ test('a calendar date is the same day for every visitor: formatted in UTC, where
     expect(made).toEqual(['{"dateStyle":"long","timeZone":"UTC"}', '{"dateStyle":"long"}']);
   } finally {
     Intl.DateTimeFormat = Real;
-    configure({ locale: null });
+    L.get = undefined;
   }
 });
 
-test('readUrl: an array parameter is every value of its name ([] when none); others the last; the early requests read it the same way', () => {
+test('readUrl: an array parameter is every value of its name ([] when none); others the last', () => {
   const href = 'http://x/?tag=a&q=1&tag=b&q=2&constructor=x';
   expect(lists(href, ['tag', 'f'], readUrl(href))).toEqual({ tag: ['a', 'b'], f: [], q: '2' });
   expect(readUrl('http://x/a/s?slug=q', ['/a/:slug'])).toEqual({ slug: 's' });
-  const r = requests(() => ({ now: () => 0, href: () => 'http://x/?tag=a&tag=b', fetch: () => Promise.reject() }));
-  expect(r.read('$url', undefined, (h, u) => lists(h, ['tag'], u))).toEqual({ tag: ['a', 'b'] });
 });

@@ -2,7 +2,7 @@
 // helpers the server runs (rt/computed.ts), on the next back end (task 1.18).
 import { afterEach, describe, expect, test } from 'vitest';
 import { render } from '../../src/testing/index.js';
-import { Component as MainComponent } from '../../src/components.js';
+import { Component } from '../../src/next/rt/components.js';
 import { generatePage } from '../../src/next/gen/index.js';
 import { cmp } from '../../src/next/rt/components.js';
 import { computed } from '../../src/next/rt/computed.js';
@@ -30,7 +30,7 @@ describe('component scripts', () => {
 
   test('per instance: connected with refs, propsChanged once per render, state writes render, emit, disconnected', async () => {
     const log: string[] = [], made: any[] = [];
-    class TaskRing extends MainComponent<{ done: number; open: number }, { pick: string }, { canvas: HTMLCanvasElement; many?: HTMLElement }, { clicks: number }> {
+    class TaskRing extends Component<{ done: number; open: number }, { pick: string }, { canvas: HTMLCanvasElement; many?: HTMLElement }, { clicks: number }> {
       connected() { made.push(this); log.push(`connected ${this.props.done}/${this.props.open} ${this.refs.canvas.tagName} ${this.refs.many ? 'many' : '-'} ${this.root.tagName} ${String(this.early)}`); }
       propsChanged() { log.push(`props ${this.props.done}/${this.props.open} ${this.refs.many ? 'many' : '-'}`); }
       disconnected() { log.push(`gone ${this.props.done}`); }

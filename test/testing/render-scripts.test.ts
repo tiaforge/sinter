@@ -3,7 +3,7 @@
 // fails to mount does not stop the next render.
 import { expect, test } from 'vitest';
 import { render } from '../../src/testing/index.js';
-import { Component } from '../../src/components.js';
+import { Component } from '../../src/next/rt/components.js';
 
 const TEMPLATE = `<template data-sn-props="{ done: number; open: number }">
   <figure><figcaption data-sn-text="done + ' / ' + (done + open)"></figcaption></figure>

@@ -4,8 +4,8 @@ import { afterEach, expect, test } from 'vitest';
 import { compileParts } from '../../src/compiler/passes.js';
 import { configure, loginRedirect, onUnauthorized } from '../../src/index.js';
 import { cfg } from '../../src/next/rt/api.js';
-import { pagePaths, prefetchModule } from '../../src/prefetch-build.js';
-import { HOVER, MAX_AGE } from '../../src/prefetch.js';
+import { nextPrefetchModule, pagePaths } from '../../src/prefetch-build.js';
+import { HOVER, MAX_AGE } from '../../src/next/rt/prefetch.js';
 import { memoryStorage, mockRequests, render, type RouteResponse } from '../../src/testing/index.js';
 
 afterEach(() => { cfg.request = []; });
@@ -210,15 +210,15 @@ test('the compiler describes only resources whose request the URL decides; helpe
   expect(parts.prefetch!.path).toEqual(['/p/:id']);
   expect(parts.prefetch!.res.map((r) => r.i)).toEqual(['a']);
   expect(parts.prefetch!.helpers).toEqual(['offset']);
-  const mod = prefetchModule([{ paths: parts.prefetch!.path, parts: parts.prefetch! }], { module: '/src/h.js', names: ['offset'], namespaces: {} });
+  const mod = nextPrefetchModule([{ paths: parts.prefetch!.path, parts: parts.prefetch! }], { module: '/src/h.js', names: ['offset'], namespaces: {} });
   expect(mod).toContain('import { offset } from "/src/h.js";');
   expect(mod).toContain('export default prefetch([');
   // array parameters: only an app with a page that has them passes `lists` (and carries it)
   expect(mod).not.toMatch(/\blists\b/);
-  const withLists = prefetchModule([{ paths: ['/s'], parts: { ...parts.prefetch!, a: ['tag'] } }], { module: null, names: [], namespaces: {} });
-  expect(withLists).toContain("import { prefetch, lists, $hq, $hv } from '@tiaforge-ui/sinter/runtime/prefetch';");
+  const withLists = nextPrefetchModule([{ paths: ['/s'], parts: { ...parts.prefetch!, a: ['tag'] } }], { module: null, names: [], namespaces: {} });
+  expect(withLists).toContain("import { $k, prefetch, lists, $hq, $hv } from '@tiaforge-ui/sinter/next/prefetch-pages';");
   // each request's URL as code, its `when` first: the helpers it calls from the prefetch module
-  expect(mod).toContain("import { prefetch, $hq, $hv } from '@tiaforge-ui/sinter/runtime/prefetch';");
+  expect(mod).toContain("import { $k, prefetch, $hq, $hv } from '@tiaforge-ui/sinter/next/prefetch-pages';");
   expect(mod).toContain('($) => ($.$url.id) && "/api/a/" + $hv(($.$url.id)) + $hq([["o", (offset($.$url.page))]])');
   expect(withLists).toMatch(/\], lists\);\n$/);
 });

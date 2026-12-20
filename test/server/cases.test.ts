@@ -4,8 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { lists } from '../../src/runtime/lists.js';
-import { readUrl, withParams } from '../../src/runtime/url.js';
+import { lists } from '../../src/shared/lists.js';
+import { readUrl, withParams } from '../../src/shared/url.js';
 import { describedUrl, escape } from '../../src/server.js';
 import { pathTable } from '../../src/server-table.js';
 

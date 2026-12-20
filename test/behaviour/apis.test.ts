@@ -1,15 +1,11 @@
 // `sinter({ apis })` at runtime: each API's credentials and static headers on every request to it,
-// sent the same way by the early file (so its response is taken), POST resources, and `apiOf`.
+// sent the same way by the early script (so its response is taken: test/next/handover.test.ts), POST resources, and `apiOf`.
 import { afterEach, describe, expect, test } from 'vitest';
 import { parse } from 'yaml';
-import { configured, requests, start } from '../../src/early.js';
-import { earlyPageOf } from '../early-page.js';
-import { $apis, apiOf, config, configure, header, setEnv } from '../../src/runtime/config.js';
-import { defaultEnv } from '../../src/runtime/env.js';
-import { createRequestLayer } from '../../src/runtime/request.js';
+import { apiOf } from '../../src/next/rt/api.js';
+import { R, send } from '../../src/next/rt/req.js';
 import { compile } from '../../src/compiler/index.js';
 import { mockRequests, render } from '../../src/testing/index.js';
-import type { EarlyIR } from '../../src/ir.js';
 import { apiProject, SPEC } from '../apis.test.js';
 import { nextCode } from '../helpers/next-code.js';
 
@@ -18,35 +14,22 @@ const sent: Request[] = [];
 const fetch = async (r: Request) => { sent.push(r); return Response.json({ ok: true }); };
 afterEach(() => {
   sent.length = 0;
-  for (const k of ['sinter.prefetched', 'sinter.early.page']) delete (globalThis as any)[Symbol.for(k)];
-  setEnv(defaultEnv); configure({ retry: null });
-  config.apis = [];
+  R.apis = []; R.origins = [];
 });
 
 describe('request settings per API', () => {
   test('credentials and static headers go with every request to the API, by its base; apiOf names it', async () => {
-    $apis([{ n: 'main', b: 'https://api.example.com/v1', c: 'include', h: { 'X-Api': '2' } }, { n: 'site', b: '' }]);
-    configure({ origins: ['https://api.example.com'] });
-    const req = createRequestLayer({ ...defaultEnv, fetch }, []);
-    await req.send('https://api.example.com/v1/contacts');
-    await req.send('/config.json');
+    const was = R.env;
+    R.apis = [{ n: 'main', b: 'https://api.example.com/v1', c: 'include', h: { 'X-Api': '2' } }, { n: 'site', b: '' }];
+    R.origins = ['https://api.example.com'];
+    R.env = { ...was, href: () => 'http://localhost/', fetch };
+    try {
+      await send('https://api.example.com/v1/contacts');
+      await send('/config.json');
+    } finally { R.env = was; }
     expect([sent[0]!.credentials, sent[0]!.headers.get('X-Api')]).toEqual(['include', '2']);
     expect([sent[1]!.credentials, sent[1]!.headers.get('X-Api')]).toEqual(['same-origin', null]);
     expect([apiOf('https://api.example.com/v1/contacts?q=1'), apiOf('https://api.example.com/v10'), apiOf('/x')]).toEqual(['main', null, 'site']);
-    configure({ origins: [] });
-  });
-
-  test('the early file sends the same request, so the page module takes its response; a middleware header still gets its own', async () => {
-    setEnv({ ...defaultEnv, fetch });
-    $apis([{ n: 'main', b: '/api', h: { 'X-Api': '2' } }]);
-    const ir: Pick<EarlyIR, 'res' | 'as'> = { res: [{ src: ['/api/days'], scope: 0, a: 0 }], as: [{ h: { 'X-Api': '2' } }] };
-    const f = [() => ({})];
-    start(earlyPageOf(ir, f), requests(configured));
-    expect(sent.map((r) => [new URL(r.url).pathname, r.headers.get('X-Api')])).toEqual([['/api/days', '2']]);
-    await createRequestLayer({ ...defaultEnv, fetch }, []).send('/api/days');
-    expect(sent).toHaveLength(1);
-    await createRequestLayer({ ...defaultEnv, fetch }, [header('Authorization', 'x')]).send('/api/days');
-    expect(sent).toHaveLength(2);
   });
 
   test('render({ defaultApi }) is renamed to the API\'s own `default: true`', async () => {

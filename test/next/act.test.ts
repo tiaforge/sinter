@@ -1,5 +1,5 @@
 // Unit tests of task 1.10's rt modules (events, handlers, act, model, form, fields, items), on hand-written page code
-// (test/next/rt-page.ts); the behaviour files run them through the generator (`npm run test:next-behaviour`).
+// (test/next/rt-page.ts); the behaviour files run them through the generator (`npx vitest run test/behaviour`).
 import { afterEach, describe, expect, test } from 'vitest';
 import { flush } from '../../src/next/rt/core.js';
 import { root } from '../../src/next/rt/dom.js';

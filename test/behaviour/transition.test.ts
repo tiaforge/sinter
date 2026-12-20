@@ -2,7 +2,7 @@
 // get one view-transition-name, only for the transition.
 import { expect, test } from 'vitest';
 import { compileParts } from '../../src/compiler/passes.js';
-import { ident } from '../../src/transition.js';
+import { ident } from '../../src/next/rt/transition.js';
 import { memoryStorage, mockRequests, render, type Rendered } from '../../src/testing/index.js';
 
 const LIST = `

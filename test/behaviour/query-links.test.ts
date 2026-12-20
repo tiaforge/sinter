@@ -140,7 +140,7 @@ test('typing waits to commit, then a link: the typed query gets its own entry fi
 });
 
 test('hovering a same-page link prefetches nothing: the click stays in the page', async () => {
-  const { HOVER } = await import('../../src/prefetch.js');
+  const { HOVER } = await import('../../src/next/rt/prefetch.js');
   const { memoryStorage } = await import('../../src/testing/index.js');
   const requests = mockRequests({ 'GET /api/s': { items: [] } });
   const html = `<sn-resource name="s" src="/api/s?tag={$url.tag}" select="items"></sn-resource><a href="?tag=go">go</a>`;

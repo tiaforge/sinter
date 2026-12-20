@@ -1,11 +1,11 @@
 // A URL template compiled to code (`urlCode`, compiler/url-code.ts) makes the same string as `expand` fills it with
-// (runtime/url.ts), or throws where `expand` throws: the early file's requests are built by the one and the page
+// (shared/url.ts), or throws where `expand` throws: the early file's requests are built by the one and the page
 // module's by the other, and the early file's response is handed over by URL. Random templates (literals with `?`,
 // `&`, `=`, `/`, values side by side, whole query values) over random values (null, undefined, empty, lists with
 // nulls, dot segments, unicode, `&`, `#`, `?`, `=`, spaces, numbers, booleans).
 import { expect, test } from 'vitest';
 import { urlCode } from '../src/compiler/url-code.js';
-import { $hq, $hv, expand } from '../src/runtime/url.js';
+import { $hq, $hv, expand } from '../src/shared/url.js';
 import type { UrlTemplate } from '../src/ir.js';
 
 const SEEDS = Number(process.env.SN_FUZZ_SEEDS ?? 3000);
@@ -48,21 +48,4 @@ test('the shapes pages write compile, with no helper where nothing can be left o
   expect(urlCode(['/user'], [])).toBe('"/user"');
   expect(urlCode(['/a?x=', 0, '#h'], ['v'])).toBe('"/a" + $hq([["x", v]]) + "#h"');
   expect(urlCode(['/a#x&', 0], ['v'])).toBeNull();
-});
-
-test('an early request of a numbered list: the URL the early file makes is the one the pager asks for (withParams over expand), at the page the URL names', async () => {
-  const { earlyRequests } = await import('../src/compiler/index.js');
-  const { toPage, withParams: wp } = await import('../src/early.js');
-  const PAGES: unknown[] = [undefined, null, '', '1', '2', '7', 3, 2.5, '0', '-1', 'x', '10abc'];
-  for (const src of [['/api/feed'] as UrlTemplate, ['/api/u/', 1, '/a'] as UrlTemplate, ['/a?b=', 1] as UrlTemplate, ['/a?c=1'] as UrlTemplate]) {
-    for (const o of [true, false]) for (const p of PAGES) {
-      const k = o ? 'offset' : 'page', q = { [k]: o ? '0' : '1', limit: '10' };
-      const r = earlyRequests([{ src, scope: -1, q, sp: { f: 0, k, s: 10, ...(o ? { o: 1 as const } : {}) } }], undefined);
-      const got: string[] = [];
-      const f = [() => p, () => 'v é'];
-      new Function('f', ...r.uses, `return ${r.code};`)(f, ...r.uses.map((u) => ({ toPage, withParams: wp, $hv, $hq } as Record<string, unknown>)[u]))((u: () => string) => got.push(u()), [], {});
-      const n = toPage(p);
-      expect(got, `${JSON.stringify(src)} at ${String(p)}`).toEqual([wp(expand(src, {}, f), { ...q, [k]: String(o ? (n - 1) * 10 : n) })]);
-    }
-  }
 });

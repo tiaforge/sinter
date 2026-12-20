@@ -2,7 +2,7 @@
 // with live props, its state, refs and emit(), and runs connected / propsChanged / disconnected.
 import { expect, test, vi } from 'vitest';
 import { render } from '../../src/testing/index.js';
-import { Component } from '../../src/components.js';
+import { Component } from '../../src/next/rt/components.js';
 import { nextCode } from '../helpers/next-code.js';
 
 const RING = `<template data-sn-props="{ done: number; open: number }" data-sn-emits="{ pick: string }">

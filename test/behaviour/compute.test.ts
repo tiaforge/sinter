@@ -1,18 +1,11 @@
 // Helpers the server runs (`sinter({ compute })`, docs/compute.md): a waiting let's call of a listed helper whose
 // arguments are only embedded data and constants gets a placeholder; with the server's result in it, the page module
 // and the early script return that result, and nothing loads; without (empty, missing, other arguments), the let waits
-// exactly as it does without compute. Which calls are computable (each rule), the early file, the takeover, a swap.
+// exactly as it does without compute. Which calls are computable (each rule), the early file, the takeover.
 import { describe, expect, test } from 'vitest';
 import { firstPaint, render } from '../../src/testing/index.js';
 import { compile, type CompileOptions } from '../../src/compiler/index.js';
-import * as runtime from '../../src/runtime-entry.js';
-import lets from '../../src/lets.js';
-import computed from '../../src/computed.js';
-import { later } from '../../src/lazy.js';
-import { owned } from '../../src/swap-run.js';
 import { callKey } from '../../src/compute-key.js';
-import { instance } from '../../src/runtime/app.js';
-import type * as sinter from '../../src/runtime/app.js';
 import { nextCode } from '../helpers/next-code.js';
 
 const parse = (s: string) => ({ words: String(s).split(' ').filter(Boolean) });
@@ -222,48 +215,6 @@ describe('the early script', () => {
     // a page with no computable call has no lookup in its early file
     expect(draw('crunch.parse(s)')).not.toContain('computed');
   });
-});
-
-test('a swap: the incoming page\'s placeholders are read, as its data is', async () => {
-  // (the page the last test rendered is gone, as a swap's is)
-  try { instance(document).destroy(); } catch { /* none */ }
-  const r = compile(PAGE, { ...opts(), swap: true });
-  const imports = [...r.module.matchAll(/^import (.*) from (['"])(.*)\2;$/gm)];
-  let loads = 0;
-  const scope: Record<string, unknown> = { $laterH: later, $lp$0: () => new Promise(() => {}), $load: () => { loads++; return new Promise(() => {}); }, sn$lets: lets, sn$computed: computed };
-  for (const [, what] of imports) {
-    const named = /^\{ (.*) \}$/.exec(what!)?.[1];
-    if (named) for (const n of named.split(', ')) if (!n.includes(' as ')) scope[n] = (runtime as Record<string, unknown>)[n];
-  }
-  const body = r.module.replace(/^import .*$/gm, '').replace(/import\("\/lazy\.js"\)/, '$load()').replaceAll('import.meta.url', '$url');
-  const SWAPPING = Symbol.for('sinter.swapping'), PAGES = Symbol.for('sinter.pages');
-  const head = (text: string, post: string) => r.html.replace(/^[^]*<head>([^]*)<\/head>[^]*$/, '$1')
-    .replace(new RegExp(`<script type="application/json" data-sn="${r.embed[0]!.id}">[^<]*</script>`), `<script type="application/json" data-sn="${r.embed[0]!.id}">${JSON.stringify({ body: post })}</script>`)
-    .replace(/<script type="application\/json" data-sn="(\d+)"><\/script>(?![^]*data-sn="\d+")/, `<script type="application/json" data-sn="$1">${text}</script>`);
-  const visit = (text: string, post: string) => {
-    document.head.innerHTML = head(text, post);
-    document.body.innerHTML = /<body>([^]*)<\/body>/.exec(r.html)![1]!;
-  };
-  visit(JSON.stringify({ k: callKey(['a b c']), v: { words: [1, 2, 3, 4, 5] } }), 'a b c');
-  (globalThis as Record<symbol, unknown>)[SWAPPING] = true;
-  try {
-    const fn = new Function(...Object.keys(scope), '$url', `return (async () => { ${body} })();`);
-    await fn(...Object.values(scope), 'http://localhost/assets/a.js');
-  } finally { delete (globalThis as Record<symbol, unknown>)[SWAPPING]; }
-  const page = (globalThis as unknown as Record<symbol, Record<string, { boot: () => sinter.App }>>)[PAGES]!['http://localhost/assets/a.js']!;
-  // the compute placeholder is one of the head nodes a swap brings in with the page
-  expect(owned(document.head).some((n) => (n as Element).getAttribute?.('data-sn') === String(r.compute![0]!.id))).toBe(true);
-  const first = page.boot();
-  await new Promise((ok) => setTimeout(ok, 0));
-  expect(document.querySelector('p')!.textContent).toBe('5');
-  first.destroy();
-  // the next visit (another article): its own data and result
-  visit(JSON.stringify({ k: callKey(['d e']), v: { words: [1, 2] } }), 'd e');
-  const second = page.boot();
-  await new Promise((ok) => setTimeout(ok, 0));
-  expect(document.querySelector('p')!.textContent).toBe('2');
-  second.destroy();
-  expect(loads).toBe(0);
 });
 
 // A component with an early renderer whose script loads with a lazy package (as `<md-view>` in sinter-markdown with the

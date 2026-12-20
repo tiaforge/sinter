@@ -176,7 +176,7 @@ describe('requests and origins', () => {
 });
 
 test('the URL check reads the scheme as the URL parser does: no disagreement on any URL it parses (Node\'s WHATWG URL, fuzzed)', async () => {
-  const { schemeOf } = await import('../../src/runtime/security.js');
+  const { schemeOf } = await import('../../src/shared/safe.js');
   const base = 'https://app.test/page';
   const corpus = ['javascript:alert(1)', ' javascript:x', '\tjava\nscript:x', 'JaVaScRiPt:x', '\x00javascript:x', 'java\x00script:x', 'vbscript:x', 'data:text/html,x', '//evil.com', '/\\evil', 'mailto:a@b', '/a:b', 'a:b', '1a:b', '-a:b', 'C:/x', '?x:y', '#j:x', '', ' ', 'https:x', 'javascript&colon;x', 'java\u00a0script:x', '\u2028javascript:x', '\x1fjavascript:x', 'javascript\x1f:x', '\ufeffjavascript:x', 'ｊavascript:x', 'java%73cript:x', 'h\nttps://x', 'javascript\r:x'];
   const alpha = ['j', 'a', 'v', 's', 'c', 'r', 'i', 'p', 't', 'h', ':', '/', '\\', '\t', '\n', '\r', ' ', '\x00', '\x01', '\x1f', '\x7f', '\u00a0', '\ufeff', '+', '-', '.', '1', 'A', '%', '?', '#', '@', 'é'];

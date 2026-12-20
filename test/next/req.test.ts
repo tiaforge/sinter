@@ -211,6 +211,12 @@ describe('what goes out', () => {
     expect(sent.map((r) => r.keepalive)).toEqual([false, true, false]);
   });
 
+  test('the keepalive limit is measured in bytes, not characters', async () => {
+    await send('/x', { method: 'POST', body: { a: 'ä'.repeat(25_000) } });   // 50 KB of UTF-8
+    await send('/x', { method: 'POST', body: { a: 'ä'.repeat(40_000) } });   // 80 KB: over the limit
+    expect(sent.map((r) => r.keepalive)).toEqual([true, false]);
+  });
+
   test('the API table: the longest base wins; its credentials and static headers (a header the request set, Accept too, is kept)', async () => {
     R.apis = [{ n: 'main', b: '/api' }, { n: 'admin', b: '/api/admin', c: 'include', h: { 'X-App': 'web', Accept: 'x/y' } }];
     expect(apiFor('/api/admin/users')?.n).toBe('admin');

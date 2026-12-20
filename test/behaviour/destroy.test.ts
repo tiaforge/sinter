@@ -1,8 +1,7 @@
 // destroy(): an app that goes while its document stays (the next page swapped in,
 // docs/proposals/swap-navigation.md, step 1): its handlers go, it writes what it would write on pagehide, and
 // it stops its timers and streams. The marks it set on elements that stay (`<html>`, `<body>`, kept elements)
-// are cleared by the swap (swap-run.ts), not by the core.
-import { $hq, $hv } from '../../src/runtime/url.js';
+// are cleared by the swap (rt/swap.ts), not by the core.
 import { expect, test } from 'vitest';
 import { memoryStorage, mockRequests, mockStream, render } from '../../src/testing/index.js';
 
@@ -21,26 +20,24 @@ test('its handlers go with it: a click changes nothing', async () => {
 });
 
 test('the first write leaves a value the element already has alone (a playing <audio>\'s src would restart)', async () => {
-  // markup that already carries the value: what the early script rendered, or a kept element another
-  // page's code bound; updates compare with the previous value already, the first write did not
-  const { compileParts } = await import('../../src/compiler/index.js');
-  const { compactIR } = await import('../../src/ir.js');
-  const { mount, defaultEnv } = await import('../../src/runtime/app.js').then(async (m) => ({ mount: m.mount, defaultEnv: (await import('../../src/runtime/env.js')).defaultEnv }));
-  const parts = compileParts(`<html><head></head><body><div data-sn-state="{ s: '/a.wav' }"><button data-sn-on-click="s = '/b.wav'"></button><audio data-sn-attr="{ src: s, title: s + '!' }"></audio></div></body></html>`, {
-    file: '/p/x.html', root: '/p', dev: false, readFile: () => '', helpers: { module: null, names: [], namespaces: {} },
-  });
-  const fns = new Function('$k', '$hv', '$hq', `return [${parts.fns.join(',')}]`)((x: unknown) => x, $hv, $hq);
-  const host = document.createElement('div');
-  host.innerHTML = /<body>([\s\S]*)<\/body>/i.exec(parts.html)![1]!;
-  const audio = host.querySelector('audio')!;
-  audio.setAttribute('src', '/a.wav');
+  // markup that already carries the value: what the draw rendered, or a kept element another page's code bound;
+  // the page's first write compares with the element. After the draw, `title` is taken off: written again; `src` is not
   const writes: string[] = [];
-  new MutationObserver((ms) => { for (const m of ms) writes.push(m.attributeName!); }).observe(audio, { attributes: true });
-  const app = mount(host, { ir: compactIR(parts.ir), fns, env: { ...defaultEnv, href: () => 'http://localhost/' }, features: [] });
+  const r = await render(`<div data-sn-state="{ s: '/a.wav' }"><button data-sn-on-click="s = '/b.wav'"></button><audio data-sn-attr="{ src: s, title: s + '!' }"></audio></div>`, { firstPaint: { afterDraw: () => {
+    const audio = document.querySelector('audio')!;
+    expect(audio.getAttribute('src')).toBe('/a.wav');
+    audio.removeAttribute('title');
+    new MutationObserver((ms) => { for (const m of ms) writes.push(m.attributeName!); }).observe(audio, { attributes: true });
+  } } });
+  await r.settle();
   await new Promise((res) => setTimeout(res, 0));
-  // `title` is new and written; `src` already had the value and is not
   expect(writes).toEqual(['title']);
-  app.destroy();
+  expect(r.root.querySelector('audio')!.getAttribute('title')).toBe('/a.wav!');
+  // a change is written
+  r.root.querySelector('button')!.click();
+  await r.settle();
+  await new Promise((res) => setTimeout(res, 0));
+  expect(r.root.querySelector('audio')!.getAttribute('src')).toBe('/b.wav');
 });
 
 test('`cache` writes confirmed changes when the app is destroyed, as on pagehide', async () => {

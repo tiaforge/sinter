@@ -1,8 +1,8 @@
 // Writes through a row index (`rows[i].v = …`) reach only the row at that index (IR v2: the path's
 // `{i}` segment is an offset into the list's rows, so the other rows are not visited at all; before,
 // each row was checked and only that one evaluated). The rows must render as before in every case,
-// including the ones where the runtime falls back to visiting every row. The cost is measured in
-// bench/runtime/flush.bench.ts.
+// including the ones where the runtime falls back to visiting every row. (The cost was measured on the main back end,
+// docs/benchmark.md.)
 import { expect, test } from 'vitest';
 import { render } from '../../src/testing/index.js';
 

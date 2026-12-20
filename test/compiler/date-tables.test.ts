@@ -6,13 +6,12 @@ import { afterEach, expect, test } from 'vitest';
 import type { CompileOptions } from '../../src/compiler/index.js';
 import { nextCode } from '../helpers/next-code.js';
 import { dateStyles, dateTable, dateTablesCode, type DateStyle } from '../../src/compiler/date-tables.js';
-import { config } from '../../src/runtime/config.js';
-import { $dates, date, tableDate } from '../../src/runtime/helpers.js';
+import { $dates, date, L, tableDate } from '../../src/next/rt/helpers.js';
 
 const STYLES: DateStyle[] = ['full', 'long', 'medium', 'short'];
 const DAY = 86_400_000;
 
-afterEach(() => { config.locale = null; delete process.env.SN_DATE_TABLES; });
+afterEach(() => { L.get = undefined; delete process.env.SN_DATE_TABLES; });
 
 // (a sample of its own, not the build's: every day of four years, a leap year among them, and every thirteenth day
 // of fifty years, which meets every weekday, day of the month and month many times over)
@@ -80,7 +79,7 @@ test('$dates: a date style from its table without an Intl formatter; a time, ano
   let built = 0;
   (Intl as any).DateTimeFormat = new Proxy(Real, { construct: (t, a) => { built++; return new (t as any)(...a); } });
   try {
-    config.locale = { get: () => 'de', set: () => {} };
+    L.get = () => 'de';
     const d = $dates('de', { long: dateTable('de', 'long')!, medium: dateTable('de', 'medium')! });
     const local = new Date(2026, 2, 4, 23, 30);
     expect(d(local, 'long')).toBe('4. März 2026');
@@ -99,7 +98,7 @@ test('$dates: a date style from its table without an Intl formatter; a time, ano
     expect(d(new Date(Date.UTC(1500, 5, 1, 12)), 'long')).toBe(date(new Date(Date.UTC(1500, 5, 1, 12)), 'long'));
     expect(built).toBeGreaterThan(0);
     // the app's locale is another than the page's: Intl in that locale
-    config.locale = { get: () => 'fr', set: () => {} };
+    L.get = () => 'fr';
     expect(d(local, 'long')).toBe('4 mars 2026');
   } finally { (Intl as any).DateTimeFormat = Real; }
 });

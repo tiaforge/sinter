@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-// Dev builds check that each write marked what it changed (warning 36, src/dev.ts): when a flush starts, every concrete
+// Dev builds check that each write marked what it changed (warning 36, src/next/rt/dev.ts): when a flush starts, every concrete
 // path of the state that changed since the last one is reached by a path marked since. A write sinter cannot see (a
 // custom element that changes an object it was handed) or an alias the write analysis missed is a loud dev warning
 // instead of a binding that shows an old value.
 import { describe, expect, test } from 'vitest';
-import { covers } from '../../src/dev.js';
+import { covers } from '../../src/shared/dev.js';
 import { render } from '../../src/testing/index.js';
 
 const click = async (r: Awaited<ReturnType<typeof render>>, sel: string) => { r.root.querySelector<HTMLElement>(sel)!.click(); await r.settle(); };

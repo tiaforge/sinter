@@ -1,27 +1,20 @@
 // `data-sn-signed-in` (docs/apis.md#pages-that-need-a-session): a page that needs a session of its API's token sends a
 // visitor with none to the API's `signIn`, with the return URL: the early script before anything paints, the page module
-// at mount without it (and on a swap), after a 401 that took the token and when `$url` makes the condition true; not
-// after `signOut()`; a guarded page's data is not requested ahead while signed out; the build refuses what cannot work.
+// at mount without it (a swap's mount too: the guard is in the page's mount function), after a 401 that took the token
+// and when `$url` makes the condition true; not after `signOut()`; a guarded page's data is not requested ahead while
+// signed out; the build refuses what cannot work.
 import { afterEach, describe, expect, test } from 'vitest';
 import { compile, type CompileOptions } from '../../src/compiler/index.js';
 import { resolveApis, type ApiOptions } from '../../src/compiler/apis.js';
 import type { OpenApiSpec } from '../../src/compiler/openapi.js';
-import { config, configure, setEnv } from '../../src/runtime/config.js';
-import { defaultEnv } from '../../src/runtime/env.js';
-import { tokens } from '../../src/runtime/request.js';
-import { HOVER } from '../../src/prefetch.js';
+import { configure } from '../../src/index.js';
+import { HOVER } from '../../src/next/rt/prefetch.js';
 import { memoryStorage, mockRequests, render } from '../../src/testing/index.js';
 import { TOKEN_SPEC } from '../fixtures/token-spec.js';
-import * as runtime from '../../src/runtime-entry.js';
-import { instance } from '../../src/runtime/app.js';
-import guardFeature from '../../src/signed-in.js';
-import { $tokens } from '../../src/token.js';
 import { nextCode } from '../helpers/next-code.js';
 
 afterEach(() => {
-  for (const k of ['sinter.prefetched', 'sinter.early.page']) delete (globalThis as any)[Symbol.for(k)];
-  setEnv(defaultEnv); configure({ request: [] });
-  config.apis = []; tokens.on = undefined;
+  configure({ request: [] });
 });
 
 const api = () => ({
@@ -122,25 +115,6 @@ describe('the build', () => {
   }
   const errors = (out: { diagnostics: Array<{ code: string; message: string; severity: string }> }) => out.diagnostics.filter((d) => d.severity === 'error').map((d) => `${d.code} ${d.message}`);
   const main = { openapi: TOKEN_SPEC as unknown as string, token: { storage: 'local:jwt' as const, signIn: '/login' } };
-
-  test('with swaps: the guard runs at each boot, the mount a swap makes', async () => {
-    const out = build('<html data-sn-signed-in><head></head><body><p>Settings</p></body></html>', { main }, { swap: true });
-    const names = /^import \{ ([^}]*) \} from '@tiaforge-ui\/sinter\/runtime';$/gm;
-    const imports = [...out.module.matchAll(names)].map((m) => m[1]).join(', ');
-    const code = out.module.replace(/^import .*$/gm, '').replaceAll('import.meta.url', '$url');
-    const seen: string[] = [];
-    setEnv({ ...defaultEnv, storage: () => memoryStorage(), session: () => memoryStorage(), href: () => 'http://localhost/settings', replace: (u) => { seen.push(u); } });
-    const SWAPPING = Symbol.for('sinter.swapping'), PAGES = Symbol.for('sinter.pages');
-    (globalThis as Record<symbol, unknown>)[SWAPPING] = true;
-    try {
-      await new Function('$sinter', 'sn$signed_in', '$tokens', '$url', `return (async () => { const { ${imports} } = $sinter; ${code} })();`)(runtime, guardFeature, $tokens, 'http://localhost/assets/s.js');
-    } finally { delete (globalThis as Record<symbol, unknown>)[SWAPPING]; }
-    expect(seen).toEqual([]);
-    try { instance(document).destroy(); } catch { /* none mounted */ }
-    const app = (globalThis as any)[PAGES]['http://localhost/assets/s.js'].boot();
-    expect(seen).toEqual(['/login']);
-    app.destroy();
-  });
 
   test('the page module loads the guard, the early script checks first; the page is never static', () => {
     const out = build('<html data-sn-signed-in><head></head><body><p>Settings</p></body></html>', { main });

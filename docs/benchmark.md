@@ -103,8 +103,8 @@ Script time only (`profile.mjs`, click to end of flush, median of 25, real Chrom
 
 ## Runtime cost of state and data
 
-`bench/runtime/` (`npm run bench`): the store alone and one flush on a mounted production page, in Node
-26.5 with happy-dom. Medians; runs on one machine vary by up to +-50%, so compare within a run.
+Measured on the main back end, with its benchmark `bench/runtime/` (since removed with that back end): the
+store alone and one flush on a mounted production page, in Node 26.5 with happy-dom. Medians; runs on one machine vary by up to +-50%, so compare within a run.
 
 Store, 5,000 items ordered by a string field, one write (or a burst), then one read:
 

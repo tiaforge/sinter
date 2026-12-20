@@ -5,7 +5,7 @@
 // repeats alone took time, names the helper and `memo()`. The limits and the clock are `REPEATS` (dev.ts): the tests
 // set them, and each helper here moves the clock by what a call of it costs.
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { REPEATS } from '../../src/dev.js';
+import { REPEATS } from '../../src/shared/dev.js';
 import { memo } from '../../src/memo.js';
 import { render } from '../../src/testing/index.js';
 import { nextCode } from '../helpers/next-code.js';
