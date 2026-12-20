@@ -25,7 +25,7 @@ import { earlyHead, type EarlyConfig, type EarlyHead } from './inline.js';
 import { plan } from './plan.js';
 import { noBuild } from './kept.js';
 import { cmpGated, emitDraw, skipDraw, type Draw } from './emit-draw.js';
-import { Imports, RT, type Format } from './imports.js';
+import { Imports, NAME_START, RT, type Format } from './imports.js';
 import { SUBMIT_MARK, markAt, shortHtml } from './tpl-html.js';
 import { tplData } from './tpl-data.js';
 import type { Data } from '../rt/tree.js';
@@ -175,8 +175,8 @@ export interface GeneratedPage {
   streams?: string;
 }
 
-/** An identifier, not a property name (`$.a.at` reads no `at`) */
-const NAME = /(?<![\w$.])[A-Za-z_$][\w$]*/g;
+/** An identifier, not a property name (`$.a.at` reads no `at`; `[...pick(n)]` calls `pick`: imports.ts `NAME_START`) */
+const NAME = new RegExp(`${NAME_START}[A-Za-z_$][\\w$]*`, 'g');
 
 /**
  * A dev build's helper call through `$.$hv(helper, "name", "place")` (compiler/walk.ts `repeatCalls`), or in a
@@ -358,7 +358,7 @@ export function generatePage(parts: GenParts, opts: GenOpts = {}): GeneratedPage
   const restUsed = tokens([...restBody, ...restTop]);
   // the helpers and runtime names the page's code calls (main's page module imports them from its runtime)
   // a page in one language: `date` reads the build's tables for its styles (main's `$dates`), without `Intl`
-  const datesFor = (u: number[]) => (lang && parts.helpers.builtin.includes('date') && u.some((i) => /(?<![\w$.])date\(/.test(parts.fns[i]!)) ? dateTablesCode(lang, parts.fns) : null);
+  const datesFor = (u: number[]) => (lang && parts.helpers.builtin.includes('date') && u.some((i) => new RegExp(`${NAME_START}date\\(`).test(parts.fns[i]!)) ? dateTablesCode(lang, parts.fns) : null);
   const dates = datesFor(used), restDates = split ? datesFor(restUsed) : null;
   const content = imports(parts, used, im, opts, later, dates ? ['date'] : []);
   const restContent = split ? imports(parts, restUsed, imr, opts, later, restDates ? ['date'] : []) : [];

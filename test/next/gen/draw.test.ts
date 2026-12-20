@@ -197,6 +197,12 @@ const EXTRA: Record<string, Fixture> = {
 <template data-sn-if="$meta.accounts.loading"><p class="l">loading accounts</p></template><template data-sn-if="n"><b>then ran</b></template>
 </main>`),
   },
+  // a spread's `...` before the scope (`[...$.$s0.xs]`): the inlined function's `$` is the scope's, as any other read
+  // (persisted: not known at build, so drawn)
+  'd-spread': {
+    html: page(`<main data-sn-state="{ xs: [1, 2], o: { a: 1 } }" data-sn-persist="sp">${W('xs = [3]; o = { b: 2 }')}
+<p data-sn-text="[...xs].length"></p><p data-sn-text="JSON.stringify({ ...o, n: [...xs] })"></p></main>`),
+  },
 };
 Object.assign(FIXTURES, EXTRA);
 
@@ -290,7 +296,7 @@ function both(g: GeneratedPage, st: State = {}): { paint: string; draw: string }
 }
 
 /** The pages the draw covers, and why the others are not. */
-const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token', 'd-contacts', 'guard', 'guard-if', 'd-form', 'd-url', 'd-dates', 'messages', 'd-each', 'd-file', 'd-then'];
+const COVERED = ['text', 'values', 'branches', 'lists', 'lets', 'rows', 'choice', 'runs', 'helpers', 'early', 'inline', 'single', 'd-guard', 'home', 'articles', 'd-pager', 'd-persist', 'components', 'contacts', 'd-click', 'd-when', 'd-nested', 'd-models', 'd-embed', 'd-token', 'd-contacts', 'guard', 'guard-if', 'd-form', 'd-url', 'd-dates', 'messages', 'd-each', 'd-file', 'd-then', 'd-spread'];
 
 describe('the draw module draws what the paint pass paints', () => {
   for (const name of Object.keys(FIXTURES)) {
@@ -424,6 +430,7 @@ describe('states', () => {
     ['embedded, shown', 'd-embed', { data: { people, recent, me: { name: 'Ada' }, off: { x: 1 } } }, '<li>Ada</li><li>bob</li><li>item 9</li><li>?</li>'],
     ['`$url` read', 'early', { href: 'http://localhost/?tab=mine' }],
     ['guarded, signed out, condition false', 'd-guard', {}],
+    ['a spread before the scope, persisted', 'd-spread', { storage: { 'sn:sp': JSON.stringify({ xs: [4, 5, 6], o: { c: 3 } }) } }, '>3</p><p data-sn="3">{"c":3,"n":[4,5,6]}</p>'],
     ['persisted, stored', 'd-persist', { storage: { 'sn:prefs': JSON.stringify({ tab: 'z', n: 7, __proto__x: 1 }), 'sn:query': JSON.stringify('hello') } }, 'q=hello'],
     ['pagers, embedded, page 3', 'd-pager', { href: 'http://localhost/?page=3', data: { articles: { articles: [{ slug: 'a', title: 'A', createdAt: '2026-01-02T00:00:00Z' }, { slug: 'b', title: 'B', createdAt: '2026-01-03T00:00:00Z' }], articlesCount: 42 }, feed: { items: [{ id: 1, title: 'f1' }, { id: 2, title: 'f2' }] } } }, 'page 3 of 5'],
     ['pagers, not embedded', 'home', { href: 'http://localhost/?tag=x' }],

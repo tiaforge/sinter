@@ -2,9 +2,8 @@
 // imports were decided by a pattern that took any name after a `.` for a member's property, `...` included: the
 // binding called a helper the module never imported.
 //
-// NEXT BUG (phase 5 port, flagged): next's generator has the same bug (gen/index.ts `NAME`, a lookbehind that skips a
-// name after any `.`, so `...pick(n)` imports no `pick`). The three spread tests are `test.fails` on next's code until it
-// is fixed (then make them plain tests); the compiler's own record of the call (`parts.helpers`) is checked beside them.
+// Next's generator had the same bug (gen/index.ts `NAME`, a lookbehind that skipped a name after any `.`): the tests
+// read next's code, beside the compiler's own record of the call (`parts.helpers`).
 import { expect, test } from 'vitest';
 import { nextCompile } from '../helpers/next-code.js';
 
@@ -27,15 +26,15 @@ test('the compiler records a helper or a member called only in a spread', () => 
   expect(used(`<p data-sn-text="[...m.list(n)].length"></p>`).ns).toEqual({ m: ['list'] });
 });
 
-test.fails('a helper called only in an array spread is imported', () => {
+test('a helper called only in an array spread is imported', () => {
   expect(imports(`<p data-sn-text="[...pick(n)].length"></p>`)).toMatch(/import \{[^}]*\bpick\b[^}]*\} from "\/src\/sinter\.helpers\.ts"/);
 });
 
-test.fails('a helper called only in an object spread is imported', () => {
+test('a helper called only in an object spread is imported', () => {
   expect(imports(`<p data-sn-text="JSON.stringify({ ...pick(n) })"></p>`)).toMatch(/\bpick\b/);
 });
 
-test.fails('a namespace member called only in a spread is imported', () => {
+test('a namespace member called only in a spread is imported', () => {
   expect(imports(`<p data-sn-text="[...m.list(n)].length"></p>`)).toContain('import { list as m$list } from "/src/m.ts"');
 });
 

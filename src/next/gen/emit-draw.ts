@@ -16,7 +16,7 @@ import { BAD_KEY } from '../../shared/keys.js';
 import { STYLE_BAD } from '../../shared/safe.js';
 import type { Binding, NodeDef, ResourceDef } from '../../ir.js';
 import type { Cx } from './emit-dom.js';
-import type { Imports } from './imports.js';
+import { NAME_START, type Imports } from './imports.js';
 import { takesAhead, tokenApi, urlStart } from './emit-res.js';
 import { SUBMIT_MARK } from './tpl-html.js';
 import { modelsFirst, persistedModels, statesOf } from './kept.js';
@@ -98,6 +98,8 @@ export const skipDraw = (what: string): never => { throw new Skip(what); };
 const lit = (v: unknown) => JSON.stringify(v);
 /** `draw`'s own local names (its helpers, the make functions' parameters) */
 const LOCALS = new Set(['R', 'K', 'A', 'S', 'Q', 'C', 'L', 'W', 'E', 'PR', 'PK', 'r', 'w', 'pr', 'sel', 'root', 'n', 'z', 'ns', 'xs', 'a', 't', 'f', 'i', 'x', 'ii', 'v', 'j', 's', 'k', 'h', 'b', 'o', 'u', 'meta', 'empty', 'url', 'tok', 'g', 'q', 'c']);
+/** the scope `$` itself as a value (`f($)`, `[...$]`), not a read of one of its names (`$.n`) */
+const WHOLE = new RegExp(`${NAME_START}\\$(?![\\w$.])`);
 /**
  * Whether a URL attribute's value always starts with a literal that settles its scheme: a path, query or fragment
  * (no scheme: the document's, as dom.ts setAttr's check reads it) or an allowed scheme. The value is the literal, or the
@@ -170,7 +172,7 @@ function emit(d: DrawIn, out: number[], lateOut: string[]): string {
   // app's config module is the first-render file's), and a binding that reads it is the runtime's (`out`, as a
   // component use with `data-sn-early="off"`); any other code that reads it (a state's init, a resource) gives no draw
   // (with the app's source the built-in formatters read it too: a call of one is the runtime's as well)
-  const fmt = d.appLocale && d.formatters?.length ? new RegExp(`(?<![\\w$.])(?:${d.formatters.join('|')})\\(`) : null;
+  const fmt = d.appLocale && d.formatters?.length ? new RegExp(`${NAME_START}(?:${d.formatters.join('|')})\\(`) : null;
   const readsLocale = (i: number | undefined) => i != null && (/\$\.\$locale\b/.test(fns[i]!) || !!fmt?.test(fns[i]!));
   const locale = d.appLocale ? undefined : d.lang;
   const dom = (n: string) => im.rt('dom', n);
@@ -333,11 +335,11 @@ function emit(d: DrawIn, out: number[], lateOut: string[]): string {
     const re = new RegExp(`(?<![\\w$])${n.replace(/\$/g, '\\$')}(?![\\w$])`, 'g');
     if (code.reduce((k, ls) => k + ls.reduce((j, l) => j + (l.match(re)?.length ?? 0), 0), 0) != 1) continue;
     // (`$` only as the scope: never inside a string)
-    const body = m[1]!, bare = body.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'), dollar = /(?<![\w$.])\$(?=\.)/g;
-    if ((body.match(dollar)?.length ?? 0) != (bare.match(dollar)?.length ?? 0) || /(?<![\w$.])\$(?![\w$.])/.test(bare)) continue;
+    const body = m[1]!, bare = body.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'), dollar = new RegExp(`${NAME_START}\\$(?=\\.)`, 'g');
+    if ((body.match(dollar)?.length ?? 0) != (bare.match(dollar)?.length ?? 0) || WHOLE.test(bare)) continue;
     // (inside `draw` its locals are in scope: a body that names one stays a module-level function)
     const own = new Set([...bare.matchAll(/\(([^()]*)\)\s*=>|([A-Za-z_$][\w$]*)\s*=>/g)].flatMap((x) => (x[1] ?? x[2]!).split(',').map((p) => p.trim().replace(/\s*=.*$/, ''))));
-    if ([...bare.matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*/g)].some((x) => LOCALS.has(x[0]) && !own.has(x[0]))) continue;
+    if ([...bare.matchAll(new RegExp(`${NAME_START}[A-Za-z_$][\\w$]*`, 'g'))].some((x) => LOCALS.has(x[0]) && !own.has(x[0]))) continue;
     const at = (sc: string) => `(${body.replace(dollar, () => sc)})`;
     const x = new RegExp(`${L.X!.replace(/\$/g, '\\$')}\\((\\w+), (.+?), ${n.replace(/\$/g, '\\$')}, (\\$\\w*)(, "[^"]*")?\\);`), call = new RegExp(`${n.replace(/\$/g, '\\$')}\\((\\$\\w*)\\)`);
     for (const ls of code) for (let j = 0; j < ls.length; j++) {
@@ -404,7 +406,7 @@ function emit(d: DrawIn, out: number[], lateOut: string[]): string {
     const reads = [...used].map((i) => fns[i]!), models = helpers.has('E:g') ? ir.resources.flatMap((r) => (r.paginate?.model ? [r.paginate.model] : [])) : [];
     if (!reads.some((f) => /\$\.\$url\b/.test(f)) && !models.length) return [];
     // (`$` passed on: whole; but for a state's init wrapped by the compiler, `(($) => …)($)`, compiler/walk.ts)
-    const whole = reads.some((f) => /\$\.\$url\b(?!\??\.[A-Za-z_$])/.test(f) || /(?<![\w$.])\$(?![\w$.])/.test(f.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""').replace(/^\(\$(?:, \w+)?\) =>/, '').replace(/^ Object\.assign\(\(\(\$\) =>([\s\S]*)\)\(\$\), \{ \$error: null \}\)$/, '$1')));
+    const whole = reads.some((f) => /\$\.\$url\b(?!\??\.[A-Za-z_$])/.test(f) || WHOLE.test(f.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""').replace(/^\(\$(?:, \w+)?\) =>/, '').replace(/^ Object\.assign\(\(\(\$\) =>([\s\S]*)\)\(\$\), \{ \$error: null \}\)$/, '$1')));
     const names = [...new Set([...reads.flatMap((f) => [...f.matchAll(/\$\.\$url\??\.([A-Za-z_$][\w$]*)/g)].map((m) => m[1]!)), ...models])];
     if (whole || names.some((n) => BAD_KEY.test(n))) return [`  ${d.im.rt('url', 'url')}({ $ }${ir.path?.length || ir.urlArrays?.length ? `, ${lit(ir.path ?? [])}` : ''}${ir.urlArrays?.length ? `, ${lit(ir.urlArrays)}` : ''});`];
     const pats = (ir.path ?? []).map((p) => p.split('/').filter(Boolean)), arr = ir.urlArrays ?? [];
@@ -489,7 +491,7 @@ function resources(d: DrawIn, early: Set<string>, F: (i: number) => string, need
   // only the resources the drawn code reads (`$.$r.<name>`, `$.$meta.<name>`), and those their URLs read; all when a
   // code reads `$r` / `$meta` whole or passes the scope on
   const fnsOf = (r: ResourceDef) => [r.call ? r.call.args : r.u, r.when, r.then, r.each?.list, r.body].filter((x): x is number => x != null).map((i) => fns[i]!);
-  const all = (f: string) => /\$\.\$(?:r|meta)\b(?!\.[A-Za-z_$])/.test(f) || /(?<![\w$.])\$(?![\w$.])/.test(f.replace(/^\(\$(?:, \w+)?\) =>/, '').replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'));
+  const all = (f: string) => /\$\.\$(?:r|meta)\b(?!\.[A-Za-z_$])/.test(f) || WHOLE.test(f.replace(/^\(\$(?:, \w+)?\) =>/, '').replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'));
   const want = new Set<string>(), todo = [...reads];
   const gated = d.ahead ? cmpGated(ir, fns) : new Set<string>();
   // (a status read whole, or its `total` / `live`: the status has every field of res.ts's at mount, null; else they

@@ -9,6 +9,13 @@ export type RtModule = (typeof RT_MODULES)[number];
 export const RT = '@tiaforge-ui/sinter/next/';
 
 /**
+ * What comes before a name the code uses, as a pattern: not more of an identifier, and not a `.` that makes it a
+ * member's property (`x.pick`, `x?.pick`). A spread's `...` is not a member access: `[...pick(x)]` calls `pick` (main's
+ * compiler/code-text.ts `NAME_START`).
+ */
+export const NAME_START = String.raw`(?<![\w$])(?<!(?<!\.)\.)`;
+
+/**
  * How the imports are written: `module`, ES `import` declarations (a build); `function`, a body for
  * `new Function('sn$im', 'sn$o', code)` that asks `sn$im(specifier)` for each module (render(), §4.1: no module loader in
  * happy-dom).
