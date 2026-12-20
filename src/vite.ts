@@ -420,10 +420,15 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // (`fonts`: the pages whose bundled stylesheets have faces to load after `load`, docs/first-paint.md#fonts-after-the-load:
   // `deferFonts` moves them for these pages too, and their first-render script links them, next/rt/fonts.ts)
   const csp = cspOption(options.csp);
+  /** `firstPaint: { budget }` (SN523): gzip bytes before the first paint, main's early file or next's draw script, each with the head file */
+  const earlyBudget = typeof options.firstPaint === 'object' ? options.firstPaint.budget ?? 10_000 : 10_000;
   const next = pluginBackend(options.backend) === 'next' ? nextBackend({
     compileParts, csp, vite: () => appVite(), app: () => nextApp,
     // (SN549: an app module that runs again on each swap; the build's, and the dev server's first form)
     swap: !!options.swap, warn: (m) => warnOnce(coded('SN549', m)),
+    // (SN523: the first-paint budget, on a page's draw script and the head file; `compileHints`: its first-render and rest files)
+    ...(options.firstPaint !== false ? { budget: { bytes: earlyBudget, warn: (m: string) => resolved!.logger.warn(coded('SN523', m)) } } : {}),
+    compileHints: !!options.compileHints,
     // (swaps: the list a page's `swapList` names, `swapPages` by its origin's group)
     swapPages: (list) => { const og = /\/swap-([\w-]+)\.js$/.exec(list); return swapPages(og ? og[1] : undefined); }, check: (ctx, code, id) => nextChecks(ctx, code, id), guard: (ctx, page) => guardLazy(ctx, page), async: options.firstPaint === false, // (next-page data, default on: each page's rest module loads its origin's module of the pages, `nextPrefetch`)
     ...(options.prefetch !== false && (typeof options.prefetch !== 'object' || options.prefetch.data !== false) ? { prefetch: (rel: string) => nextPrefetch(rel), prefetchOthers: (rel: string) => entries().some((f) => relOf(f) !== rel && sameGroup(relOf(f), rel)) } : {}), fold: (rel, lang) => nextFold(rel, lang), lazyMessages: { scan: (code, id) => nextLazy.scan(code, id), dict: (rel, keys) => nextLazy.dict(rel, keys) },
@@ -715,7 +720,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // with its early script, and always under the next back end, whose first render can follow a first paint of the
   // page's HTML (docs/proposals/next-backend.md §1.8, §3.2)
   const space = firstPaint || !!next;
-  const earlyBudget = typeof options.firstPaint === 'object' ? options.firstPaint.budget ?? 10_000 : 10_000;
   /** `lazy`: the packages loaded on first call (checked before Vite starts), and each one's resolved id (its chunk's facade) */
   const lazyPkgs = lazyOf(options.lazy);
   const lazyIds = new Map<string, string>();
@@ -4066,7 +4070,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           const line = `import${JSON.stringify('./' + posix.relative(posix.dirname(c?.fileName ?? ''), f.fileName))};\n`;
           if (c?.type === 'chunk' && !c.code.startsWith(line)) first(c, line);
         }
-        if (!options.compileHints) return;
+        // (the next back end hints its own files, next/build/plugin.ts: its scripts are assets, not chunks)
+        if (!options.compileHints || next) return;
         const HINT = '//# allFunctionsCalledOnLoad\n';
         for (const c of Object.values(bundle)) {
           if (c.type !== 'chunk' || !(c.isEntry || holdsCore(c.moduleIds)) || c.code.startsWith(HINT)) continue;

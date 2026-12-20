@@ -79,6 +79,10 @@ Measure first: a page whose markdown is not its main content pays the early file
 API is in the first frame without a parser when the API sends the tree (`md.parse` run on the server), which
 `<md-doc>` renders like any other data.
 
+On the next back end (`sinter({ backend: 'next' })`) the same holds for the page's draw script: with embedded data,
+`<md-view>`'s early renderer brings the parser into the article's draw (27.2 kB gzip on RealWorld), which the same
+budget checks (`SN523`), and `data-sn-early="off"` keeps it out.
+
 With a server that writes the page's data (`embed`), that server can run `md.parse` too, so the parser stays lazy and
 the body is still in the first frame: list the package in `lazy` and the helper in `compute`
 ([compute](https://github.com/tiaforge/sinter/blob/main/docs/compute.md)):

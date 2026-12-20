@@ -69,7 +69,7 @@ const CALLS = internals('counts a helper\'s calls at mount: the wire pass evalua
 const BUILT_EARLY = early('main\'s built early file and head scripts (values, texts, tables, fonts and requests placed for them)');
 const BUILD_FILES = build('main\'s page modules and chunks (the page bundle, its runtime names, the early file)');
 const DICTIONARY = build('main\'s dictionary files and dictionary element: the next back end compiles a page\'s texts into its scripts');
-const COMPILE_HINTS = build('main\'s compile hint on the core\'s chunk');
+const COMPILE_HINTS = build('main\'s compile hint on the page modules and the core\'s chunk: the next back end\'s, on the first-render and rest files, is test/next/build/compile-hints.test.ts');
 const BUILD_LOG = build('main\'s build log lines (what a page ships, defers and weighs)');
 const HTML_TEMPLATES = build('main\'s row templates in the page\'s HTML (head `<template>`s): the next back end\'s are in its scripts');
 

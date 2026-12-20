@@ -433,8 +433,8 @@ export const DIAGNOSTIC_DOCS: Record<Code, DiagnosticDoc> = {
   },
   SN523: {
     example: 'early script of index.html: assets/index-head.js 12.4 kB gzip, over the first-paint budget of 10.0 kB',
-    means: 'The script that renders before the first paint is larger than the budget (`sinter({ firstPaint: { budget } })`, 10 kB gzip by default). It blocks the first frame, so its size is paid on every visit. The message names the largest modules. Reported by the build.',
-    fix: 'Keep heavy imports out of `src/sinter.early.ts` and of the helpers that early bindings call, or raise the budget.',
+    means: 'The script that renders before the first paint is larger than the budget (`sinter({ firstPaint: { budget } })`, 10 kB gzip by default): the page\'s early script and the shared head script, or on the next back end its draw script and the head file (`draw script of index.html: …`). The first frame waits for it, so its size is paid on every visit. The message names the largest modules. Reported by the build.',
+    fix: 'Keep heavy imports out of `src/sinter.early.ts` and of the helpers that early bindings call, or raise the budget. On the next back end: keep heavy helpers and early renderers out of what the draw script draws (`data-sn-early="off"` on the element, or the package in `sinter({ lazy })`), or raise the budget.',
   },
   SN524: {
     example: '_redirects has 2400 fixed rules and 12 with patterns; Cloudflare Pages reads at most 2,000 and 100 (Netlify has no such limit)',

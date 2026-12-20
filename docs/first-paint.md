@@ -163,6 +163,11 @@ Because the early files block the parser, keep them small. The build prints each
 (default 10000 bytes), naming the largest modules. A heavy import in the early module, or in a
 helper an early binding calls, shows up there.
 
+On the next back end the same budget applies to each page's draw script and the head file (gzip): the draw script
+does not block the parser, but the page's first drawn frame waits for it. The helpers the draw calls and the
+components' early renderers are in it; keep a heavy one out with `data-sn-early="off"` on the element, or by
+listing its package in `sinter({ lazy })`, or raise the budget.
+
 On the next back end (`sinter({ backend: 'next' })`) there is no early module: the build never runs
 `src/sinter.early.ts` and warns ([SN550](diagnostics.md#sn550-early-module-unused)). Put the `configure({ locale })` call
 in the config module, `src/sinter.config.ts`, instead: the first-render file runs it before the page mounts, and

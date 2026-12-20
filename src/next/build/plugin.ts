@@ -104,6 +104,16 @@ export interface NextDeps {
   swap?: boolean;
   /** SN549, a warning by the build (once per message: vite.ts `warnOnce`) */
   warn?(message: string): void;
+  /**
+   * builds, `sinter({ firstPaint: { budget } })` (SN523): what runs before a page's first drawn frame, its draw script
+   * and the head file, over `bytes` gzip, is a warning (`warn`: vite.ts's, coded and strict-promoted as main's)
+   */
+  budget?: { bytes: number; warn(message: string): void };
+  /**
+   * builds, `sinter({ compileHints: true })`: V8's `//# allFunctionsCalledOnLoad` first in each page's first-render and
+   * rest files (the runtime and the mount run nearly whole at load); not in the draw script or the head file
+   */
+  compileHints?: boolean;
 }
 
 export interface NextBackend {
@@ -313,7 +323,11 @@ const DRAW_MEMO = '\0sinter:draw-memo:';
 const drawMemo = (real: string) => `export * from ${JSON.stringify(real)};\nexport const memo = (f) => { const g = function (...a) { return f.apply(this, a); }; g.clear = () => {}; return g; };\n`;
 /** where a first-render script names a lazy chunk (`import("__SN_LAZY_3__")`), until the chunk's URL replaces it */
 const LAZY_MARK = /(["'`])__SN_LAZY_(\d+)__\1/g;
-type Chunk = { type: string; fileName: string; code?: string; map?: object | null; moduleIds?: string[] };
+type Chunk = { type: string; fileName: string; code?: string; map?: object | null; moduleIds?: string[]; modules?: Record<string, { renderedLength: number }> };
+/** `compileHints`: V8 compiles the whole file as it loads (a classic script's first line, as a module's) */
+const HINT = '//# allFunctionsCalledOnLoad\n';
+/** a source map with one line put first in its file */
+const shifted = (map: object): object => ({ ...map, mappings: ';' + (map as { mappings: string }).mappings });
 
 /**
  * The bridge between a page's two scripts (task 1.12): the rest module imports the runtime and app modules the first
@@ -783,7 +797,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
           reset();
           if (gzipSync(rest.code!, { level: 9 }).length < SPLIT_MIN) rest = null;
           else {
-            const url = restName(rel, rest.code!);
+            const url = restName(rel, (deps.compileHints ? HINT : '') + rest.code!);
             job.code = p.code.replace(REST, '1') + fonts + bridgeExports(bridge);
             first = await one();
             rest = { type: 'chunk', fileName: url, code: rest.code, map: rest.map };
@@ -884,6 +898,28 @@ export function nextBackend(deps: NextDeps): NextBackend {
    */
   const scriptBase = (rel: string) => pageBase(pageFile(rel, r!.base, paths.get(rel) ?? []));
 
+  /**
+   * SN523 (main's first-paint budget, docs/first-paint.md): per page, what runs before its first drawn frame, its draw
+   * script and the head file (gzip -9, caps.ts's "bytes before first paint"); over the budget, a warning naming the
+   * draw's largest modules. A page without a draw has the head file only, which holds no app code.
+   */
+  const firstPaintBudget = (b: NonNullable<NextDeps['budget']>, paints: Map<string, { file: string; gz: number; modules: Record<string, { renderedLength: number }> }>, head: { file: string; gz: number } | null) => {
+    const kb = (n: number) => `${(n / 1000).toFixed(1)} kB`;
+    // (a module by its path from the app's root; sinter's own from its package, the generated draw code by its page)
+    const modName = (rel: string, id: string) => {
+      const f = id.replace(/^\0/, '').replace(/[?#].*$/, ''), own = relative(PKG_DIR(), f);
+      return f.endsWith(`/${ENTRY}`) ? `the draw code of ${rel}` : own.startsWith('..') || own.startsWith(sep) ? relOf(f) : `sinter's ${own.split(sep).join('/')}`;
+    };
+    for (const [rel, s] of [...scripts].sort(([a], [b2]) => (a < b2 ? -1 : 1))) {
+      const d = paints.get(rel), h = s.head && head ? head : null, gz = (d?.gz ?? 0) + (h?.gz ?? 0);
+      if (gz <= b.bytes) continue;
+      const parts = [d ? `${d.file} ${kb(d.gz)} gzip` : '', h ? `${h.file} ${kb(h.gz)} gzip (shared)` : ''].filter(Boolean).join(' + ');
+      const top = Object.entries(d?.modules ?? {}).filter(([, m]) => m.renderedLength > 0).sort((x, y) => y[1].renderedLength - x[1].renderedLength).slice(0, 5)
+        .map(([id, m]) => `${modName(rel, id)} ${kb(m.renderedLength)}`);
+      b.warn(`draw script of ${rel}: ${parts}, over the first-paint budget of ${kb(b.bytes)}. It runs before the page's first drawn frame: keep heavy helpers and early renderers out of what it draws (\`data-sn-early="off"\` on the element, or the package in \`sinter({ lazy })\`), or raise the budget${top.length ? `. Largest (before gzip): ${top.join(', ')}` : ''}`);
+    }
+  };
+
   const plugin: Plugin = {
     name: 'sinter:next',
     enforce: 'pre',
@@ -922,6 +958,8 @@ export function nextBackend(deps: NextDeps): NextBackend {
         c.logger.info(`sinter: the swap's nav file ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, loaded after each page's rest module`);
       } };
       const heads: Array<[string, string]> = [];
+      // (SN523: each page's draw script, its gzip size and modules, checked against the budget once the head file's is known)
+      const paints = new Map<string, { file: string; gz: number; modules: Record<string, { renderedLength: number }> }>();
       // (every page with a script swaps: a load between two of them is rare, a click before the nav file has run)
       const allSwap = [...pages.values()].every((p) => !p || !!p.swap);
       // the lazy chunks: files of the app's build; each first-render script imports its own by URL
@@ -939,8 +977,9 @@ export function nextBackend(deps: NextDeps): NextBackend {
         // the rest module: a file (with its map)
         if (rest) {
           let code = urls(rel, rest.code!.replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, ''));
+          if (deps.compileHints) code = HINT + code;
           if (rest.map && sourcemap) {
-            const map = JSON.stringify(rest.map);
+            const map = JSON.stringify(deps.compileHints ? shifted(rest.map) : rest.map);
             if (sourcemap === 'inline') code += `\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(map).toString('base64')}\n`;
             else {
               this.emitFile({ type: 'asset', fileName: `${rest.fileName}.map`, source: map });
@@ -961,11 +1000,12 @@ export function nextBackend(deps: NextDeps): NextBackend {
         }
         // (its lazy chunks' URLs)
         code = urls(rel, code);
+        if (deps.compileHints) code = HINT + code;
         c.logger.info(`sinter: ${rel}: first render ${(gzipSync(code, { level: 9 }).length / 1000).toFixed(1)} kB gzip, ${draw ? 'one file the draw script requests' : 'one async file at the end of the body'}${deps.async ? ' (firstPaint: false)' : ''}`);
         const name = rel.replace(/\.html$/, '').replace(/[^\w-]+/g, '-');
         const fileName = posix.join(c.build.assetsDir, `${name}-${createHash('sha256').update(code).digest('base64url').slice(0, 8)}.js`);
         if (chunk.map && sourcemap) {
-          const map = JSON.stringify(chunk.map);
+          const map = JSON.stringify(deps.compileHints ? shifted(chunk.map) : chunk.map);
           if (sourcemap === 'inline') code += `\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(map).toString('base64')}\n`;
           else {
             this.emitFile({ type: 'asset', fileName: `${fileName}.map`, source: map });
@@ -993,7 +1033,9 @@ export function nextBackend(deps: NextDeps): NextBackend {
         // (its map, when the app's build writes maps: the draw module's sources, for byte attribution; none by default)
         if (draw.map && sourcemap) this.emitFile({ type: 'asset', fileName: `${dname}.map`, source: JSON.stringify(draw.map) });
         this.emitFile({ type: 'asset', fileName: dname, source: dcode + (draw.map && sourcemap === true ? `\n//# sourceMappingURL=${posix.basename(dname)}.map\n` : '') });
-        c.logger.info(`sinter: ${rel}: draw script ${(gzipSync(dcode, { level: 9 }).length / 1000).toFixed(1)} kB gzip, async in <head>; the first-render script ${waits ? 'preloaded with the stylesheets (the first frame waits for data)' : 'requested at the first frame'}`);
+        const dgz = gzipSync(dcode, { level: 9 }).length;
+        paints.set(rel, { file: dname, gz: dgz, modules: draw.modules ?? {} });
+        c.logger.info(`sinter: ${rel}: draw script ${(dgz / 1000).toFixed(1)} kB gzip, async in <head>; the first-render script ${waits ? 'preloaded with the stylesheets (the first frame waits for data)' : 'requested at the first frame'}`);
         scripts.set(rel, { src: fileName, draw: dname, ...rs, ...(waits ? { preload: true } : {}), ...style });
       }
       navEmit();
@@ -1001,6 +1043,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
       // every page's head code in one file, which the browser caches across pages (a file per page: the parser waits a
       // round trip for the next page's head file on every cross-page load, RealWorld home -> login shown 393 ms against
       // 247), each page's picked by its script element's `data-sn-head` (the same code once)
+      let head: { file: string; gz: number } | null = null;
       if (heads.length) {
         const codes = [...new Set(heads.map(([, x]) => x))];
         // (swaps on: the table stays, `self.sn$H`, for the swap to run the next page's function: rt/swap.ts; and `sn$w`,
@@ -1008,9 +1051,11 @@ export function nextBackend(deps: NextDeps): NextBackend {
         const all = withHold(`${navs.size ? 'self.sn$w=f=>self.sn$p=f();(self.sn$H=' : ''}[${codes.map((x) => `function(){${x}}`).join(',')}]${navs.size ? ')' : ''}[+document.currentScript.dataset.snHead]()`, codes.some((x) => x.startsWith(HOLD_CALL)));
         const hname = posix.join(c.build.assetsDir, `app-head-${createHash('sha256').update(all).digest('base64url').slice(0, 8)}.js`);
         this.emitFile({ type: 'asset', fileName: hname, source: all + '\n' });
-        c.logger.info(`sinter: the pages' head script ${(gzipSync(all, { level: 9 }).length / 1000).toFixed(1)} kB gzip, one file for ${heads.length} pages`);
+        head = { file: hname, gz: gzipSync(all, { level: 9 }).length };
+        c.logger.info(`sinter: the pages' head script ${(head.gz / 1000).toFixed(1)} kB gzip, one file for ${heads.length} pages`);
         for (const [rel, x] of heads) scripts.set(rel, { ...scripts.get(rel)!, head: hname, headKey: codes.indexOf(x) });
       }
+      if (deps.budget) firstPaintBudget(deps.budget, paints, head);
     },
     transformIndexHtml: {
       order: 'post',

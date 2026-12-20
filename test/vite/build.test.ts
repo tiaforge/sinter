@@ -585,25 +585,11 @@ test('strict: the build\'s warnings fail it after it has run, all of them; `allo
     root, resolve: { alias }, customLogger: quiet, build: { outDir: join(out, dir), emptyOutDir: true, minify: false },
     plugins: [sinter({ firstPaint: { budget: 1 }, strict, typecheck: false })],
   });
-  if (resolvedBackend() == 'next') {
-    // (the next back end has no early script, so no SN523: a link a page builds at run time to a page that moved is its
-    // warning, SN521)
-    const dir = mkdtempSync(join(tmpdir(), 'sinter-strict-'));
-    const page = (title: string, body: string) => `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`;
-    writeFileSync(join(dir, 'list.html'), page('List', '<div data-sn-state="{ n: 1 }"><a data-sn-href="/item.html?n={n}">item</a><button data-sn-on-click="n++">+</button></div>'));
-    writeFileSync(join(dir, 'item.html'), page('Item', '<p>item</p>'));
-    const runNext = (strict: NonNullable<Parameters<typeof sinter>[0]>['strict'], d: string) => build({
-      root: dir, resolve: { alias }, customLogger: quiet, plugins: [sinter({ strict, typecheck: false })],
-      build: { outDir: join(dir, d), emptyOutDir: true, rollupOptions: { input: [join(dir, 'list.html'), join(dir, 'item.html')] } },
-    });
-    try {
-      await expect(runNext(true, 'strict')).rejects.toThrow(/warning\(s\) fail the build in strict mode[\s\S]*sinter: warning SN521 redirected-link: list\.html builds a link to item\.html/);
-      await runNext({ allow: { SN521: 'the old URLs redirect' } }, 'strict-allow');
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  } else {
-    await expect(run(true, 'strict')).rejects.toThrow(/warning\(s\) fail the build in strict mode[\s\S]*sinter: warning SN523 first-paint-budget: early script of index\.html/);
-    await run({ allow: { SN523: 'the fixture has no budget' } }, 'strict-allow');
-  }
+  // (main: the page's early file; the next back end: its draw script, each with the head file)
+  const what = resolvedBackend() == 'next' ? 'draw script' : 'early script';
+  await expect(run(true, 'strict')).rejects.toThrow(new RegExp(`warning\\(s\\) fail the build in strict mode[\\s\\S]*sinter: warning SN523 first-paint-budget: ${what} of index\\.html`));
+  // (and on next, SN550: the fixture's early module is main's)
+  await run({ allow: { SN523: 'the fixture has no budget', ...(resolvedBackend() == 'next' ? { SN550: 'the fixture is main\'s too' } : {}) } }, 'strict-allow');
   expect(() => sinter({ strict: { allow: { SN523: '' } } })).toThrow(/`allow.SN523` takes the reason/);
   expect(() => sinter({ strict: { allow: { SN999: 'x' } } })).toThrow(/`SN999` in `allow` is not a diagnostic code/);
 });
