@@ -1443,7 +1443,7 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
 - `data-sn-transition` binds `data-sn-vt` (the compiler's). `transition(pg)` (pages with the `transition` feature; a
   split page's first-render module's, from the mount on, as main's page module: the rest module runs once the page has
   settled, and Back or a link followed before then named nothing, e2e/navigation's Back with a slow API 0 of 4 morphs,
-  now 4 of 4; first-render file +~840 B gzip, the rest module as much less; a page with swaps keeps it in its rest
+  now 4 of 4; first-render file +~810 B gzip, the rest module ~815 B less; a page with swaps keeps it in its rest
   module, which loads the nav file whose swap names the pair: RealWorld unchanged): on `pageswap` the followed link's row element is named (`leave`: its name stored as `sn:vt`
   with the time), on `pagereveal` the element of the pending name (`arrive`, at most PENDING_MAX old, removed), both
   until the transition finishes; reduced motion names nothing. The page-load transitions get sinter's types

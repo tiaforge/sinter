@@ -18,20 +18,19 @@ export const ident = (v: string) => {
 };
 
 /** Less motion asked for: nothing is named (the page's own fade is its CSS's). */
-export const still = () => (env.reducedMotion ? env.reducedMotion() : !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+export const still = () => (env.reducedMotion ? env.reducedMotion() : globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
 interface VT { finished: Promise<unknown>; ready?: Promise<unknown>; updateCallbackDone?: Promise<unknown>; types?: Set<string> }
-const none = () => {};
 
 /** Names `el` `v` for transition `vt` (and the class the app's CSS styles every morph by), until it finishes. */
 export const name = (el: HTMLElement, v: string, vt: VT) => {
-  el.style.viewTransitionName = ident(v);
-  el.style.setProperty('view-transition-class', 'sn-transition');
-  const off = () => { el.style.viewTransitionName = ''; el.style.removeProperty('view-transition-class'); };
+  const s = el.style, off = () => { s.viewTransitionName = s.viewTransitionClass = ''; };
+  s.viewTransitionName = ident(v);
+  s.viewTransitionClass = 'sn-transition';
   vt.finished.then(off, off);
   // an aborted transition rejects these too: reported as unhandled once a script holds the transition
-  vt.ready?.catch(none);
-  vt.updateCallbackDone?.catch(none);
+  vt.ready?.catch(off);
+  vt.updateCallbackDone?.catch(off);
 };
 
 /** The named elements under `n`. */
@@ -55,7 +54,7 @@ export function leave(n: ParentNode, last: Element | null | undefined, to: strin
 /** The name pending for this page (read once: removed), unless too old or less motion is asked for. */
 export const pending = (keep?: 1): string | undefined => {
   try {
-    const s = session(), e = JSON.parse(s?.getItem(KEY) ?? 'null');
+    const s = session(), e = JSON.parse(s?.getItem(KEY)!); // (no storage: throws; nothing pending: null)
     keep || s?.removeItem(KEY);
     if (e && now() - e.t <= PENDING_MAX && !still()) return e.v;
   } catch { /* none */ }
@@ -63,7 +62,7 @@ export const pending = (keep?: 1): string | undefined => {
 
 /** The next page: its element of the pending name, named. */
 export function arrive(n: ParentNode, vt: VT | null | undefined): void {
-  const v = pending(), el = v ? named(n).find((x) => x.getAttribute(ATTR) == v) : undefined;
+  const v = pending(), el = named(n).find((x) => x.getAttribute(ATTR) == v);
   if (vt && el) name(el, v!, vt);
 }
 
@@ -93,21 +92,22 @@ export function transition(pg: Page & { vt?: 1 }): void {
   let last: Element | null = null;
   const click = (e: Event) => { last = e.target as Element; };
   n.addEventListener('click', click, true);
-  const types = (e: Ev, a?: Activation | null) => {
+  const types = (e: Ev, kind?: string, from?: number, to?: number) => {
     const t = e.viewTransition?.types;
-    if (t && a) for (const x of vtTypes(a.navigationType, a.from?.index, a.entry?.index)) t.add(x);
+    if (t && kind) for (const x of vtTypes(kind, from, to)) t.add(x);
   };
   pg.o.push(
     () => n.removeEventListener('click', click, true),
     listen('pageswap', (ev) => {
-      const e = ev as Ev, a = e.activation;
-      // (the page left is the current entry; `activation` is a platform object: its fields, not a copy)
-      types(e, a && { navigationType: a.navigationType, entry: a.entry, from: N?.currentEntry });
-      if (e.viewTransition) leave(n, last, a?.entry?.url, a?.navigationType, e.viewTransition);
+      const e = ev as Ev, a = e.activation, vt = e.viewTransition;
+      // (the page left is the current entry)
+      types(e, a?.navigationType, N?.currentEntry?.index, a?.entry?.index);
+      if (vt) leave(n, last, a?.entry?.url, a?.navigationType, vt);
       last = null;
     }),
     listen('pagereveal', (ev) => {
-      types(ev as Ev, N?.activation);
+      const a = N?.activation;
+      types(ev as Ev, a?.navigationType, a?.from?.index, a?.entry?.index);
       arrive(n, (ev as Ev).viewTransition);
     }),
   );
