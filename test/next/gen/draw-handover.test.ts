@@ -13,6 +13,7 @@ import { R } from '../../../src/next/rt/req.js';
 import { setEnv } from '../../../src/next/rt/env.js';
 import { generatePage, type GeneratedPage } from '../../../src/next/gen/index.js';
 import { compileFixture, fixtureOpts, FIXTURES } from './fixtures.js';
+import { TOKEN_SPEC } from '../../fixtures/token-spec.js';
 
 const RT = '@tiaforge-ui/sinter/next/';
 const g = globalThis as any;
@@ -303,5 +304,60 @@ test('a page with an empty queue: a response after the runtime took it is not dr
   } finally {
     delete FIXTURES['d-early-flat'];
     history.replaceState(null, '', '/');
+  }
+});
+
+// An operation whose token is optional (`security: [{}, { Token: [] }]`), embedded: the page carries the signed-out
+// answer; a signed-in visitor's own is requested by the head script with the token (main's early file did; the
+// placeholder is then left, res-embed.ts `si`), drawn as it comes and handed to the runtime: none sent again.
+test('an optional token\'s embedded operation, signed in: requested early with the token, drawn, the runtime\'s', async () => {
+  const spec = structuredClone(TOKEN_SPEC) as any;
+  spec.paths['/articles'].get.security = [{}, { Token: [] }];
+  FIXTURES['d-early-so'] = {
+    html: `<!doctype html><html lang="en"><head><title>t</title></head><body>
+<sn-resource name="articles" src="/articles" select="articles" key="slug"></sn-resource>
+<ul id="list"><template data-sn-for="a in articles" data-sn-key="a.slug"><li data-sn-text="a.slug"></li></template></ul>
+</body></html>`,
+    apis: { main: { openapi: spec, default: true, token: { storage: 'local:jwt', scheme: 'Token', from: { 'POST /users/login': 'user.token' } } } } as never,
+  };
+  const placed: Element[] = [];
+  try {
+    const gp = generatePage(compileFixture('d-early-so', { backend: 'next', embed: true, origins: ['https://api.example.com'] }), { format: 'function', todo: 'skip', ...fixtureOpts('d-early-so'), early: {}, draw: true, shareT: true });
+    expect(gp.drawReason).toBeUndefined();
+    expect(gp.early?.early).toEqual(['articles']);
+    // the server's signed-out answer in the head's placeholder
+    const ph = /<script type="application\/json" data-sn="(\d+)"><\/script>/.exec(gp.html);
+    expect(ph, gp.html).not.toBeNull();
+    const s = document.createElement('script');
+    s.type = 'application/json'; s.setAttribute('data-sn', ph![1]!); s.textContent = JSON.stringify({ articles: [{ slug: 'public' }] });
+    document.head.append(s); placed.push(s);
+    for (const signedIn of [false, true]) {
+      localStorage.clear();
+      if (signedIn) localStorage.setItem('jwt', 'T0k');
+      const asked: Array<string | null> = [], sent: string[] = [];
+      const href = () => new URL('/', location.href).href;
+      history.replaceState(null, '', '/');
+      setEnv({ href, fetch: async (r) => { sent.push(r.url); return new Promise<Response>(() => {}); }, storage: () => localStorage });
+      new Function('self', 'location', 'localStorage', 'fetch', 'Map', gp.early!.script!)(globalThis, new URL(href()), localStorage,
+        (u: string, o: RequestInit) => { asked.push(new Headers(o?.headers).get('Authorization')); return Promise.resolve(json({ articles: [{ slug: 'mine' }] })); }, function () { return MAP; });
+      // signed out: nothing requested (the placeholder's answer is the visitor's); signed in: with the token
+      expect(asked).toEqual(signedIn ? ['Token T0k'] : []);
+      const draw = new Function('sn$im', gp.draw!)(sn$im) as (r: ParentNode) => unknown[];
+      await tick();
+      const b = box(gp);
+      draw(b);
+      expect(b.querySelector('#list')!.textContent).toBe(signedIn ? 'mine' : 'public');
+      mount(gp, b);
+      await tick();
+      expect(b.querySelector('#list')!.textContent).toBe(signedIn ? 'mine' : 'public');
+      expect(sent).toEqual([]);
+      core.destroy(pages.pop()!);
+      b.remove();
+      MAP.clear();
+      g.sn$q = g.sn$T = g.sn$e = undefined;
+    }
+  } finally {
+    delete FIXTURES['d-early-so'];
+    for (const e of placed) e.remove();
   }
 });

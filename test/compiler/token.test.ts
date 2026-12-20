@@ -83,10 +83,9 @@ describe('an API with a token', () => {
     expect((plain.out.embed ?? []).map((s) => s.resource)).toEqual(['stats']);
   });
 
-  // NEXT GAP (phase 5 port, flagged): main's early file requested such an operation early when a token is stored (the
-  // signed-in visitor's own answer); next's head script does not (`parts.prefetch` has no entry for the embedded
-  // resource), so a signed-in visitor's answer is requested by the page's code, later. `test.fails` until it is.
-  test.fails('embedding: an operation whose token is optional is requested early when a token is stored', () => {
+  // as main's early file: with a token stored, the head's script requests it (the signed-in visitor's own answer;
+  // `r`, only with the token), and the page leaves the placeholder (res-embed.ts `si`)
+  test('embedding: an operation whose token is optional is requested early when a token is stored', () => {
     const spec = structuredClone(TOKEN_SPEC) as any;
     spec.paths['/articles'].get.security = [{}, { Token: [] }];
     const { res } = build({ embed: true, changesRequests: true }, { main: { ...MAIN, openapi: spec as unknown as string }, other: { openapi: OTHER as unknown as string } });

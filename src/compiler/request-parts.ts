@@ -70,10 +70,12 @@ export function prefetchParts(cx: Compiler): PrefetchParts | null {
     let a: number | undefined;
     if (x) { const k = JSON.stringify(x); a = asAt.get(k); if (a === undefined) asAt.set(k, (a = as.push(x) - 1)); }
     const p = !def.lo && preloaded(cx, def), l = !p && (!!def.lo || loadsLate(cx, def.name) || !earlyOrigin(cx, def.src));
-    return { n: def.name, ...(a !== undefined ? { a } : {}), ...(cx.needsToken.has(def.name) ? { r: 1 as const } : {}), ...(p ? { p: 1 as const } : {}), ...(l ? { l: 1 as const } : {}) };
+    // (an optional token's signed-out answer, embedded: requested only with a token stored, the signed-in answer, as
+    // main's early file; `r`)
+    return { n: def.name, ...(a !== undefined ? { a } : {}), ...(cx.needsToken.has(def.name) || def.so ? { r: 1 as const } : {}), ...(p ? { p: 1 as const } : {}), ...(l ? { l: 1 as const } : {}) };
   };
   for (const def of cx.resources) {
-    if (def.call || def.each || def.data != null || def.body != null || !def.src.length) continue;
+    if (def.call || def.each || (def.data != null && !(next && def.so)) || def.body != null || !def.src.length) continue;
     if (!strs(def.deps).every((d) => d === '$url' || d.startsWith('$url.'))) continue;
     const codes = [...def.src.filter((x): x is number => typeof x === 'number'), ...(def.when != null ? [def.when] : [])].map((i) => cx.fns[i]!);
     if (codes.some((c) => /\$\.\$(?!url\b)/.test(c) || builtin(c) || messages.some((m) => c.includes(`${m}$`)))) continue;

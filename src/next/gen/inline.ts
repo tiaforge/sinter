@@ -460,7 +460,9 @@ class Writer {
 
   /** One request: its `when`, the token it needs, its URL with the pager's parameters, its fetch. */
   request(def: ResourceDef, fns: string[], set: Settings, needs: boolean, headers: Record<string, string> | undefined): Req {
-    if (def.call || def.each || def.body != null || def.data != null) throw new No('not a GET of its URL');
+    // (embedded data: not requested, but an optional token's signed-out answer, requested with a token stored: the
+    // signed-in visitor's own, as main's early file; res-embed.ts leaves its placeholder then)
+    if (def.call || def.each || def.body != null || (def.data != null && !(def.so && needs))) throw new No('not a GET of its URL');
     const model = def.paginate?.model;
     const q = pagerQuery(def, model ? this.page(model) : null);
     const url = fold(this.urlExpr(fns[def.u!]!, q == null ? null : model ? q : S(q)));
