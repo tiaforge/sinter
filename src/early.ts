@@ -394,7 +394,8 @@ const redraw = (start: Comment, br: number): boolean => {
   const pre = (start as any)[EARLY] as EarlyBranch | undefined;
   if (!pre) return false;
   if (pre.br == br) return true;
-  for (const n of pre.nodes) (n as ChildNode).remove();
+  // (its nodes, and what was rendered at the anchors among them, up to its end comment)
+  for (let n = pre.nodes[0] as ChildNode | null | undefined, x; n && n != pre.end; n = x) { x = n.nextSibling; n.remove(); }
   delete (start as any)[EARLY];
   return false;
 };
@@ -548,12 +549,17 @@ export function byId(doc: Document, ids: Array<number | undefined>): Array<Node 
   return ids.map((i) => m.get(i!) ?? null);
 }
 
+/**
+ * one step of a path among siblings: an anchor's start and end are a node each, what is rendered between them none (as
+ * app.ts `step`). The draw walks a branch again, whose anchors the early pass or an earlier response filled
+ */
+const step = (n: Node): Node | null => (DRAWING && isStart(n) ? endOf(n) ?? n.nextSibling : n.nextSibling);
 /** a branch's node: the runtime's path walk (path[0] a node of the clone, the rest descend), checked against its tag (`#`: an anchor's start comment) */
 export function at(nodes: Node[], path: number[], tag: string): Node | null {
   let n: Node | null = nodes[path[0]!] ?? null;
   for (let k = 1; k < path.length && n; k++) {
     n = n.firstChild;
-    for (let c = path[k]!; c-- && n;) n = n.nextSibling;
+    for (let c = path[k]!; c-- && n;) n = step(n);
   }
   return n && (n.nodeType == 8 ? '#' : (n as Element).localName) == tag ? n : null;
 }
@@ -689,11 +695,19 @@ export const show = (el: HTMLElement, v: any) => { el.hidden = !v; };
  * the components feature reads it when it creates the instance (`this.early`), and leaves the root to it
  */
 export const EARLY_CMP = Symbol.for('sinter.early.cmp');
+/** the props each root was filled from (`cr`, the draw's) */
+const given = /* @__PURE__ */ new WeakMap<Element, any>();
 /**
  * A component's early renderer `r` as a writer: it fills the root (a content binding: once the parser has closed it) from
  * the use's props. One that returns `false` (it left something out) or throws (reported) leaves the root to the script.
  */
 export const cr = (r: (root: Element, props: any) => unknown) => Object.assign((el: Element, v: any) => {
+  // the draw renders again for each response: the same props again, and what they made stays
+  if (DRAWING) {
+    const was = given.get(el);
+    if (was && v && Object.keys(v).every((k) => Object.is(v[k], was[k]))) return;
+    if (v) given.set(el, v);
+  }
   try { if (r(el, v) !== false) (el as any)[EARLY_CMP] = true; } catch (e) { fail(e); }
 }, { c: 1 as const });
 export const cls = (el: HTMLElement, v: any, n: string) => { if (v || el.hasAttribute('class')) el.classList.toggle(n, !!v); };

@@ -32,6 +32,7 @@ beforeAll(async () => {
   <sn-resource name="tags" src="/api/tags" select="tags" type="any"></sn-resource>
   <template data-sn-if="$meta.items.loading"><p id="wait">Loading</p></template>
   <ul id="l"><template data-sn-for="i in items"><li><a data-sn-href="/items/{i.id}?q={$url.q}" data-sn-text="i.name"></a></li></template></ul>
+  <template data-sn-if="items.length"><p id="both"><template data-sn-for="i in items"><b data-sn-text="i.name"></b></template><template data-sn-for="t in tags"><i data-sn-text="t"></i></template><u data-sn-text="tags ? tags.length + '' : '-'"></u></p></template>
   <p id="n" data-sn-text="items.length + ' items'"></p>
   <p id="t" data-sn-text="tags ? tags.join(', ') : ''"></p>
   <p id="d" data-sn-text="twice(items.length)"></p>
@@ -61,13 +62,14 @@ test('the build: a draw file for the early-requested and preloaded resources, as
 test('in every engine: the draw renders the data before the page module; the page module keeps its nodes and sends no request again', async () => {
   const html = readFileSync(join(out, 'index.html'), 'utf8');
   const page = /src="(\/assets\/index-[\w-]+\.js)" async/.exec(html)![1]!;
-  let block = false, hold = 0, served = false;
+  let block = false, hold = 0, served = false, tagsLate = 0;
   const asked: string[] = [], late: string[] = [];
   const site = http(async (req, res) => {
     const path = (req.url ?? '/').split('?')[0]!;
     if (path.startsWith('/api/')) {
       asked.push(path);
       if (served) late.push(path);
+      if (path === '/api/tags' && tagsLate) await new Promise((r) => setTimeout(r, tagsLate));
       res.setHeader('Content-Type', 'application/json');
       return res.end(JSON.stringify(path === '/api/tags' ? { tags: ['a', 'b'] } : path === '/api/notes' ? { notes: { text: '# A\n\nb' } } : { items: [{ id: 1, name: 'One' }, { id: 2, name: 'Two' }] }));
     }
@@ -87,6 +89,8 @@ test('in every engine: the draw renders the data before the page module; the pag
         const tab = await browser.newPage();
         // without the page module: the draw alone
         block = true;
+        // (`tags` after `items`: the second response draws into a branch the first one filled)
+        tagsLate = 300;
         await tab.goto(`http://127.0.0.1:${port}/?q=x`);
         await tab.waitForFunction(() => document.querySelectorAll('#l li').length === 2);
         expect(await tab.$$eval('#l li', (x) => x.map((l) => l.textContent)), engine.name).toEqual(['One', 'Two']);
@@ -95,10 +99,13 @@ test('in every engine: the draw renders the data before the page module; the pag
         expect(await tab.textContent('#n'), engine.name).toBe('2 items');
         await tab.waitForFunction(() => document.querySelector('#t')?.textContent === 'a, b');
         expect(await tab.$('#wait'), engine.name).toBeNull();
+        expect(await tab.innerText('#both'), engine.name).toBe('OneTwoab2');
+        expect(await tab.$$eval('#both i', (x) => x.map((l) => l.textContent)), engine.name).toEqual(['a', 'b']);
         expect(await tab.textContent('#d'), engine.name).toBe('4');
         expect(await tab.textContent('#h'), engine.name).toBe('');
         // with it, later: it mounts over the drawn rows, with the drawn data
         block = false;
+        tagsLate = 0;
         hold = 1500;
         asked.length = 0;
         await tab.goto(`http://127.0.0.1:${port}/?q=x`);
