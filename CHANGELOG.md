@@ -82,6 +82,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   `token` (drawn from its response; signed out, as empty). On RealWorld's article page, cold on a slow phone's
   connection, the content shows about 210 to 250 ms sooner, signed in or out
   ([first paint](docs/first-paint.md#the-draw)).
+- With `swap: true`, a build fetches the next page's HTML and modules when its link is about to be followed (the pointer
+  rests on it), as the Speculation Rules do for pages that load; nothing of the page runs before the click. On RealWorld,
+  on a slow phone's connection, a click after a short hover shows the next page about 500 ms sooner. A server sees a
+  request for a page that may not be followed: `prefetch: { html: false }` turns it off, `<html data-sn-prefetch="off">`
+  for one page ([swaps](docs/navigation.md#swaps)).
 - The early script builds no `Intl` formatter for a date style on a page in one language (above). The first formatter
   a document builds costs the browser about 10 ms, about 40 ms on a CPU slowed 4×, and it was spent before the first
   paint: on the RealWorld example with embedded data, the script that runs before the first paint went from 67 to

@@ -60,6 +60,7 @@
     "./runtime/back": "./dist/back.js",
     "./runtime/refresh": "./dist/refresh.js",
     "./runtime/versions": "./dist/versions.js",
+    "./runtime/ahead": "./dist/ahead.js",
     "./runtime/prefetch": "./dist/prefetch.js",
     "./runtime/fields": "./dist/fields.js",
     "./runtime/form": "./dist/form.js",

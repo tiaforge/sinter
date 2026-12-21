@@ -32,7 +32,7 @@ import type { ComputeCall, EmbedSlot, ImageHost, ImageVariant, PrefetchParts, Ru
 import type { Switches } from './compiler/proc.js';
 import { moduleEffect } from './prerender-build.js';
 import { hasCspMeta, movesToDirectory, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
-import { type SwapPage, swapModule } from './swap-build.js';
+import { type SwapPage, namedModules, swapModule } from './swap-build.js';
 import { filesNamed, pageRoutes, rebaseHtml, redirectHtml, redirectsFile, relocateHtml, type OtherPoint, type PageEntry, type Route } from './page-urls.js';
 import { chain, chooserHtml, hreflangTags, manifestLocales, prefixPaths, segmentOf, type Locales } from './locales.js';
 import { entryChooserPath, listPoints, pointFolder, pointOrigin, pointPrefix, translationKey, type AxisValue, type LanguageUrls, type Point, type Points, type Variant } from './points.js';
@@ -1630,10 +1630,13 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** the module of a group's next-page data and its swap list: one per origin, as two origins' pages share paths */
   const prefetchId = (group?: string) => (group ? `${PREFIX}prefetch-${group}.js` : PREFETCH);
   const swapId = (group?: string) => (group ? `${PREFIX}swap-${group}.js` : SWAP);
+  const swapFiles = (group?: string) => entries().filter((file) => inGroup(file, group) && !describe(file).swapOff);
+  /** builds: a page that swaps is requested when its link is about to be followed (`prefetch.html`, whose rules leave these pages out; not in dev, where modules are made on request) */
+  const swapsAhead = () => !dev && !!options.swap && !!speculation;
   /** with swaps on: the pages that swap and the names each keeps (swap-build.ts); a page with `data-sn-swap="off"` is not one */
-  const swapPages = (group?: string): SwapPage[] => entries().filter((file) => inGroup(file, group)).flatMap((file) => {
+  const swapPages = (group?: string): SwapPage[] => swapFiles(group).map((file) => {
     const d = describe(file);
-    return d.swapOff ? [] : [{ m: pagePaths(urlRel(relOf(file)), resolved?.base ?? '/', d.path), k: d.keep }];
+    return { m: pagePaths(urlRel(relOf(file)), resolved?.base ?? '/', d.path), k: d.keep, ...(d.off ? { o: 1 as const } : {}) };
   });
   const prefetchPages = (group?: string) => appPages().map((x) => (described.get(x.file)?.late ? { ...x, parts: finalDescription(x.file).parts } : x)).filter((x): x is { paths: string[]; parts: PrefetchParts; swaps: boolean; file: string; effect: string | null } => !!x.parts && inGroup(x.file, group));
   /** how the Speculation Rules are delivered, or null for none */
@@ -2744,10 +2747,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       // (pages described off their heads: their compiles' parts, once every page has compiled)
       if (!dev && (id === `\0${PREFETCH}` || /^\0\/@sinter\/prefetch-[\w-]+\.js$/.test(id)) && lateParts.size) await everyPage(lateWait().promise, lateSettled, 'the next-page data');
       if (id === `\0${PREFETCH}`) return prefetchModule(prefetchPages(), proj().helpers);
-      if (id === `\0${SWAP}`) return swapModule(swapPages());
+      if (id === `\0${SWAP}`) return swapModule(swapPages(), swapsAhead());
       // an origin's own (`prefetch-acme.js`, `swap-acme.js`)
       const og = id.startsWith(`\0${PREFIX}`) ? /^(prefetch|swap)-([\w-]+)\.js$/.exec(id.slice(1 + PREFIX.length)) : null;
-      if (og && groups().has(og[2]!)) return og[1] === 'prefetch' ? prefetchModule(prefetchPages(og[2]), proj().helpers) : swapModule(swapPages(og[2]));
+      if (og && groups().has(og[2]!)) return og[1] === 'prefetch' ? prefetchModule(prefetchPages(og[2]), proj().helpers) : swapModule(swapPages(og[2]), swapsAhead());
       const key = id.startsWith('\0' + PREFIX) ? id.slice(1) : !dev && maps.has(id) ? id : null;
       if (key === null) return null;
       // a page module compiled before every page had: its prefetch import as every page decides it (`latePages`)
@@ -3951,11 +3954,20 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         if (!linked.has(k)) linked.set(k, all.filter((x) => sameGroup(x.rel, rel)).map(asServed));
         return linked.get(k)!;
       };
+      // the modules of the pages a page swaps to, named in it (one list per origin, as the swap's own: `swapPages`)
+      const naming = new Map<string | undefined, (html: string) => string>();
+      const namedIn = (rel: string) => {
+        const group = groupOf(rel)?.folder;
+        if (!naming.has(group)) naming.set(group, namedModules(swapFiles(group).map((f) => { const a = describe(f).off ? undefined : bundle[relOf(f)]; return a?.type === 'asset' ? Buffer.from(a.source).toString('utf8') : null; })));
+        return naming.get(group)!;
+      };
+      const htmls = new Map(all.map((x) => [x.rel, swapsAhead() && !describe(resolve(root, x.rel)).swapOff && bundle[x.rel]?.type === 'asset' ? namedIn(x.rel) : null] as const));
       for (const page of all) {
         const g = groupOf(page.rel), served = g ? asServed(page) : page;
         const to = (g ? `${g.folder}/` : '') + pageFile(served.rel, base(), page.patterns), a = bundle[page.rel];
         if (a?.type !== 'asset') continue;
         let html = typeof a.source === 'string' ? a.source : Buffer.from(a.source).toString('utf8');
+        html = htmls.get(page.rel)?.(html) ?? html;
         // a page in a language with a URL: its other languages' URLs, and its chooser's, for search engines
         const site = g?.origin ?? siteOrigin;
         const v = virtual.get(resolve(root, page.rel)), urls = v?.locale && site ? (v.page ? entryUrls(v, g?.folder ?? null) : localeUrls(v.source, v.axes, g?.folder ?? null)) : null;

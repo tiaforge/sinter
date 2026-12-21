@@ -6,11 +6,12 @@
 // Navigation API, or one without `sourceElement` (Chromium 102 to 134, links.ts), it does nothing: every navigation
 // stays a page load.
 import { INFO, RANK, api, ask, asked, chain } from './links.js';
+import type { Ahead, ahead } from './ahead.js';
 import type { App, Feature, Intent } from './runtime/app.js';
 import { segments, segsMatch } from './runtime/url.js';
 
-/** one page of the build's list (swap-build.ts): the paths it answers at, the names it keeps */
-export interface SwapPage { m: string[]; k?: string[] }
+/** one page of the build's list (swap-build.ts): the paths it answers at, the names it keeps, `o`: not requested ahead (`data-sn-prefetch="off"`) */
+export interface SwapPage { m: string[]; k?: string[]; o?: 1 }
 
 /** what the stub and the rest share, once per document (an app goes at each swap, this stays) */
 export interface SwapState {
@@ -35,6 +36,8 @@ export interface SwapState {
   run?: object;
   /** a swap a history write aborted before the URL committed: the navigation to `to` again takes it on */
   held?: { to: string; c: AbortController; p: Promise<Prepared> };
+  /** the page whose link the pointer rests on, requested before the click (`ahead`): the swap to it takes it, once */
+  ahead?: Ahead;
   /** a page with nothing to run is shown (swapped in, no app mounted): Back and Forward load their entry */
   bare?: boolean;
 }
@@ -83,7 +86,8 @@ function state(list: SwapPage[]): SwapState {
   return s;
 }
 
-export function swap(list: SwapPage[]): Feature {
+/** `early`: `ahead`, in an app whose pages are requested when their link is about to be followed (`prefetch.html`; others carry none of it) */
+export function swap(list: SwapPage[], early?: typeof ahead): Feature {
   return {
     name: 'swap',
     install(app: App) {
@@ -93,6 +97,7 @@ export function swap(list: SwapPage[]): Feature {
       // the position of the entry each navigation leaves (a swap's, a same-page link's, Back's), before
       // another entry is current
       c.onGo.push(() => { track(s); s.at = nav()?.currentEntry?.index; });
+      early?.(app, s);
       c.add((i: Intent) => {
         if (i.source != 'event') return;
         const e = i.event as NavigateLike, u = new URL(i.to);
@@ -125,7 +130,10 @@ export function swap(list: SwapPage[]): Feature {
             // this one fetched (it is not fetched again at each write), after (Back) a load
             e.signal.addEventListener('abort', () => setTimeout(() => {
               const l = asked.last as NavigateLike & { navigationType?: string; destination: { sameDocument?: boolean } } | undefined;
-              if (s.run !== me || !l?.destination.sameDocument || l.navigationType == 'traverse') return c.abort();
+              if (s.run !== me || !l?.destination.sameDocument || l.navigationType == 'traverse') {
+                if (s.run === me) s.run = undefined;
+                return c.abort();
+              }
               if (location.pathname != s.shown) location.reload();
               else {
                 s.held = p && { to: i.to, c, p };

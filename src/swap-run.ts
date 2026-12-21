@@ -5,6 +5,7 @@
 import type { App, Intent } from './runtime/app.js';
 import { instance } from './runtime/app.js';
 import { vtTypes } from './vt-types.js';
+import { type Ahead, type Read, preload, request } from './ahead.js';
 import { KEPT, type Prepared, type SwapState, back, entry, track } from './swap.js';
 import { ATTR, KEY, PENDING_MAX, ident } from './transition.js';
 import { DRAW, SHARED } from './runtime/flags.js';
@@ -130,13 +131,6 @@ interface StreamWindow { parked: Map<string, unknown>; claimed: unknown[] }
  */
 interface Streams { w: StreamWindow | null; close?: (w: StreamWindow) => void; at?: number }
 const streams = () => ((globalThis as unknown as Record<symbol, Streams | undefined>)[Symbol.for('sinter.streams')] ??= { w: null });
-let swaps = 0;
-
-/**
- * The swap's fetch starts: the next page's data is as old as its HTML, so the streams note which events reach the
- * page shown from now on; the next page reloads what those would have changed of its own (sse-handover.ts).
- */
-export const streamsFrom = () => { streams().at = ++swaps; };
 
 /**
  * Opens a window for this swap's commit (docs/proposals/stream-handover.md §4): the old page's open streams
@@ -340,25 +334,12 @@ function keepAt(o: Element, n: Element) {
   n.remove();
 }
 
-/** fetch, plan, prepare (§5): the commit, which needs no network, or false (a load instead) or null (aborted) */
-export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Promise<Prepared> {
-  const url = new URL(i.to);
-  // aborted while the swap's code loaded: nothing to do
-  if (signal?.aborted) return null;
-  s.busy?.abort();
-  const c = (s.busy = new AbortController()), no = () => (c.signal.aborted ? null : false);
-  signal?.addEventListener('abort', () => c.abort());
-  // fetch: the request a load sends
-  streamsFrom();
+/** a page's response, parsed: false when the swap cannot show it (a load instead); null: aborted, or no answer */
+async function read(sent: Promise<Response>, url: string, signal: AbortSignal): Promise<Read | false | null> {
   let res: Response, html: string;
-  try {
-    res = await fetch(url, { headers: { accept: 'text/html' }, signal: c.signal, credentials: 'same-origin' });
-    html = await res.text();
-  } catch { return no(); }
-  if (c.signal.aborted) return null;
-  // a response's URL has no fragment: the link's stays
-  const final = new URL(res.url || url.href);
-  if (!final.hash) final.hash = url.hash;
+  try { html = await (res = await sent).text(); } catch { return null; }
+  if (signal.aborted) return null;
+  const final = new URL(res.url || url);
   if (!res.ok || final.origin != location.origin || !/^text\/html\b/.test(res.headers.get('content-type') ?? '')) return false;
   // plan: declarative shadow DOM attached where the parser can (Chromium's drops comments, sinter's anchors,
   // unless it is given a configuration: e2e/permanent/navigation-api/parse.cjs); `<noscript>` would be live
@@ -374,20 +355,66 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
   // a nonce policy and a page that names no nonce of its own: nothing in it can be trusted, it is loaded
   if (nonce && !theirs) return false;
   if (nonce && theirs) html = html.replace(/(<(?:style|script|link)\b[^>]*?\snonce=)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (m, a: string, d?: string, q?: string, b?: string) => ((d ?? q ?? b) == theirs ? `${a}"${nonce.replace(/"/g, '&quot;')}"` : m));
-  /** a script the swap may run: under a nonce policy, one the server gave the page's nonce */
-  const trusted = (el: Element) => !nonce || el.getAttribute('nonce') == nonce;
   const P = Document as unknown as { parseHTMLUnsafe?: (h: string, o: object) => Document };
   const doc = P.parseHTMLUnsafe ? P.parseHTMLUnsafe(html, { sanitizer: {} }) : new DOMParser().parseFromString(html, 'text/html');
   if (doc.body.hasAttribute('data-sn-failed') || doc.documentElement.getAttribute('data-sn-swap') == 'off') return false;
   fonts(doc, final);
   for (const n of doc.querySelectorAll('noscript')) n.remove();
+  return { doc, final };
+}
+
+/** a script the swap may run: under a nonce policy, one the server gave the page's nonce (`read` made it the document's) */
+const nonceOf = () => document.querySelector<HTMLMetaElement>('meta[name=csp-nonce]')?.content;
+const trusted = (el: Element) => { const nonce = nonceOf(); return !nonce || el.getAttribute('nonce') == nonce; };
+
+/** the URLs of the modules the next page's elements name (this origin's) */
+const modules = (els: Iterable<Element>, base: URL) => [...els].map((x) => new URL((x.getAttribute('src') ?? x.getAttribute('href'))!, base)).filter((u) => u.origin == location.origin).map((u) => u.href);
+
+/**
+ * A page requested before the click (swap.ts): its HTML parsed, and the modules it names fetched. Nothing of it runs,
+ * and the page shown stays as it is until the swap takes it.
+ */
+export async function early(a: Ahead): Promise<Read | false | null> {
+  const r = await read(a.res, a.to, a.c.signal);
+  if (r) {
+    // (those the build did not name on the page shown)
+    const named = a.off, rest = preload(modules([...r.doc.querySelectorAll('link[rel=modulepreload][href]'), ...[...r.doc.querySelectorAll('script[type=module][src]')].filter(trusted)], r.final));
+    a.off = () => { named?.(); rest(); };
+  }
+  return r;
+}
+
+/** fetch, plan, prepare (§5): the commit, which needs no network, or false (a load instead) or null (aborted) */
+export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Promise<Prepared> {
+  const url = new URL(i.to);
+  // aborted while the swap's code loaded: nothing to do
+  if (signal?.aborted) return null;
+  s.busy?.abort();
+  const c = (s.busy = new AbortController()), no = () => (c.signal.aborted ? null : false);
+  signal?.addEventListener('abort', () => c.abort());
+  // fetch: what the link's hover requested, if it still holds; else the request a load sends
+  const early = s.ahead;
+  s.ahead = undefined;
+  let r = early?.to == url.href.split('#')[0] && early!.ok() ? await early!.p : null;
+  if (c.signal.aborted) return null;
+  // (none, or a mutation came while it was on its way: the page may predate it)
+  if (r == null || !early!.ok()) {
+    early?.c.abort();
+    early?.off?.();
+    r = await read(request(url.href, c.signal), url.href, c.signal);
+    if (c.signal.aborted) return null;
+  }
+  if (!r) return false;
+  const { doc, final } = r;
+  // a response's URL has no fragment: the link's stays
+  if (!final.hash) final.hash = url.hash;
   // the messages its modules call, then its page module (with the app's other modules: each runs once per
   // document), imported without mounting
   inline(doc);
   const g = globalThis as unknown as Record<symbol, number>;
   let page: PageModule | undefined;
   g[SWAPPING] = (g[SWAPPING] ?? 0) + 1;
-  const pre: Element[] = [];
+  let off: (() => void) | undefined;
   // another origin's module scripts (analytics, a widget, what a CDN injects): not the app's, so the swap neither
   // waits for them nor fails with them (blocked by an extension, offline); they run after the commit as a load runs
   // them, through elements, with their `integrity` and `crossorigin` (an `import()` would ignore both)
@@ -404,10 +431,7 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
     // Fetched, not run (a module preload): the page module runs it after its dictionary file, which a message the
     // module calls as it runs reads (docs/messages.md#the-pages-dictionary)
     // And the modules of a package the page shares with its draw (`DRAW`), which only the page module's code names
-    if (SHARED || DRAW) for (const l of doc.querySelectorAll('link[data-sn-shared][href]')) {
-      const u = new URL(l.getAttribute('href')!, final);
-      if (u.origin == location.origin) document.head.append(pre[pre.length] = Object.assign(document.createElement('link'), { rel: 'modulepreload', href: u.href }, nonce ? { nonce } : {}));
-    }
+    if (SHARED || DRAW) off = preload(modules(doc.querySelectorAll('link[data-sn-shared][href]'), final));
     await Promise.all(urls.map((u) => import(/* @vite-ignore */ u)));
     const pages = (globalThis as unknown as Record<symbol, Record<string, PageModule> | undefined>)[PAGES] ?? {};
     // a page with no module script ships no JavaScript (a page of constants): swapped in with nothing to mount, so
@@ -415,7 +439,7 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
     page = urls.length ? urls.map((u) => pages[u]).find(Boolean) : { kept: [] };
   } catch { return no(); }
   // (the preloads go once the page module has loaded: what it needs of them it has; the head is left as it was)
-  finally { g[SWAPPING]--; for (const l of pre) l.remove(); }
+  finally { g[SWAPPING]--; off?.(); early?.off?.(); }
   if (!page || c.signal.aborted) return no();
   const kept = pairs(document, doc, s.kept, page.kept);
   if (!kept) return false;
