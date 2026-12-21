@@ -315,6 +315,13 @@ function importLines(lines: MappedLines, x: Imports, options: Pick<CompileOption
 }
 
 /**
+ * The early module's exports a page's early functions call by name, whatever writes their values: a link's URL template
+ * (`$href`, `$hq`, `$hv`), whether a token is stored (`$so`), a computed key's guard (`$k`). A file that holds such
+ * functions and does not import them has each call throw, which leaves its binding to the page module without a word
+ */
+const calledByName = (fns: readonly string[]): string[] => ['$k', '$so', '$href', '$hq', '$hv'].filter((n) => { const re = new RegExp(`${NAME_START}\\${n}\\(`); return fns.some((x) => re.test(x)); });
+
+/**
  * The page's draw module (docs/first-paint.md#the-draw): an `async` script after the head scripts, whose renderer the
  * early runtime runs (`drawn`, early.ts) once the parse has ended and an early request's response is there. Null without one.
  */
@@ -323,9 +330,12 @@ function drawLines(early: EarlyParts | null, options: Pick<CompileOptions, 'help
   if (!x) return null;
   const d = earlyRender(x.ir as EarlyIR, x.fns);
   const lines = new MappedLines();
-  lines.push(`import { ${[...new Set(['drawn', 'dw', ...d.uses])].sort().join(', ')} } from '${RUNTIME}/early';`);
+  lines.push(`import { ${[...new Set(['drawn', 'dw', ...d.uses, ...calledByName(x.fns), ...(x.ir.cp ? ['cz'] : [])])].sort().join(', ')} } from '${RUNTIME}/early';`);
   importLines(lines, x, options, options.locale?.name ?? early.lang, [...early.fns, ...x.fns, ...pageFns]);
-  lines.push('', 'drawn(() => {', '  const f = [');
+  lines.push('');
+  // helpers the server runs, called by the draw: their results in the page (early.ts `cz`)
+  if (x.ir.cp) lines.push(`const [$cw, $cq] = cz(${JSON.stringify(x.ir.cp)});`);
+  lines.push('drawn(() => {', '  const f = [');
   x.fns.forEach((fn) => lines.fn('    ', fn, ',', undefined));
   lines.push('  ];', `  return { ir: ${JSON.stringify({ dr: x.ir.dr })}, scopes: ${d.scopes}, render: ${d.render} };`, '}, dw);');
   return lines;

@@ -31,7 +31,7 @@ beforeAll(async () => {
   <sn-resource name="items" src="/api/items?q={$url.q}" select="items" key="id" type="any"></sn-resource>
   <sn-resource name="tags" src="/api/tags" select="tags" type="any"></sn-resource>
   <template data-sn-if="$meta.items.loading"><p id="wait">Loading</p></template>
-  <ul id="l"><template data-sn-for="i in items"><li data-sn-text="i.name"></li></template></ul>
+  <ul id="l"><template data-sn-for="i in items"><li><a data-sn-href="/items/{i.id}?q={$url.q}" data-sn-text="i.name"></a></li></template></ul>
   <p id="n" data-sn-text="items.length + ' items'"></p>
   <p id="t" data-sn-text="tags ? tags.join(', ') : ''"></p>
   <p id="d" data-sn-text="twice(items.length)"></p>
@@ -90,6 +90,8 @@ test('in every engine: the draw renders the data before the page module; the pag
         await tab.goto(`http://127.0.0.1:${port}/?q=x`);
         await tab.waitForFunction(() => document.querySelectorAll('#l li').length === 2);
         expect(await tab.$$eval('#l li', (x) => x.map((l) => l.textContent)), engine.name).toEqual(['One', 'Two']);
+        // (a link's URL template: a call of the early runtime's own, `$hv` or `$hq`, which the draw file imports)
+        expect(await tab.$$eval('#l a', (x) => x.map((l) => l.getAttribute('href'))), engine.name).toEqual(['/items/1?q=x', '/items/2?q=x']);
         expect(await tab.textContent('#n'), engine.name).toBe('2 items');
         await tab.waitForFunction(() => document.querySelector('#t')?.textContent === 'a, b');
         expect(await tab.$('#wait'), engine.name).toBeNull();

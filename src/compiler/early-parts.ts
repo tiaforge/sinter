@@ -39,7 +39,7 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
   return {
     ...strip(first), ir: { ...first.ir, ...(res ? { res } : {}) },
     draw: {
-      ir: { roots: draw.ir.roots, templates: draw.ir.templates, dr: draw.ir.dr }, fns: draw.fns, helpers: draw.helpers, namespaces: draw.namespaces,
+      ir: { roots: draw.ir.roots, templates: draw.ir.templates, dr: draw.ir.dr, ...(draw.ir.cp ? { cp: draw.ir.cp } : {}) }, fns: draw.fns, helpers: draw.helpers, namespaces: draw.namespaces,
       ...(draw.formatters?.length ? { formatters: draw.formatters } : {}), ...(draw.renderers && Object.keys(draw.renderers).length ? { renderers: draw.renderers } : {}),
     },
   };

@@ -452,7 +452,7 @@ export interface EarlyParts {
    * requests (`ir.dr`) once their responses arrive, before the page module mounts: rows, the branches over that data;
    * with the helpers, formatters and renderers it calls
    */
-  draw?: { ir: Pick<EarlyIR, 'roots' | 'templates' | 'dr'>; fns: string[]; helpers: string[]; namespaces: Record<string, string[]>; formatters?: string[]; renderers?: Record<string, string> };
+  draw?: { ir: Pick<EarlyIR, 'roots' | 'templates' | 'dr' | 'cp'>; fns: string[]; helpers: string[]; namespaces: Record<string, string[]>; formatters?: string[]; renderers?: Record<string, string> };
 }
 
 /**
