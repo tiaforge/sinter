@@ -116,4 +116,6 @@ test('the list of files: module scripts, preloads and stylesheets; not what ever
     { rel: 'b/index.html', html: html('<script type="module" src="https://cdn.example/x.js"></script><link href="../s/b.js" data-sn-shared><link rel="icon" href="/i.svg">') },
   ], 's')!)).toEqual({ f: ['/s/a.css', '/s/a.js', 'b.js'], p: [[1, 0], [2]] });
   expect(pageFiles([{ rel: 'index.html', html: html('') }, { rel: 'b.html', html: html('') }], 's')).toBeNull();
+  // pages in several languages: each page's
+  expect(JSON.parse(pageFiles([{ rel: 'en/index.html', html: '<html lang="en">' }, { rel: 'de/index.html', html: '<html data-x lang=DE>' }], 's')!)).toEqual({ f: [], p: [[], []], l: ['en', 'de'] });
 });

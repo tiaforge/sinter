@@ -336,7 +336,8 @@ seconds old at the click, and for data that a [stream](sync.md#connection-rules)
 mutation discards the HTML and the data requested before it, and data is also dropped when the app clears what it stored (a sign-out).
 
 Nothing is requested before the click with `navigator.connection.saveData` or on 2g, nor for a page with
-`<html data-sn-prefetch="off">`; a link that loads its page (`data-sn-swap="off"`) has its data requested only.
+`<html data-sn-prefetch="off">`. Only the data is requested for a link that loads its page (`data-sn-swap="off"`) or is
+`rel="nofollow"`; for a page in another language, which is always loaded, the data and the files.
 To turn it off for the app:
 
 | `sinter({ prefetch })` | HTML and files | Data |
