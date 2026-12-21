@@ -1,0 +1,54 @@
+# The draw: next's first render of API data, on main
+
+Status: implemented (2026-12-21): `docs/first-paint.md#the-draw`. On in every build that has first paint, unless the
+config module's request middleware may change a response (`sinter({ firstPaint: { draw } })` decides then). Dev has no
+draw.
+
+## The question
+
+The new back end (branch `claude/elegant-albattani-c3o3dk`) showed lists and branches over API data well before main
+did. Could main get that without the rewrite? A hand-written spike on RealWorld's home and profile said yes; this is
+the compiled version.
+
+## What it does
+
+A second early pass compiles the bindings over the data of the resources the early file requests (or preloads) into a
+page's draw file: an `async` script after the head scripts. When a response arrives before the page module mounts, it
+renders the rows and the branches over that data, on the anchors the early script leaves, and hands the data to the page
+module, which takes it at mount as embedded data (no second request) and keeps the nodes. The blocking head scripts get
+only the `drawn` hook (+127 B gzip on RealWorld); each draw file bundles the rest of the early renderer it calls.
+
+Not drawn: a helper a package provides (it would put the package in the draw file); a page where such a helper reads
+drawn data gets no draw (what it fills at mount would move what the draw rendered after it).
+
+## Measured
+
+RealWorld, `bench/gate` (4x CPU, 150 ms, 1.6 Mbps, cold, HTTP/1.1, mock API), medians against main 6857f44. "Shown":
+the page's content on screen.
+
+| version | home shown | profile shown | article | FCP | gate |
+|---|---:|---:|---:|---:|---|
+| draw in the page's blocking early file (9 runs) | −218 | −165 | −27 | +16..+20 | fails on FCP |
+| async draw file, `fetchpriority="high"` (5 runs) | −179 | −165 | | +28 | |
+| **async draw file, default priority (shipped; 5 runs)** | **−140** | **−143** | ±0 | **+0..+4** | **passes** |
+| next (9e5b9b2, 9 runs) | −248 | −271 | −169 | −36..−68 | |
+
+Tried and dropped (each measured with the gate):
+
+- a tiny early-request script before the shared head script: no gain, FCP +12..+20 ms;
+- the article's body drawn: its draw file holds a second markdown parser (28 KB), body shown 133 ms later;
+- the draw as an ES module sharing the parser's chunk with the page module: it waits for the same chunks
+  (`vendor`, the parser), home and profile lose the gain, the article +184 ms;
+- script priorities (the page module's preloads at normal priority): content sooner, FCP +30..+52 ms.
+
+## Still ahead in next
+
+- **The first frame.** Next paints static HTML with CSS variants of the facts known early (signed in or out) from a
+  1.1 KB head; main renders its first frame from two blocking head scripts (~5 KB). FCP −36..−68 ms.
+- **The article's first render.** Next's article waits for one 36 KB file; main's for 55 KB (its entry, nearly all
+  the markdown parser, and `vendor`, sinter's runtime, at low priority). The parts of `vendor` a first render does
+  not need (links, swaps and transitions, forms and fields, write-through and optimistic updates: ~7-8 KB gzip) are
+  imported by `runtime/app.ts` statically: a split of the runtime.
+- **Swaps**: next's navigation code is 7.3 KB, main's 18.5 KB.
+
+The spike's scripts, probes and the gate are on branch `claude/beautiful-fermat-5q94l3` (commit fca419f).
