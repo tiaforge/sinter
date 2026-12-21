@@ -1,0 +1,145 @@
+// @vitest-environment node
+// The draw (docs/first-paint.md#the-draw): the early script renders what reads its early requests' data (an early request,
+// a preloaded resource) once the responses are there, before the page module runs; the page module then takes that data
+// at mount, with no second request, and keeps the nodes the draw rendered.
+import { createServer as http, type Server } from 'node:http';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { build } from 'vite';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import sinter from '../../src/vite.js';
+import { engines } from '../browser.js';
+
+const src = resolve(__dirname, '../../src');
+const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+const dir = mkdtempSync(join(tmpdir(), 'sinter-draw-'));
+const root = join(dir, 'app'), out = join(dir, 'dist'), off = join(dir, 'off');
+const listen = (s: Server) => new Promise<number>((r) => s.listen(0, '127.0.0.1', () => r((s.address() as { port: number }).port)));
+
+beforeAll(async () => {
+  mkdirSync(join(root, 'src'), { recursive: true });
+  // a namespace a package provides (the markdown parser): the draw does not call it, which would bundle the package into
+  // the early file
+  mkdirSync(join(root, 'node_modules/@tiaforge-ui'), { recursive: true });
+  symlinkSync(resolve(__dirname, '../../packages/sinter-markdown'), join(root, 'node_modules/@tiaforge-ui/sinter-markdown'), 'dir');
+  writeFileSync(join(root, 'src', 'sinter.helpers.ts'), "export * as md from '@tiaforge-ui/sinter-markdown';\nexport const twice = (n: number): number => n * 2;\n");
+  writeFileSync(join(root, 'index.html'), `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Items</title></head>
+<body>
+  <sn-resource name="items" src="/api/items?q={$url.q}" select="items" key="id" type="any"></sn-resource>
+  <sn-resource name="tags" src="/api/tags" select="tags" type="any"></sn-resource>
+  <template data-sn-if="$meta.items.loading"><p id="wait">Loading</p></template>
+  <ul id="l"><template data-sn-for="i in items"><li data-sn-text="i.name"></li></template></ul>
+  <p id="n" data-sn-text="items.length + ' items'"></p>
+  <p id="t" data-sn-text="tags ? tags.join(', ') : ''"></p>
+  <p id="d" data-sn-text="twice(items.length)"></p>
+  <sn-resource name="notes" src="/api/notes" select="notes" type="any" early="off"></sn-resource>
+  <p id="h" data-sn-text="md.parse(notes.text).children.length"></p>
+</body>
+</html>
+`);
+  const config = (outDir: string, draw: boolean) => ({ root, logLevel: 'silent' as const, plugins: [sinter({ libraries: ['@tiaforge-ui/sinter-markdown'], ...(draw ? {} : { firstPaint: { draw: false } }) })], resolve: { alias, dedupe: ['@tiaforge-ui/sinter'] }, build: { outDir, emptyOutDir: true, minify: false } });
+  await build(config(out, true));
+  await build(config(off, false));
+}, 60_000);
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+test('the build: the early file draws the early-requested and preloaded resources; with draw: false, it does not', () => {
+  const head = (d: string) => { const html = readFileSync(join(d, 'index.html'), 'utf8'); return readFileSync(join(d, /<script src="\/(assets\/index-head-[\w-]+\.js)"><\/script>/.exec(html)![1]!), 'utf8'); };
+  const on = head(out);
+  expect(on).toMatch(/"dr":\s*\{\s*"items":/);
+  expect(on).toMatch(/"tags":\s*\{\s*"select": "tags"\s*\}/);
+  // an app helper, drawn; a package's, not
+  expect(on).toContain('n * 2');
+  expect(on).not.toContain('inlineMode');
+  expect(head(off)).not.toContain('"dr"');
+});
+
+test('in every engine: the draw renders the data before the page module; the page module keeps its nodes and sends no request again', async () => {
+  const html = readFileSync(join(out, 'index.html'), 'utf8');
+  const page = /src="(\/assets\/index-[\w-]+\.js)" async/.exec(html)![1]!;
+  let block = false, hold = 0;
+  const asked: string[] = [];
+  const site = http(async (req, res) => {
+    const path = (req.url ?? '/').split('?')[0]!;
+    if (path.startsWith('/api/')) {
+      asked.push(path);
+      res.setHeader('Content-Type', 'application/json');
+      return res.end(JSON.stringify(path === '/api/tags' ? { tags: ['a', 'b'] } : path === '/api/notes' ? { notes: { text: '# A\n\nb' } } : { items: [{ id: 1, name: 'One' }, { id: 2, name: 'Two' }] }));
+    }
+    if (path === page && block) { res.statusCode = 404; return res.end(); }
+    if (path === page && hold) await new Promise((r) => setTimeout(r, hold));
+    try {
+      const body = readFileSync(join(out, path === '/' ? 'index.html' : path));
+      res.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : 'text/html');
+      res.end(body);
+    } catch { res.statusCode = 404; res.end(); }
+  });
+  const port = await listen(site);
+  try {
+    for (const engine of await engines()) {
+      const browser = await engine.type.launch(engine.executablePath ? { executablePath: engine.executablePath } : {});
+      try {
+        const tab = await browser.newPage();
+        // without the page module: the draw alone
+        block = true;
+        await tab.goto(`http://127.0.0.1:${port}/?q=x`);
+        await tab.waitForFunction(() => document.querySelectorAll('#l li').length === 2);
+        expect(await tab.$$eval('#l li', (x) => x.map((l) => l.textContent)), engine.name).toEqual(['One', 'Two']);
+        expect(await tab.textContent('#n'), engine.name).toBe('2 items');
+        await tab.waitForFunction(() => document.querySelector('#t')?.textContent === 'a, b');
+        expect(await tab.$('#wait'), engine.name).toBeNull();
+        expect(await tab.textContent('#d'), engine.name).toBe('4');
+        expect(await tab.textContent('#h'), engine.name).toBe('');
+        // with it, later: it mounts over the drawn rows, with the drawn data
+        block = false;
+        hold = 1500;
+        asked.length = 0;
+        await tab.goto(`http://127.0.0.1:${port}/?q=x`);
+        await tab.waitForFunction(() => document.querySelectorAll('#l li').length === 2);
+        await tab.evaluate(() => { (document.querySelector('#l li') as any).drawn = true; });
+        await tab.waitForFunction(() => (globalThis as any)[Symbol.for('sinter.mounted')] === true);
+        await tab.waitForTimeout(200);
+        expect(await tab.evaluate(() => (document.querySelector('#l li') as any)?.drawn), engine.name).toBe(true);
+        expect(await tab.$$eval('#l li', (x) => x.map((l) => l.textContent)), engine.name).toEqual(['One', 'Two']);
+        expect(await tab.textContent('#t'), engine.name).toBe('a, b');
+        expect(await tab.textContent('#h'), engine.name).toBe('2');
+        expect(asked.sort(), engine.name).toEqual(['/api/items', '/api/notes', '/api/tags']);
+        hold = 0;
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    site.close();
+  }
+}, 120_000);
+
+/** a page's early file, built from a copy of the app (`edit` changes the copy) */
+async function headOf(name: string, edit: (app: string) => void, draw?: boolean) {
+  const app = join(dir, name + '-app');
+  cpSync(root, app, { recursive: true, dereference: false });
+  edit(app);
+  const o = join(dir, name);
+  await build({ root: app, logLevel: 'silent', plugins: [sinter({ libraries: ['@tiaforge-ui/sinter-markdown'], ...(draw === undefined ? {} : { firstPaint: { draw } }) })], resolve: { alias, dedupe: ['@tiaforge-ui/sinter'] }, build: { outDir: o, emptyOutDir: true, minify: false } });
+  const html = readFileSync(join(o, 'index.html'), 'utf8');
+  return readFileSync(join(o, /<script src="\/(assets\/index-head-[\w-]+\.js)"><\/script>/.exec(html)![1]!), 'utf8');
+}
+
+test('a package\'s helper over drawn data: no draw on the page (what it renders at mount would move what the draw rendered)', async () => {
+  const head = await headOf('pkg-left', (app) => {
+    const f = join(app, 'index.html');
+    writeFileSync(f, readFileSync(f, 'utf8').replace('<p id="n"', `<p id="m" data-sn-text="md.parse(items.length + ' items').children.length"></p>\n  <p id="n"`));
+  });
+  expect(head).not.toContain('"dr"');
+  expect(head).not.toContain('inlineMode');
+}, 60_000);
+
+test('a config with response middleware: no draw by default; firstPaint.draw: true draws', async () => {
+  const mw = (app: string) => writeFileSync(join(app, 'src', 'sinter.config.js'), "import { configure } from '@tiaforge-ui/sinter';\nconfigure({ request: [async (req, next) => { const res = await next(req); return res; }] });\n");
+  const head = (name: string, draw?: boolean) => headOf(name, mw, draw);
+  expect(await head('mw-auto')).not.toContain('"dr"');
+  expect(await head('mw-on', true)).toContain('"dr"');
+}, 60_000);

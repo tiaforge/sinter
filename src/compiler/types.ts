@@ -191,6 +191,8 @@ export interface CompileOptions {
   origins?: string[];
   /** the early module runs as a classic script in the head, started by `observe` (see `@tiaforge-ui/sinter/runtime/early`); with `early.src`, its tag is classic */
   observe?: boolean;
+  /** with `observe`: the early file draws what its requests' data shows before the page module mounts (`EarlyParts.draw`); default true */
+  draw?: boolean;
   /**
    * builds: the text of a comment (`<!--headMark-->`) the compiler writes in the head where the head scripts go,
    * which the Vite plugin replaces with them (src/vite.ts) once the bundle names them: after the leading `<meta>`s,
@@ -443,6 +445,12 @@ export interface EarlyParts {
   renderers?: Record<string, string>;
   /** an app without languages: the page's literal `<html lang>`, the locale of the formatters and `$locale` (`$lang`) */
   lang?: string;
+  /**
+   * the draw (docs/first-paint.md#the-draw): the bindings the early file renders again over the data of its requests
+   * (`ir.dr`) once their responses arrive, before the page module mounts: rows, the branches over that data. Its
+   * helpers, formatters and renderers are in the fields above.
+   */
+  draw?: { ir: Pick<EarlyIR, 'roots' | 'templates' | 'dr'>; fns: string[] };
 }
 
 /**

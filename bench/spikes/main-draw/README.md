@@ -1,4 +1,7 @@
-# Spike: next's "draw" on main (not for merging)
+# Spike: next's "draw" on main
+
+The hand-written spike below (commit 596535b) is superseded by the compiled draw (docs/first-paint.md#the-draw), which
+the next commit builds into main's early files; its `SPIKE` runtime blocks are gone, so the recipe needs `git:596535b`.
 
 The question: can main (6857f44) get the new back end's speed without the rewrite? A spike, not production code: the draw
 and request scripts are written by hand for RealWorld's home and profile pages. A real version would be compiled by main's
@@ -22,7 +25,7 @@ byte-identical to main's).
 ## Recipe
 
 ```
-node bench/gate/gate.mjs --build-only spike=.          # main + the runtime change
+node bench/gate/gate.mjs --build-only spike=git:596535b  # main + the spike's runtime change
 bench/spikes/main-draw/mk.sh <that build> <out>         # head patch + draw scripts
 bench/spikes/main-draw/mkreq.sh <out>                   # early-request scripts, draw at high priority
 node bench/gate/gate.mjs quick --runs 7 --pages home,profile,article,login --main <main build> reqhi=<out> next=<next build>
@@ -45,3 +48,18 @@ Measured and dropped: script priorities alone (modulepreloads at normal priority
 
 Earlier comparisons of next were against f4832e5; current main (no font preloads, vendor chunk) already has most of
 next's FCP gain (home 744 → 520 ms).
+
+## Ideas kept for later
+
+Measured in next, not ported to main yet (in order of expected gain):
+
+- **The article's first frame.** Next splits the article page into a first-render file and the rest (−143 ms shown on
+  the article). Main draws the article's banner and comments now, but not its body: `md.parse` is a package, and the
+  draw keeps packages out of the blocking head. An async draw file (as in the spike: `fetchpriority="high"`, after the
+  head) could carry the parser without blocking the parser of the page.
+- **A static first frame.** Next's first paint is HTML plus CSS variants for the facts it knows early (signed in or out),
+  with a 1.1 KB head; main renders its first frame from 4-5 KB of blocking head scripts (FCP −16..−56 ms in next's
+  favour).
+- **A tiny early-request script** before `sinter-head` (the spike's `*-req.js`): requests leave ~1 parse of the shared
+  head earlier.
+- **Swap size**: next's navigation file is smaller than main's swap path.

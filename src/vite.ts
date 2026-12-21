@@ -73,8 +73,12 @@ export interface SinterOptions extends ProjectOptions {
    * the parser inserts it (`observe` in early.ts), and paginated lists hold their rows' space. `false`:
    * those wait for the page module. Build-time constants (and the base language's messages) are written
    * into the HTML either way, and a page with nothing to run ships no JavaScript either way.
+   * `draw`: the early script also renders, from its early requests' responses, what reads their data
+   * (docs/first-paint.md#the-draw). By default unless the config module has a request middleware other than
+   * `onUnauthorized`, which might change a response the draw reads as is; `true`: also then (the middleware hands a 2xx
+   * JSON response on as it is); `false`: never, that waits for the page module.
    */
-  firstPaint?: boolean | { budget?: number };
+  firstPaint?: boolean | { budget?: number; draw?: boolean };
   /**
    * builds: minify each page's HTML (default true; never in dev): the author's comments out, and the
    * white space the page's stylesheets show to render nothing (docs/minify.md). Before the page is compiled, so
@@ -422,7 +426,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const fontsBundled = options.fonts !== false && options.fonts?.bundle !== false;
   keysOf('images', options.images, ['widths', 'remote']);
   keysOf('prefetch', options.prefetch, ['data', 'html']);
-  keysOf('firstPaint', options.firstPaint, ['budget']);
+  keysOf('firstPaint', options.firstPaint, ['budget', 'draw']);
   // `prefetch.html` was `'prefetch'` or `{ mode, delivery }`, a value that repeated the option's name, and `'prerender'`,
   // a second spelling of `{ prerender: true }`
   const html0 = typeof options.prefetch === 'object' ? (options.prefetch.html as unknown) : undefined;
@@ -685,6 +689,17 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const units = new Map<string, CheckUnit>();
   const firstPaint = options.firstPaint !== false;
   const earlyBudget = typeof options.firstPaint === 'object' ? options.firstPaint.budget ?? 10_000 : 10_000;
+  const drawOption = typeof options.firstPaint === 'object' ? options.firstPaint.draw : undefined;
+  /** the draw is off: turned off, or by default when the config module may change responses (told once) */
+  let drawTold = false;
+  const drawOff = (p: { changesResponses: boolean }) => {
+    if (drawOption !== undefined) return !drawOption;
+    if (p.changesResponses && !drawTold && !dev && infoShown()) {
+      drawTold = true;
+      resolved!.logger.info(`sinter: no draw (docs/first-paint.md#the-draw): the config module's request middleware may change a response; if it hands a 2xx JSON response on as it is, set sinter({ firstPaint: { draw: true } })`);
+    }
+    return p.changesResponses;
+  };
   /** `lazy`: the packages loaded on first call (checked before Vite starts), and each one's resolved id (its chunk's facade) */
   const lazyPkgs = lazyOf(options.lazy);
   const lazyIds = new Map<string, string>();
@@ -1902,6 +1917,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(remoteConfig ? { remoteImages: dev ? devRemote(remoteConfig, resolved?.base ?? '/') : remoteConfig } : {}),
       ...(firstPaint ? { early: { module: p.early, src: earlySrc } } : {}),
       ...(firstPaint ? { observe: true } : {}),
+      ...(drawOff(p) ? { draw: false } : {}),
       ...(dev ? {} : { headMark }),
       ...(options.embed && !dev ? { embed: true } : {}),
       ...(options.embed && options.compute?.length && !dev ? { compute: options.compute } : {}),

@@ -58,8 +58,35 @@ export function changesRequests(source: string, file = '/sinter.config.ts', root
   const text = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   if (!/\brequest\s*[:,}]/.test(text)) return /\bheader\s*\(/.test(text);
   if (/\bheader\s*\(/.test(text)) return true;
+  const got = requestLists(file, source);
+  if (!got) return true;
+  const { m, lists, fromSinter } = got;
+  return !lists.every((list) => list.type === 'ArrayExpression' && (list.elements as Array<N | null>).every((e) => !!e && responseOnly(m, e, root, read, fromSinter)));
+}
+
+/**
+ * Whether a response the page takes may not be the one the server sent: the config module has a `request` middleware
+ * other than sinter's `onUnauthorized` (which, on a 2xx response, hands it on as it is). Errs toward yes. The early
+ * file's draw reads an early response's body as is (docs/first-paint.md#the-draw), so only with no such middleware.
+ */
+export function changesResponses(source: string, file = '/sinter.config.ts'): boolean {
+  const text = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  if (!/\brequest\s*[:,}]/.test(text)) return false;
+  const got = requestLists(file, source);
+  if (!got) return true;
+  return !got.lists.every((list) => list.type === 'ArrayExpression' && (list.elements as Array<N | null>).every((e) => {
+    const x = e && bare(e), c = x?.type === 'CallExpression' ? bare(x.callee) : null;
+    return !!c && c.type === 'Identifier' && got.fromSinter(c.name, 'onUnauthorized');
+  }));
+}
+
+/**
+ * The config module's `request` lists: each the value of `request` in the object given to sinter's `configure()` (a
+ * module `const` it names read through); null when it cannot be read, or `request` is anything else
+ */
+function requestLists(file: string, source: string): { m: Mod; lists: N[]; fromSinter: (local: string, name: string) => boolean } | null {
   const m = readMod(file, source);
-  if (!m) return true;
+  if (!m) return null;
   const fromSinter = (local: string, name: string) => { const i = m.imports.get(local); return !!i && i.name === name && SINTER.test(i.spec); };
   // every `request` the tree has: a key of the object literal given to configure(), nothing else
   let other = false;
@@ -81,13 +108,16 @@ export function changesRequests(source: string, file = '/sinter.config.ts', root
       other = true;
     }
   });
-  if (other) return true;
-  return !lists.every((v) => {
-    let list = bare(v);
-    // `const request = [...]; configure({ request })`: a module `const` it can read
-    if (list.type === 'Identifier') { const d = m.top.get(list.name); list = d && !assignedAnywhere(m, list.name) ? bare(d) : list; }
-    return list.type === 'ArrayExpression' && (list.elements as Array<N | null>).every((e) => !!e && responseOnly(m, e, root, read, fromSinter));
-  });
+  if (other) return null;
+  return {
+    m, fromSinter, lists: lists.map((v) => {
+      const list = bare(v);
+      // `const request = [...]; configure({ request })`: a module `const` it can read
+      if (list.type !== 'Identifier') return list;
+      const d = m.top.get(list.name);
+      return d && !assignedAnywhere(m, list.name) ? bare(d) : list;
+    }),
+  };
 }
 
 /** an entry of the `request` list that only reads the response */

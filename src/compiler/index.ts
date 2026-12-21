@@ -236,7 +236,7 @@ export function earlyRequests(res: NonNullable<EarlyIR['res']>, as: EarlyIR['as'
     for (const p of r.src) if (typeof p === 'number') vals[p] = `f[${p}](${s})`;
     let u = requestUrl(r.src, vals, r.q, r.sp ? { ...r.sp, code: `f[${r.sp.f}](${s})` } : undefined, uses);
     if (r.when != null) u = `f[${r.when}](${s}) && ${u}`;
-    const args = [`() => ${u}`, r.a != null ? `a[${r.a}]` : '', r.r ? '1' : '', r.lo ? '1' : ''];
+    const args = [`() => ${u}`, r.a != null ? `a[${r.a}]` : '', r.r ? '1' : '', r.lo ? '1' : '', r.n != null ? JSON.stringify(r.n) : ''];
     while (args.at(-1) === '') args.pop();
     return `q(${args.map((x) => x || '0').join(', ')})`;
   });
@@ -247,8 +247,11 @@ export function earlyRequests(res: NonNullable<EarlyIR['res']>, as: EarlyIR['as'
  * The early page object's source, over the early table `f`: the early requests (`ir`), the table,
  * and the compiled renderer (early-render.ts); `uses`: the early module's exports it calls.
  */
-export function earlyPage(early: EarlyParts): { code: string; uses: string[] } {
+export function earlyPage(early: EarlyParts): { code: string; uses: string[]; draw?: string } {
   const r = earlyRender(early.ir, early.fns);
+  // the draw: its renderer over its own table (`draw`, earlyLines), and the runtime's `dw`, which runs it
+  const d = early.draw ? earlyRender(early.draw.ir as EarlyIR, early.draw.fns) : null;
+  const draw = d ? `{ ir: ${JSON.stringify({ dr: early.draw!.ir.dr })}, scopes: ${d.scopes}, render: ${d.render} }` : undefined;
   // a request's scope by the root whose state it is (the renderer keeps a scope only for nodes that open one)
   const res = early.ir.res?.map((x) => ({ ...x, scope: x.scope < 0 ? -1 : r.owner[x.scope]! }));
   const req = res ? earlyRequests(res, early.ir.as) : null;
@@ -269,9 +272,9 @@ export function earlyPage(early: EarlyParts): { code: string; uses: string[] } {
   // (and the guard, which the page passes it)
   const so = away || early.fns.some((x) => x.includes('$so(')) ? ['$so'] : [];
   // helpers the server runs, called early: the lookup over the page's placeholders (`cz`, its `$cw` and `$cq`, earlyLines)
-  const more = [...extra, ...hr, ...so, ...(early.ir.cp ? ['cz'] : []), ...(req?.uses ?? [])];
+  const more = [...extra, ...hr, ...so, ...(early.ir.cp ? ['cz'] : []), ...(req?.uses ?? []), ...(d ? ['dw', ...d.uses] : [])];
   const uses = more.length ? [...new Set([...r.uses, ...more])].sort() : r.uses;
-  return { code: `{ ir: ${JSON.stringify(ir)}, fns: f, scopes: ${r.scopes}, render: ${r.render}${req ? `, req: ${req.code}` : ''}${extra.map((x) => (x == away ? `, away: (o, b) => ${x}(o, b, $so)` : ', ' + x)).join('')}${own} }`, uses };
+  return { code: `{ ir: ${JSON.stringify(ir)}, fns: f, scopes: ${r.scopes}, render: ${r.render}${req ? `, req: ${req.code}` : ''}${extra.map((x) => (x == away ? `, away: (o, b) => ${x}(o, b, $so)` : ', ' + x)).join('')}${own}${d ? ', draw, dw' : ''} }`, uses, ...(draw ? { draw } : {}) };
 }
 
 function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'early' | 'observe' | 'locale' | 'contentNs'>, pageFns: readonly string[] = []): MappedLines | null {
@@ -317,7 +320,7 @@ function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'hel
   if (early?.formatters?.length) {
     // a date style in the page's language: read off a table the build writes here, without `Intl` (date-tables.ts);
     // the styles of the page module's calls too, so both files read the same tables whatever style a call computes
-    const dates = lang && early.formatters.includes('date') ? dateTablesCode(lang, [...early.fns, ...pageFns]) : null;
+    const dates = lang && early.formatters.includes('date') ? dateTablesCode(lang, [...early.fns, ...(early.draw?.fns ?? []), ...pageFns]) : null;
     lines.push(`import { ${[...early.formatters.filter((f) => !dates || f !== 'date'), ...(lang ? ['$lang'] : []), ...(dates ? ['$dates'] : [])].join(', ')} } from '${RUNTIME}';`);
     if (lang) lines.push(`$lang(${JSON.stringify(lang)});`);
     if (dates) lines.push(`const date = $dates(${JSON.stringify(lang)}, ${dates});`);
@@ -325,6 +328,12 @@ function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'hel
   lines.push('');
   // helpers the server runs, called early: their results in the page (early.ts `cz`)
   if (early?.ir.cp) lines.push(`const [$cw, $cq] = cz(${JSON.stringify(early.ir.cp)});`);
+  if (page?.draw) {
+    // the draw's table and renderer (early.ts `dw` runs it once its requests' data is there)
+    lines.push('const draw = () => {', '  const f = [');
+    early!.draw!.fns.forEach((f) => lines.fn('    ', f, ',', undefined));
+    lines.push('  ];', `  return ${page.draw};`, '};');
+  }
   if (early) {
     lines.push('const page = () => {', '  const f = [');
     early.fns.forEach((f, i) => lines.fn('    ', f, ',', early.sources?.fns[i]));

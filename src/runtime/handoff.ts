@@ -16,6 +16,8 @@ export interface Prefetched {
   take(request: Request, signal: AbortSignal): Promise<Response> | null | undefined;
   /** aborts and forgets what no resource took */
   sweep(): void;
+  /** the response started for a URL, not taken: the draw reads a copy of it (early.ts `dw`) */
+  peek?(url: string): Promise<Response> | undefined;
 }
 /**
  * What the early file sends a resource's request with: its API's credentials and static headers, and its token

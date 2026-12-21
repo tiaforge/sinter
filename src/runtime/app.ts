@@ -480,6 +480,8 @@ export type Tagged = Element & { [HANDLERS]?: RB[] | number; [MODEL]?: RB; [STAT
 const others = new WeakMap<TemplateDef, number[]>(), allDeps = new WeakMap<TemplateDef, number[]>();
 /** set by the early script on the start comment of a `data-sn-for` whose rows it rendered from embedded data: each row's nodes, the end comment */
 const EARLY_ROWS = Symbol.for('sinter.early.rows');
+/** early.ts `dw`: the data the draw read, by URL, and the mark that the page module has mounted */
+const DRAWN = Symbol.for('sinter.drawn'), MOUNTED = Symbol.for('sinter.mounted');
 /** set by the early chunk (@tiaforge-ui/sinter/runtime/early) on the start comment of a `data-sn-if` or choice whose branch it rendered */
 const EARLY = Symbol.for('sinter.early');
 const simple = new WeakMap<TemplateDef, Simple | null>();
@@ -1021,8 +1023,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
     tick();
     cleanups.push(() => env.clearTimeout(t));
   }
-  // SPIKE (draw on main): the page module has mounted: a draw script arriving later draws nothing
-  (globalThis as any).sn$M = 1;
+  // the page module has mounted: the early file's draw renders nothing from now on (early.ts `dw`)
+  (globalThis as any)[MOUNTED] = true;
   for (const l of loaders) l.start();
   // what the early file requested and no resource took (its URL changed, or a middleware changed the
   // request): the loads above reached the end of the chain already, unless a middleware waits first
@@ -1945,9 +1947,9 @@ export function mount(root: Document | Element, o: MountOptions): App {
           if (el.localName == 'script' && el.parentElement?.localName == 'head') { if (el.textContent!.trim()) try { data = { v: JSON.parse(el.textContent!) }; } catch { warn(5, def.name); } }
           else warn(4, def.name);
         }
-        // SPIKE (draw on main): the draw script parsed this request's early response already: data at mount, as embedded
+        // the early file's draw read this request's response already (early.ts `dw`): its data at mount, as embedded data is
         if (!data && !def.call && !def.each && def.body == null) {
-          const D = (globalThis as any).sn$J, u = D && resolve();
+          const D = (globalThis as any)[DRAWN], u = D && resolve();
           if (u != null && D) { l.pager?.reset(0); const k = new URL(request(u), location.href).href; if (Object.hasOwn(D, k)) { data = { v: D[k] }; delete D[k]; } }
         }
         url = data ? resolve() : null;
