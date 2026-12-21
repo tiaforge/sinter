@@ -99,3 +99,20 @@ Dropped. The module draw imports the runtime's `vendor` chunk (formatters, the c
 same graph the page module waits for, so it runs barely before it, and the module fetches start before the first paint.
 The article's body stays the page module's; a gain there needs next's approach (a first-render chunk of the page module
 itself), not a separate draw.
+
+## The article's first render (2026-12-21)
+
+Main's article waits for 55 KB gzip at mount: its entry (27.8 KB, nearly all the markdown parser), `vendor` (25.7 KB,
+sinter's runtime) and the config module (1.4 KB), the last two modulepreloaded at `fetchpriority="low"`. Next's waits for
+one 36 KB first-render file at normal priority (9 KB of the rest at low priority after it).
+
+Priority alone, on the shipped async draw (5 runs, vs main): the article's modulepreloads at normal priority show it
+61 ms sooner but paint first 52 ms later (+1.4 KB before FCP); with the entry at `fetchpriority="high"` too, −50 / +48.
+Dropped, as before on home.
+
+What `vendor` holds (unminified, by module): `runtime/app.js` 58 KB, `store` 9, `pages` 9, `links` 6, `request` 5,
+`token` 5, `paginate` 4.5, `write-through` 4, `swap` 4, `config` 4, `location` 4, `query-links` 3.5, `fields` 3,
+`transition` 3, `optimistic` 2 ... The parts a first render does not need (links, swaps and transitions, forms and fields,
+write-through and optimistic updates, query links: ~25 KB raw, roughly 7-8 KB gzip) are statically imported by
+`runtime/app.js`, which is one module. A first-render chunk needs those behind a dynamic import the page loads after
+mount: a split of the runtime, not of the build.
