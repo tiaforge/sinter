@@ -61,17 +61,18 @@ test('the build: a draw file for the early-requested and preloaded resources, as
 test('in every engine: the draw renders the data before the page module; the page module keeps its nodes and sends no request again', async () => {
   const html = readFileSync(join(out, 'index.html'), 'utf8');
   const page = /src="(\/assets\/index-[\w-]+\.js)" async/.exec(html)![1]!;
-  let block = false, hold = 0;
-  const asked: string[] = [];
+  let block = false, hold = 0, served = false;
+  const asked: string[] = [], late: string[] = [];
   const site = http(async (req, res) => {
     const path = (req.url ?? '/').split('?')[0]!;
     if (path.startsWith('/api/')) {
       asked.push(path);
+      if (served) late.push(path);
       res.setHeader('Content-Type', 'application/json');
       return res.end(JSON.stringify(path === '/api/tags' ? { tags: ['a', 'b'] } : path === '/api/notes' ? { notes: { text: '# A\n\nb' } } : { items: [{ id: 1, name: 'One' }, { id: 2, name: 'Two' }] }));
     }
     if (path === page && block) { res.statusCode = 404; return res.end(); }
-    if (path === page && hold) await new Promise((r) => setTimeout(r, hold));
+    if (path === page && hold) { await new Promise((r) => setTimeout(r, hold)); served = true; }
     try {
       const body = readFileSync(join(out, path === '/' ? 'index.html' : path));
       res.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : 'text/html');
@@ -107,8 +108,15 @@ test('in every engine: the draw renders the data before the page module; the pag
         expect(await tab.$$eval('#l li', (x) => x.map((l) => l.textContent)), engine.name).toEqual(['One', 'Two']);
         expect(await tab.textContent('#t'), engine.name).toBe('a, b');
         expect(await tab.textContent('#h'), engine.name).toBe('2');
-        expect(asked.sort(), engine.name).toEqual(['/api/items', '/api/notes', '/api/tags']);
+        // the page module asks for what nothing asked for early (`notes`), and for nothing the head did
+        expect(late, engine.name).toEqual(['/api/notes']);
+        // each once; WebKit takes no `<link rel="preload" as="fetch">` for a fetch, so it asks for the preloaded
+        // `tags` again, as it does for the page module's request without the draw
+        expect([...new Set(asked)].sort(), engine.name).toEqual(['/api/items', '/api/notes', '/api/tags']);
+        if (engine.name !== 'webkit') expect(asked.length, engine.name).toBe(3);
         hold = 0;
+        served = false;
+        late.length = 0;
       } finally {
         await browser.close();
       }
