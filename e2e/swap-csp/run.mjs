@@ -100,13 +100,15 @@ for (const name of browsers) {
       check(`${locale}: the link swaps B in, its style allowed by the server's nonce, its messages rendered, the injected style and script blocked`, { ...b, violations: b.violations.filter((v) => !/^(style-src-elem|script-src-elem)\b/.test(v)) }, {
         path: `${at}b/`, marker: 1, title: t.b, heading: `${t.hello} B`, toA: t.toA, notes: 'kept', color: 'rgb(0, 128, 0)', violations: [], injected: { style: false, script: false }, lang: locale,
       });
+      // (for the step after Back, set before it: the pointer still rests where the link to B comes back, which some browsers
+      // report as a hover, and the swap fetches B then, before the click)
+      await fetch(base + '/control/nometa');
       await page.goBack();
       await page.waitForFunction(([a, p]) => location.pathname === p && document.title === a, [t.a, at], { timeout: 10000 }).catch(() => {});
       const a = await read();
       check(`${locale}: Back swaps A in, B's style gone`, { ...a, violations: a.violations.filter((v) => !/^(style-src-elem|script-src-elem)\b/.test(v)) }, { path: at, marker: 1, title: t.a, heading: `${t.hello} A`, notes: 'kept', violations: [] });
       check(`${locale}: one page load`, { loads }, { loads: [at] });
-      // a next page that names no nonce of its own: nothing in it is trusted, it is loaded (the script blocked)
-      await fetch(base + '/control/nometa');
+      // the next answer for B names no nonce of its own: nothing in it is trusted, it is loaded (the script blocked)
       await page.click('#to-b');
       await page.waitForFunction(([b, p]) => location.pathname === p && document.title === b, [t.b, `${at}b/`], { timeout: 10000 }).catch(() => {});
       const nm = await read();
