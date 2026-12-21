@@ -87,3 +87,15 @@ The early-request script gains nothing now that the page's head runs early anywa
 holds a second copy of the markdown parser, which the page module also loads (page JS 57.6 → 85.5 KB): on 1.6 Mbps the
 two compete and the body shows later. To draw it, the draw would have to share the parser's chunk with the page module
 (an ES module draw that imports it), or the page module would have to take the parser from the draw.
+
+Then the draw as an ES module chunk of the main build, sharing the parser's chunk with the page module (5 runs, vs main):
+
+| variant | home shown | profile shown | article shown | FCP | JS before FCP |
+|---|---:|---:|---:|---:|---:|
+| async classic draw (shipped) | −165 | −155 | +29 | +8..+20 | +0.1 KB |
+| ES module draw, article body drawn | +7 | +29 | **+184** | +16..+28 | +1.6..+5.5 KB |
+
+Dropped. The module draw imports the runtime's `vendor` chunk (formatters, the component renderer) and the parser: the
+same graph the page module waits for, so it runs barely before it, and the module fetches start before the first paint.
+The article's body stays the page module's; a gain there needs next's approach (a first-render chunk of the page module
+itself), not a separate draw.
