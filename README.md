@@ -23,13 +23,13 @@ npm create sinter my-app
 <table>
 <tr>
 <td align="center"><b>631 lines</b><br><sub>for the RealWorld app.<br>Angular's official one is 2,210</sub></td>
-<td align="center"><b>100 / 100</b><br><sub>Lighthouse, mobile and desktop.<br>No layout shift</sub></td>
-<td align="center"><b>0 KB</b><br><sub>of JavaScript on a static page.<br>About 16 KB on an app page</sub></td>
+<td align="center"><b>0.4–0.7 s</b><br><sub>to RealWorld's content on a slow phone,<br>34–41% sooner than 0.24</sub></td>
+<td align="center"><b>0 KB</b><br><sub>of JavaScript on a static page.<br>3–5 KB before an app page's first paint</sub></td>
 <td align="center"><b>~10× cheaper</b><br><sub>than server rendering for<br>a first frame with data</sub></td>
 </tr>
 </table>
 
-<sub>Each implementation passes RealWorld's official end-to-end suite in its mode (spa, or ssr for a server-rendered one) and was measured on the same machine under the same conditions: [comparison](docs/realworld-comparison.md), [first-paint benchmark](docs/first-paint-comparison.md). The Lighthouse score depends on the data and the styles: when the largest element on the screen is filled from the API, the largest paint waits for that response. The [server layer](docs/first-paint.md#embedded-data) avoids this by putting the data in the first frame. The [running copy](https://realworld.tiaforge.dev) is served that way, and [PageSpeed Insights](https://pagespeed.web.dev/analysis?url=https%3A%2F%2Frealworld.tiaforge.dev%2F) gives it a performance score of 100 (2026-11-26).</sub>
+<sub>Each implementation passes RealWorld's official end-to-end suite in its mode (spa, or ssr for a server-rendered one) and was measured on the same machine under the same conditions: [comparison](docs/realworld-comparison.md), [first-paint benchmark](docs/first-paint-comparison.md). Slow phone: 4× CPU slowdown, 150 ms latency, 1.6 Mbps down (Lighthouse's mobile profile, applied in Chromium), cold first visit, recorded API responses; "content" is the moment the page's main content is painted (home, article, login, profile and tag pages, medians of 7 runs: 411–729 ms, against 639–1,100 ms on 0.24). JavaScript before the first paint is the shared head file and the page's draw script: 3.4–5.3 KB gzip per RealWorld page. When the largest element on the screen is filled from the API, the largest paint waits for that response. The [server layer](docs/first-paint.md#embedded-data) avoids this by putting the data in the first frame. The [running copy](https://realworld.tiaforge.dev) is served that way, and [PageSpeed Insights](https://pagespeed.web.dev/analysis?url=https%3A%2F%2Frealworld.tiaforge.dev%2F) gave it a performance score of 100 on 0.24 (2026-11-26).</sub>
 
 ## From page to app, one step at a time
 
@@ -118,7 +118,7 @@ When attributes aren't enough (a canvas, a chart library, an editor), give a com
 ## Examples
 
 - **[Dashboard](examples/dashboard)**: four services with live metrics, checked against the backend's OpenAPI file.
-- **[RealWorld](examples/realworld)**: the full Conduit app, passing the official end-to-end suite. [Running copy](https://realworld.tiaforge.dev) (PageSpeed Insights: 100).
+- **[RealWorld](examples/realworld)**: the full Conduit app, passing the official end-to-end suite. [Running copy](https://realworld.tiaforge.dev) (PageSpeed Insights: 100 on 0.24).
 - **[Static site](examples/static-site)** and **[multilingual site](examples/multilingual-site)**: pages that ship no JavaScript, plus one page that loads data.
 - **[Recipes](docs/recipes)**: 22 small pages, each one tested: filters, dialogs, offline drafts, SignalR and more.
 

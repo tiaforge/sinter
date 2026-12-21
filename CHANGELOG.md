@@ -215,16 +215,40 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Performance
 
-- **The new back end against 0.24**, as measured while it was built (throttled phone profile: 4× CPU, 150 ms round
-  trip, 1.6 Mbit/s; each figure from the build that introduced the change; a full comparison at this release's commit
-  is still to come):
-  - RealWorld's article with embedded data and `<md-view>`'s early renderer, cold load, 7 runs: first paint 884 →
-    480 ms, largest paint 884 → 668 ms, content shown 885 → 662 ms, no layout shift in either.
-  - The weather example, Lighthouse 12 mobile, 6 runs: performance 100 in 5 runs (97 once; 0.24: 100 in 5, 99 once),
-    first contentful paint about 900 ms instead of 1,270, largest paint about 1,490 ms instead of 1,560.
-  - js-framework-benchmark: 8.3 kB of JavaScript instead of 11.7, and less heap for 10,000 rows. Script time per
-    operation is level with 0.24 on most operations; at 1× CPU appending 1,000 rows takes 25% more script time,
-    creating 10,000 rows 7% and clearing 5%, the totals within noise (run counts not recorded).
+- **Content appears 34–41% sooner on a first visit.** Release gate (bench/gate, 2026-12-20), 0.24's back end →
+  this release, medians. RealWorld on a slow phone, cold, HTTP/1.1, recorded API (gate cell `thr.cold.h1.mock`,
+  7 runs), content shown: home 951 → 587 ms, article
+  1,100 → 729 ms, login 639 → 411 ms, profile 938 → 556 ms, tag 935 → 575 ms; first contentful paint 632–712 →
+  424–452 ms. Over HTTP/2 (`thr.cold.h2.mock`, 7 runs): FCP 736–796 → 436–440 ms, content shown 736–1,098 →
+  420–726 ms. Against the live RealWorld API (`thr.cold.h1.public`, 7 runs): content shown home 937 → 792 ms,
+  article 1,085 → 960 ms, login 628 → 402 ms, profile 1,089 → 966 ms, tag 913 → 808 ms
+  ([first paint](docs/first-paint.md)).
+- **Less JavaScript before the first paint.** A RealWorld page now runs the shared head file (1,118 B) and its draw
+  script (2,241–4,187 B) before it paints: 3,359–5,305 B gzip per page (`npm run caps -- --check`). Measured
+  (`thr.cold.h1.mock`, 7 runs): JS received before FCP 4.0–7.9 KB → 1.1–5.1 KB (home and tag 7.9 → 1.1 KB; profile
+  4.5 → 5.1 KB); over HTTP/2 11.2–17.4 KB → 1.1–5.1 KB. All JS a page load fetches: 29.2–57.2 KB → 27.7–54.8 KB.
+- **In-app navigation shows the next page 3–7× sooner.** RealWorld, slow phone, hover 200 ms then click
+  (`thr.nav.h1.mock`, 7 runs, all swaps), click → content shown: home → article 938 → 321 ms, article → profile
+  772 → 209 ms, home → login 753 → 104 ms. A swap no longer requests the next page's API data twice (4 → 2
+  requests on home → article and article → profile).
+- **Weather example:** slow phone, cold, HTTP/1.1 (`thr.cold.h1`, 7 runs): FCP 488 → 444 ms, LCP 860 → 776 ms,
+  temperature shown 843 → 759 ms; all JS 20.5 → 14.0 KB. Repeat visit (`thr.repeat.h1`, 11 runs): shown 496 →
+  461 ms.
+- **A larger app (Caley, mail/calendar/contacts/settings/tasks):** slow phone, cold, HTTP/1.1 (`thr.cold.h1`, 7
+  runs), largest contentful paint: mail 2,564 → 1,760 ms, calendar 1,908 → 1,344 ms, contacts 824 → 740 ms,
+  settings 1,392 → 804 ms, tasks 1,524 → 1,144 ms. Over HTTP/2 (`thr.cold.h2`, 7 runs) FCP 1,188–1,596 →
+  756–984 ms. Navigation through the menu (`thr.nav.h1`, 7 runs), click → content shown: mail → contacts
+  1,407 → 646 ms, contacts → mail 3,235 → 1,623 ms. All JS per page: 63.6–363.7 KB → 44.6–339.3 KB. Slower: settings'
+  first paint over HTTP/1.1, 752 → 808 ms (11 runs; its content is shown 1,426 → 835 ms), and tasks' largest paint
+  on a repeat visit, about +60 ms (15 runs).
+- **Rows benchmark (js-framework-benchmark's page), mixed.** Chromium, 10 loads × 10 repetitions at 1× CPU and 8 × 8
+  at 4×, medians of click → layout: at 4× replace 1k rows 202.2 → 185.4 ms, swap rows 27.7 → 25.6 ms, select row
+  2.9 → 2.6 ms, remove row 24.1 → 22.3 ms, update every 10th 57.8 → 55.8 ms; slower: clear 1k 19.4 → 22.3 ms,
+  create 10k 1,673.7 → 1,763.1 ms. At 1×: create 1k 31.8 → 35.3 ms and replace 1k 36.7 → 40.3 ms are slower,
+  swap rows 6.1 → 4.8 ms faster. Heap with 10k rows at 1×: 4.47 → 4.03 MB.
+- **Layout shift:** RealWorld's tag page shifts by 0.024 when its web font arrives (the popular tags rewrap; 0.24's
+  example preloaded the font, which cost every page its first paint). Every other gated page shifts 0.001 or less,
+  apart from Caley's own shifts, which 0.24 has too.
 - **`compileHints`** on the new back end, Caley's mail page (a mail client, 11 runs): the main thread spends 83 ms
   compiling instead of 235, and the largest paint comes 56 ms sooner than without the hint.
 - No `Intl` formatter is built for a date style on a page in one language (above). The first formatter a document
