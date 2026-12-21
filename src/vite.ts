@@ -32,7 +32,7 @@ import type { ComputeCall, EmbedSlot, ImageHost, ImageVariant, PrefetchParts, Ru
 import type { Switches } from './compiler/proc.js';
 import { moduleEffect } from './prerender-build.js';
 import { hasCspMeta, movesToDirectory, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
-import { type SwapPage, swapModule } from './swap-build.js';
+import { pageFiles, type SwapPage, swapModule } from './swap-build.js';
 import { filesNamed, pageRoutes, rebaseHtml, redirectHtml, redirectsFile, relocateHtml, type OtherPoint, type PageEntry, type Route } from './page-urls.js';
 import { chain, chooserHtml, hreflangTags, manifestLocales, prefixPaths, segmentOf, type Locales } from './locales.js';
 import { entryChooserPath, listPoints, pointFolder, pointOrigin, pointPrefix, translationKey, type AxisValue, type LanguageUrls, type Point, type Points, type Variant } from './points.js';
@@ -143,6 +143,7 @@ export interface SinterOptions extends ProjectOptions {
    *   `{ delivery: 'header' }` (with `prerender: true` to prerender) writes `speculation-rules.json` at the site root for a `Speculation-Rules`
    *   response header instead, which no CSP blocks: the server sends the header with every page and the file as
    *   `application/speculationrules+json` (`vite dev` and `vite preview` do both). See docs/navigation.md.
+   * With `swap`, `html` is also whether a swap fetches the next page's HTML and files before the click (docs/navigation.md#before-the-click).
    * `false`: neither.
    */
   prefetch?: boolean | { data?: boolean; html?: boolean | { prerender?: boolean | 'auto'; delivery?: 'inline' | 'header' } };
@@ -1571,7 +1572,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** with swaps on: the pages that swap and the names each keeps (swap-build.ts); a page with `data-sn-swap="off"` is not one */
   const swapPages = (group?: string): SwapPage[] => entries().filter((file) => inGroup(file, group)).flatMap((file) => {
     const d = describe(file);
-    return d.swapOff ? [] : [{ m: pagePaths(urlRel(relOf(file)), resolved?.base ?? '/', d.path), k: d.keep }];
+    return d.swapOff ? [] : [{ m: pagePaths(urlRel(relOf(file)), resolved?.base ?? '/', d.path), k: d.keep, o: d.off }];
   });
   const prefetchPages = (group?: string) => appPages().map((x) => (described.get(x.file)?.late ? { ...x, parts: finalDescription(x.file).parts } : x)).filter((x): x is { paths: string[]; parts: PrefetchParts; swaps: boolean; file: string; effect: string | null } => !!x.parts && inGroup(x.file, group));
   /** how the Speculation Rules are delivered, or null for none */
@@ -2665,10 +2666,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       // (pages described off their heads: their compiles' parts, once every page has compiled)
       if (!dev && (id === `\0${PREFETCH}` || /^\0\/@sinter\/prefetch-[\w-]+\.js$/.test(id)) && lateParts.size) await everyPage(lateWait().promise, lateSettled, 'the next-page data');
       if (id === `\0${PREFETCH}`) return prefetchModule(prefetchPages(), proj().helpers);
-      if (id === `\0${SWAP}`) return swapModule(swapPages());
+      if (id === `\0${SWAP}`) return swapModule(swapPages(), !!spec());
       // an origin's own (`prefetch-acme.js`, `swap-acme.js`)
       const og = id.startsWith(`\0${PREFIX}`) ? /^(prefetch|swap)-([\w-]+)\.js$/.exec(id.slice(1 + PREFIX.length)) : null;
-      if (og && groups().has(og[2]!)) return og[1] === 'prefetch' ? prefetchModule(prefetchPages(og[2]), proj().helpers) : swapModule(swapPages(og[2]));
+      if (og && groups().has(og[2]!)) return og[1] === 'prefetch' ? prefetchModule(prefetchPages(og[2]), proj().helpers) : swapModule(swapPages(og[2]), !!spec());
       const key = id.startsWith('\0' + PREFIX) ? id.slice(1) : !dev && maps.has(id) ? id : null;
       if (key === null) return null;
       // a page module compiled before every page had: its prefetch import as every page decides it (`latePages`)
@@ -2868,6 +2869,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       patchChunkUrls(bundle);
       // (before the url()s below: the copies are stylesheets of the bundle too)
       await deferFonts(this, bundle as never);
+      if (options.swap) namePageFiles(this, bundle as never);
       if (!images) return;
       const img = images, r = resolved!;
       const byName = new Map<string, string>();
@@ -3025,6 +3027,30 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       textOf.set(sheet, (p = textFamilies(css, async (url) => { const b = await bundleFont(bundle, sheet, url); return b && isTextFont(b); })));
     }
     return p;
+  }
+
+  /**
+   * Builds with swaps on: the files each page that swaps needs, in one file per swap list (one per origin), which each of
+   * its pages names (`<link data-sn-pages>`, inert): a swap requests them with the page's HTML (swap-run.ts `files`). Once
+   * the pages are finished: a file the pages' modules named would change their names. Not with a CSP or a script of its own.
+   */
+  function namePageFiles(ctx: { emitFile(f: { type: 'asset'; fileName: string; source: string }): string }, bundle: Record<string, { type: string; source?: string | Uint8Array }>) {
+    const lists = new Map<string | undefined, string[]>();
+    for (const file of entries()) {
+      if (describe(file).swapOff) continue;
+      const rel = relOf(file), g = groupOf(rel)?.folder;
+      (lists.get(g) ?? lists.set(g, []).get(g)!).push(rel);
+    }
+    const dir = resolved!.build.assetsDir;
+    for (const rels of lists.values()) {
+      // (in the swap list's order, `swapPages`)
+      const pages = rels.map((rel) => { const a = bundle[rel]; return { rel, html: a?.type !== 'asset' ? '' : typeof a.source === 'string' ? a.source : Buffer.from(a.source!).toString('utf8') }; });
+      const source = pageFiles(pages, dir);
+      if (!source) continue;
+      const fileName = posix.join(dir, `pages-${createHash('sha256').update(source).digest('base64url').slice(0, 8)}.json`);
+      ctx.emitFile({ type: 'asset', fileName, source });
+      for (const { rel, html } of pages) if (html) bundle[rel]!.source = html.replace('</head>', `  <link data-sn-pages href="${attr(pageBase(resolved?.base ?? '/', rel) + fileName)}">\n</head>`);
+    }
   }
 
   /**

@@ -53,6 +53,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- With swaps on, hovering a link and then following it sent each of the next page's requests twice, once ahead and once
+  as the page mounted. The page now mounts with the data requested ahead, `$meta.<name>.loadedAt` set, or takes over the
+  request on its way. It asks again only for data more than 5 seconds old, or changed since by a write or a stream
+  ([before the click](docs/navigation.md#before-the-click)).
 - A `remove` written by the server (`<sn-event op="remove">`) or by a `then`'s `remove()` now lowers
   `$meta.<name>.total`, as an optimistic one always did: a list that deleted rows through its server's events kept
   showing the old count ("1–3 of 3" with two rows). A pager's `to` (and `from` at a total of 0) is kept within the
@@ -72,6 +76,13 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Performance
 
+- With [swaps](docs/navigation.md#before-the-click) on, the next page is prepared before the click. While the pointer
+  rests on a link (or it has focus, or a press starts), its HTML, scripts, stylesheets and data are requested side by
+  side; what is missing at the click is requested then. In the RealWorld example, with the CPU slowed 4× on a 150 ms
+  connection, the article is shown about 320 ms after the click instead of 840 ms, and the profile 115 ms instead of
+  640 ms (hovering for 200 ms first). So the server sees a `GET` for pages that are then not opened:
+  a page whose `GET` has an effect opts out with `<html data-sn-prefetch="off">`, an app with
+  `sinter({ prefetch: { html: false } })`.
 - The early script builds no `Intl` formatter for a date style on a page in one language (above). The first formatter
   a document builds costs the browser about 10 ms, about 40 ms on a CPU slowed 4×, and it was spent before the first
   paint: on the RealWorld example with embedded data, the script that runs before the first paint went from 67 to

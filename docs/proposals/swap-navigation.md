@@ -481,7 +481,9 @@ names are the contract; until the module exists they stay internal and undocumen
 
 - **Speculation Rules** prefetch the HTML for a page load; a `fetch()` does not use that cache. Pages that
   opt in leave their links to opted-in pages out of the rules (the swap requests the HTML when the link is
-  followed). Prefetching the HTML for a swap is not in this proposal.
+  followed). Prefetching the HTML for a swap is not in this proposal. (Done since, 2026-12-21: the page's HTML, its files
+  and its data are requested on the way to the click, and the next page takes over the requests: `src/ahead.ts`,
+  [navigation.md](../navigation.md#before-the-click).)
 - **Next-page data** (`$prefetch`) must reach the swapped page's requests: the `Prefetched` handoff is the
   place (a page without the early file consumes nothing today). Prefetch asks the chain before it
   requests anything ([2](#2-one-way-in-navigate)), and only for URLs the build lists ([1](#1-turning-swaps-on)).

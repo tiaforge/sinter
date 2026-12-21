@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build, createServer } from 'vite';
 import { afterAll, expect, test, vi } from 'vitest';
+import { pageFiles } from '../../src/swap-build.js';
 import sinter from '../../src/vite.js';
 
 const src = resolve(__dirname, '../../src');
@@ -84,4 +85,35 @@ test('a kept element that binds is one markup on every page that keeps it (SN346
   const bad = app({ 'src/layouts/site-layout.html': layout, 'index.html': '<site-layout><p>a</p></site-layout>', 'about.html': page('<aside data-sn-permanent="player"></aside>') });
   await expect(build({ root: bad, logLevel: 'silent', plugins: [sinter({ swap: true })], resolve: { alias }, build: { write: false, rollupOptions: { input: [join(bad, 'index.html'), join(bad, 'about.html')] } } }))
     .rejects.toThrow(/SN346.*`data-sn-permanent="player"` binds, and (index|about)\.html has another element of that name/s);
+});
+
+test('a build names each page\'s own files in one list the pages point to, in the swap list\'s order', async () => {
+  const root = app({ 'index.html': page('<b data-sn-state="{ n: 0 }" data-sn-text="n" data-sn-on-click="n++"></b>'), 'post.html': page('<style>i{color:red}</style><b data-sn-state="{ n: 1 }" data-sn-text="n" data-sn-on-click="n--"></b>', '<html data-sn-path="/post/:slug">'), 'off.html': page('<b data-sn-state="{ n: 0 }" data-sn-text="n" data-sn-on-click="n = 5"></b>', '<html data-sn-swap="off">') });
+  for (const base of ['/', './']) {
+    const out = await build({ root, base, logLevel: 'silent', plugins: [sinter({ swap: true })], resolve: { alias }, build: { write: false, rollupOptions: { input: ['index', 'post', 'off'].map((f) => join(root, `${f}.html`)) } } });
+    const files = (Array.isArray(out) ? out : [out]).flatMap((o) => ('output' in o ? o.output : []));
+    const html = (f: string) => String((files.find((a) => a.fileName === f) as { source?: string }).source);
+    const at = files.filter((a) => /pages-[\w-]+\.json$/.test(a.fileName));
+    expect(at).toHaveLength(1);
+    const list = JSON.parse(String((at[0] as { source: string }).source)) as { f: string[]; p: number[][] };
+    const chunk = files.find((a) => a.type === 'chunk' && a.fileName.includes('swap-run'));
+    expect(chunk).toBeTruthy();
+    const pages = ['index.html', files.find((a) => /^post(\/index)?\.html$/.test(a.fileName))!.fileName];
+    for (const p of pages) expect(html(p)).toContain(`<link data-sn-pages href="${base === '/' ? '/' : p.includes('/') ? '../' : './'}${at[0]!.fileName}">`);
+    expect(html(files.find((a) => /^off(\/index)?\.html$/.test(a.fileName))!.fileName)).not.toContain('data-sn-pages');
+    // each page's module, as its own script names it, whatever the base
+    pages.forEach((p, i) => {
+      const src = /<script type="module"[^>]* src="([^"]*)"/.exec(html(p))![1]!, abs = (u: string, from: string) => new URL(u, `http://x/${from}`).pathname;
+      expect(list.p[i]!.map((x) => abs(list.f[x]!, at[0]!.fileName))).toContain(abs(src, p));
+    });
+  }
+}, 30_000);
+
+test('the list of files: module scripts, preloads and stylesheets; not what every page has, nor another origin\'s script', () => {
+  const html = (own: string) => `<head><script type="module" crossorigin src="/s/all.js"></script><script src="/s/classic.js"></script><noscript><link rel="stylesheet" href="/s/no.css"></noscript>${own}</head>`;
+  expect(JSON.parse(pageFiles([
+    { rel: 'index.html', html: html('<link rel="modulepreload" crossorigin href="/s/a.js"><link rel=stylesheet crossorigin href=/s/a.css><link rel="stylesheet" href="/public.css">') },
+    { rel: 'b/index.html', html: html('<script type="module" src="https://cdn.example/x.js"></script><link href="../s/b.js" data-sn-shared><link rel="icon" href="/i.svg">') },
+  ], 's')!)).toEqual({ f: ['/s/a.css', '/s/a.js', 'b.js'], p: [[1, 0], [2]] });
+  expect(pageFiles([{ rel: 'index.html', html: html('') }, { rel: 'b.html', html: html('') }], 's')).toBeNull();
 });

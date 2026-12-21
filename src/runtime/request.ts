@@ -48,6 +48,8 @@ export interface RequestLayer {
   readonly writing: number;
   /** requests in flight that wait between retries (no try is running), for the testing module's settle; set by the retry module */
   waiting?: number;
+  /** with swaps on (prefetch.ts): each prefetch as it is sent, the middleware run: its request, its response, what aborts it */
+  ahead?: ((req: Request, res: Promise<Response>, c: AbortController) => void) | undefined;
   /** dev builds: retries are logged here */
   log?: ((message: string) => void) | undefined;
   /** dev builds: a request the early script sent, changed by a middleware, so sent again */
@@ -89,7 +91,9 @@ export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer 
       // failed early request fails this one (a retry policy's next try fetches: it is taken once)
       const early = ahead ? undefined : prefetched()?.take(req, c.signal);
       if (early === null) layer.resent?.(req.url);
-      const res = await (early || env.fetch(new Request(out, { signal: c.signal })));
+      const sent = early || env.fetch(new Request(out, { signal: c.signal }));
+      if (F.SWAP && ahead) layer.ahead?.(out, sent, c);
+      const res = await sent;
       // the session is gone: cached data must not outlive it, whatever the app does next
       if (res.status == 401) clearCached(env);
       if (ahead && !res.ok) throw new SinterError(res.status, null, 'prefetch failed');

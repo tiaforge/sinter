@@ -203,9 +203,13 @@ const entries = {
 // docs/first-paint.md#the-draw; RealWorld's home and profile content shown ~140 ms sooner, cold at 4x CPU / 1.6 Mbps):
 // the article, which RealWorld does not draw, loads the shared head's hook for the pages that are drawn and the page
 // module's take of what they drew (`DRAW`, off in a build without a draw). The article to 57.875 KB (59,197 B)
+// Raised on 2026-12-21, when a swap's page was prepared before the click and its requests were sent once (docs/navigation.md
+// #before-the-click; RealWorld's home to article shown ~840 to ~320 ms after the click at 4x CPU / 1.6 Mbps): next-page
+// data keeps what it requested for the swap to hand over, the stub loads the rest ahead. The minimal page with swaps to
+// 10.625 KB (10,768 B), the article to 58.5 KB (59,757 B)
 const BUDGET = {
   'multilingual de/status': 9.875 * 1024, 'multilingual de/status, html': 0.875 * 1024,
-  minimal: 8.375 * 1024, 'minimal, swaps': 10.375 * 1024, 'realworld article': 57.875 * 1024,
+  minimal: 8.375 * 1024, 'minimal, swaps': 10.625 * 1024, 'realworld article': 58.5 * 1024,
   'minimal, link': 9 * 1024, 'minimal, token': 9.625 * 1024, 'minimal, token, early': 1.875 * 1024, 'realworld early, shared': 3.375 * 1024,
 };
 let failed = false;
