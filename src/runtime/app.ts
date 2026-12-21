@@ -6,6 +6,7 @@ import { decode, level as reachLevel, passes, type Reach } from '../paths.js';
 import { config, SinterError, type Middleware } from './config.js';
 import { envOf, type Env } from './env.js';
 import { prefetched, sweepEarly } from './handoff.js';
+import type { Ahead, Asked } from '../ahead.js';
 import { createRequestLayer, isAbort, readBody, toError, tokens, type RequestLayer, type SendInit } from './request.js';
 import { schemesOf, STYLE_BAD, urlAllowed } from './security.js';
 /** Two objects with the same keys, each the same value (Object.is). */
@@ -198,7 +199,16 @@ export interface App {
     /** unchanged reloads (`ETag`, `Last-Modified`): a reload with the version of the data shown stores nothing */
     versions?: { watch(loader: ResourceLoader): void };
     /** next-page data the previous page requested for this request (taken once), if any and recent */
-    prefetch?: { take(def: ResourceDef, url: string): { t: number; items: unknown; total: number | null } | null };
+    prefetch?: {
+      take(def: ResourceDef, url: string): { t: number; items: unknown; total: number | null } | null;
+      /** a swap to `to` starts: its page's requests leave now, unless they have (prefetch.ts) */
+      ahead?(to: URL): void;
+      /** what was requested for the page last aimed at, and whether a request of it is still good (recent, no write since) */
+      log?(): Ahead;
+      good?(x?: Asked): boolean;
+    };
+    /** this page swaps (swap.ts): what is requested ahead is kept for the page it is for; false while a swap is under way */
+    swaps?(): boolean;
     /** a key filter's handler (`b.q`): whether this key event is for it (a match prevents its default) */
     keys?: (rb: BoundBinding, e: KeyboardEvent) => boolean;
     /** write-through: a mutation's 2xx response, applied to the resources it is about (before `then`) */
@@ -1946,7 +1956,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
           else warn(4, def.name);
         }
         // the early file's draw read this request's response already (early.ts `dw`): its data at mount, as embedded data is
-        const D = F.DRAW && prefetched()?.d, u = D && !data && !def.call && !def.each && def.body == null && resolve();
+        // (a page swapped in: the page before did, swap-run.ts `give`)
+        const D = (F.DRAW || F.SWAP) && prefetched()?.d, u = D && !data && !def.call && !def.each && def.body == null && resolve();
         if (u != null && u !== false) { l.pager?.reset(0); const k = new URL(request(u), location.href).href; if (k in D) { data = { v: D[k] }; delete D[k]; } }
         url = data ? resolve() : null;
         if (url == null) {

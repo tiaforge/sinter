@@ -68,6 +68,8 @@ the data that page loads first. The next page shows it at its first paint, then 
 - **Requests** go through your middleware (auth headers apply) with low priority. A failed one is
   dropped and never triggers `onUnauthorized` or a login redirect. Any mutation discards what was
   prefetched.
+- **With [swaps](#before-the-click) on,** a page that is swapped in needs no second request: it starts with what was
+  requested for it, `loadedAt` set.
 - **Off:** `sinter({ prefetch: { data: false } })`, or `prefetch: false` for this and the Speculation Rules below; for one page, see [Opting a page out](#opting-a-page-out).
 - **Testing:** `render(html, { pages: { 'article.html': articleHtml } })`.
 
@@ -316,6 +318,38 @@ value again (persist it to keep what was typed). Focus inside a kept element sta
 the document, as after a load. Each history entry keeps its scroll position, a
 link's `#hash` is scrolled to, and the new title is announced to screen readers.
 
+### Before the click
+
+A swap starts before the click, so the next page is there soon after it. When a link to a page that swaps is about to
+be followed (the pointer rests on it for 65 ms, it has focus that long, or a press starts on it), these are
+requested side by side, and kept for one page at a time, the last one pointed at:
+
+- the page's HTML, used if the click comes within 30 seconds;
+- the scripts and stylesheets it needs that the document lacks, preloaded but not run. The build writes each page's
+  files into one small list (`assets/pages-….json`, named by `<link data-sn-pages>` in every page that swaps), read
+  about a second after the first page's `load`, or when the pointer or the focus first moves;
+- its [data](#next-page-data).
+
+What has not been requested by the click is requested then, also side by side. The next page mounts with the data that
+is there and takes over the requests still on their way, so each is sent once. It asks again for data more than 5
+seconds old at the click, and for data that a [stream](sync.md#connection-rules)'s events have changed since. Any
+mutation discards the HTML and the data requested before it, and data is also dropped when the app clears what it stored (a sign-out).
+
+Nothing is requested before the click with `navigator.connection.saveData` or on 2g, nor for a page with
+`<html data-sn-prefetch="off">`; a link that loads its page (`data-sn-swap="off"`) has its data requested only.
+To turn it off for the app:
+
+| `sinter({ prefetch })` | HTML and files | Data |
+| --- | --- | --- |
+| `{ html: false }` | at the click | before the click |
+| `{ data: false }` | before the click | by the next page, once it has mounted |
+| `false` | at the click | by the next page, once it has mounted |
+
+Your server sees a `GET` for a page that is then not opened, as with [Speculation Rules](#speculation-rules): a page
+whose `GET` has an effect opts out.
+
+### What differs from a load
+
 **What a swap does not do that a load does,** and which to check before turning swaps on:
 - The next page's inline and classic scripts do not run, and `load` and `DOMContentLoaded` do not fire
   again (analytics that count loads count only the first). The build warns for such scripts in a
@@ -373,7 +407,7 @@ It does not run on hover (next-page data asks no guard) or for a reload, which s
 
 ## Opting a page out
 
-`<html data-sn-prefetch="off">`: no other page prefetches this page's data or HTML, or prerenders
+`<html data-sn-prefetch="off">`: no other page prefetches this page's data or HTML (for a swap either), or prerenders
 it. Use it for a page that does something when it loads, such as a logout page that clears the
 session. The attribute is read at build time and does not stay in the page. Links cannot be opted
 out one by one: the browser's rules can only skip a link by something in the page.

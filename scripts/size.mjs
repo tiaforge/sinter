@@ -211,9 +211,13 @@ const entries = {
 // Raised on 2026-12-21, when the article got a draw (its body is a package's helper, whose modules went into a chunk the
 // draw and the page module share): the draw file's 5.3 KB, for the article's content ~210-250 ms sooner. The article to
 // 63.5 KB (64,875 B)
+// Raised on 2026-12-21, when a swap's page was prepared before the click and its requests were sent once (docs/navigation.md
+// #before-the-click; RealWorld's home to article shown ~840 to ~320 ms after the click at 4x CPU / 1.6 Mbps): next-page
+// data keeps what it requested for the swap to hand over, the stub loads the rest ahead. The minimal page with swaps to
+// 10.625 KB (10,703 B), the article, with the draw above, to 64.25 KB
 const BUDGET = {
   'multilingual de/status': 9.875 * 1024, 'multilingual de/status, html': 0.875 * 1024,
-  minimal: 8.375 * 1024, 'minimal, swaps': 10.375 * 1024, 'realworld article': 63.5 * 1024,
+  minimal: 8.375 * 1024, 'minimal, swaps': 10.625 * 1024, 'realworld article': 64.25 * 1024,
   'minimal, link': 9 * 1024, 'minimal, token': 9.75 * 1024, 'minimal, token, early': 1.875 * 1024, 'realworld early, shared': 2.75 * 1024,
 };
 let failed = false;

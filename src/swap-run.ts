@@ -5,7 +5,11 @@
 import type { App, Intent } from './runtime/app.js';
 import { instance } from './runtime/app.js';
 import { vtTypes } from './vt-types.js';
-import { KEPT, type Prepared, type SwapState, back, entry, track } from './swap.js';
+import { KEPT, type Prepared, type SwapPage, type SwapState, back, entry, free, pageAt, track } from './swap.js';
+import { AGE, aim, streams as registry } from './ahead.js';
+import { readEntry } from './back.js';
+import { type Prefetched, hand } from './runtime/handoff.js';
+import type { Window as StreamWindow } from './sse-handover.js';
 import { ATTR, KEY, PENDING_MAX, ident } from './transition.js';
 import { DRAW, SHARED } from './runtime/flags.js';
 
@@ -122,22 +126,6 @@ export const fixed = (d: Document, base: URL) => JSON.stringify([
   d.documentElement.getAttribute('lang')?.toLowerCase() ?? '',
 ]);
 
-/** one swap's window for the streams (sse-handover.ts): parked connections and those taken over, by the sse feature */
-interface StreamWindow { parked: Map<string, unknown>; claimed: unknown[] }
-/**
- * the document's streams registry, shared with sse-handover.ts, which sets `close` when it first parks; `at`: the
- * swap whose HTML is being fetched or committed (its number), while the page shown still applies the events
- */
-interface Streams { w: StreamWindow | null; close?: (w: StreamWindow) => void; at?: number }
-const streams = () => ((globalThis as unknown as Record<symbol, Streams | undefined>)[Symbol.for('sinter.streams')] ??= { w: null });
-let swaps = 0;
-
-/**
- * The swap's fetch starts: the next page's data is as old as its HTML, so the streams note which events reach the
- * page shown from now on; the next page reloads what those would have changed of its own (sse-handover.ts).
- */
-export const streamsFrom = () => { streams().at = ++swaps; };
-
 /**
  * Opens a window for this swap's commit (docs/proposals/stream-handover.md §4): the old page's open streams
  * park in it as its app is destroyed, and the next page takes over those whose URL it declares. A window still
@@ -146,7 +134,7 @@ export const streamsFrom = () => { streams().at = ++swaps; };
  * took over closes, the rest is replayed. Closed at the latest after 10 s, or when the page is left.
  */
 export function streamWindow(): () => void {
-  const r = streams(), prev = r.w, w: StreamWindow = { parked: new Map(prev?.parked), claimed: [] };
+  const r = registry(), prev = r.w, w: StreamWindow = { parked: new Map(prev?.parked), claimed: [] };
   if (prev) { prev.parked.clear(); prev.claimed.length = 0; }
   r.w = w;
   let done = false;
@@ -155,8 +143,9 @@ export function streamWindow(): () => void {
     done = true;
     clearTimeout(cap);
     removeEventListener('pagehide', close);
-    if (r.w === w) { r.w = null; r.at = undefined; }
+    if (r.w === w) { r.w = null; r.at = r.to = undefined; }
     r.close?.(w);
+    if (!r.w) r.old = undefined;
   };
   const cap = setTimeout(close, 10_000);
   addEventListener('pagehide', close);
@@ -340,6 +329,90 @@ function keepAt(o: Element, n: Element) {
   n.remove();
 }
 
+/** how long a pointer rests on a link (or it has focus, or a touch is down) before its page is fetched, as for next-page data (prefetch.ts) */
+const HOVER = 65;
+let timer: ReturnType<typeof setTimeout> | undefined, over: Element | null = null;
+
+/** the writes the page shown has sent: none still running, or never equal */
+const writes = () => { try { const r = instance(document).req; return r.writing ? NaN : r.writes; } catch { return 0; } };
+
+/**
+ * Gives the next page (at `to`) what `app`, the page shown, requested for it (prefetch.ts) and is still good, where a page
+ * load's early file leaves its own (runtime/handoff.ts): the bodies that are there (`d`), its data as it mounts; the
+ * responses on their way, or read by several resources, to the request it then sends, if it is the same (a middleware
+ * may have changed it). The mount sweeps what it did not take. The streams are told when its loads are older than the swap.
+ */
+export function give(app: App | undefined, to: string) {
+  const d: Record<string, unknown> = {}, s: Prefetched['s'] = new Map(), p = app?.ext.prefetch, l = p?.log?.();
+  if (l?.to == to) for (const [url, a] of l.q) {
+    a.x = true;
+    // (there, but not in the storage any more: the app removed what it stored, a sign-out)
+    if (!p!.good!(a) || (a.ok && !readEntry(app!.env, a.k))) continue;
+    if (a.ok && a.n < 2) {
+      d[url] = a.v;
+      try { app!.env.session()!.removeItem(a.k); } catch { /* ignored */ }
+    } else if (a.res && a.req) s.set(url, { res: a.res, c: a.c!, cr: a.req.credentials, h: a.req.headers });
+  }
+  registry().old = s.size > 0;
+  hand({ d, s });
+}
+
+/** the page's HTML, the request a load sends */
+const html = (u: string, signal: AbortSignal) => fetch(u, { headers: { accept: 'text/html' }, signal, credentials: 'same-origin' }).then(async (r): Promise<[Response, string]> => [r, await r.text()]);
+
+/**
+ * The files each page of the list needs beside its HTML, as the build wrote them (`pageFiles`, swap-build.ts), named by the
+ * page the document loaded; read once, with this module. None (dev; it did not load): the page's HTML names them.
+ */
+const list: Promise<{ at: string; f: string[]; p: number[][] } | null> = (async () => {
+  const at = document.querySelector<HTMLLinkElement>('link[data-sn-pages]')?.href;
+  return at ? { at, ...await (await fetch(at, { priority: 'low' } as RequestInit)).json() } : null;
+})().catch(() => null);
+const asked = new Set<string>();
+
+/** Requests the files of `page` (module preloads: fetched and parsed, not run; stylesheets), each once per document. */
+async function files(s: SwapState, page: SwapPage | undefined) {
+  const l = await list, nonce = document.querySelector<HTMLMetaElement>('meta[name=csp-nonce]')?.content;
+  for (const i of l?.p[s.list.indexOf(page!)] ?? []) {
+    const href = new URL(l!.f[i]!, l!.at).href, css = /\.css$/.test(href);
+    if (asked.has(href) || (css && [...document.styleSheets].some((x) => x.href == href))) continue;
+    asked.add(href);
+    const x = Object.assign(document.createElement('link'), css ? { rel: 'preload', as: 'style', crossOrigin: '' } : { rel: 'modulepreload' }, { href, ...(nonce ? { nonce } : {}) });
+    // (the head is left as it was)
+    x.onload = () => x.remove();
+    x.onerror = () => { asked.delete(href); x.remove(); };
+    document.head.append(x);
+  }
+}
+
+/** A link is about to be followed (swap.ts listens): its page's HTML and files are fetched, one page at a time. */
+export function intent(s: SwapState, e: Event) {
+  const a = (e.target as Element | null)?.closest?.('a[href]') ?? null, press = e.type == 'pointerdown' && (e as PointerEvent).pointerType != 'touch';
+  if (a == over && !press && e.type != 'pointercancel') return;
+  clearTimeout(timer);
+  over = e.type == 'pointercancel' ? null : a;
+  if (over) press ? go(s, over) : timer = setTimeout(go, HOVER, s, over);
+}
+
+function go(s: SwapState, a: Element) {
+  const net = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  // (a swap under way has the connection; a page with nothing to run loads the next one)
+  if (net?.saveData || /2g/.test(net?.effectiveType ?? '') || s.bare || !free(s)) return;
+  if (a.matches('[download],[target]:not([target=_self]),[rel~=external],[data-sn-swap=off]')) return;
+  let u: URL;
+  try { u = new URL(a.getAttribute('href')!, document.baseURI); } catch { return; }
+  u.hash = '';
+  const page = u.origin == location.origin && u.pathname != s.shown ? pageAt(s.list, u.pathname) : undefined;
+  if (!page || page.o) return;
+  void files(s, page);
+  if (s.doc?.u == u.href && Date.now() - s.doc.t < AGE && s.doc.w == writes()) return;
+  s.doc?.c.abort();
+  aim(u.href);
+  const c = new AbortController(), p = html(u.href, c.signal), d = (s.doc = { u: u.href, t: Date.now(), w: writes(), c, p });
+  // (failed: the swap asks again)
+  p.catch(() => { if (s.doc === d) s.doc = undefined; });
+}
+
 /** fetch, plan, prepare (§5): the commit, which needs no network, or false (a load instead) or null (aborted) */
 export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Promise<Prepared> {
   const url = new URL(i.to);
@@ -348,12 +421,21 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
   s.busy?.abort();
   const c = (s.busy = new AbortController()), no = () => (c.signal.aborted ? null : false);
   signal?.addEventListener('abort', () => c.abort());
-  // fetch: the request a load sends
-  streamsFrom();
-  let res: Response, html: string;
+  // fetch: the page's files, and its HTML, unless it is there or on its way (`intent`), with no write since
+  void files(s, pageAt(s.list, url.pathname));
+  const to = url.href.split('#')[0]!, d = s.doc;
+  s.doc = undefined;
+  let res: Response, text: string;
   try {
-    res = await fetch(url, { headers: { accept: 'text/html' }, signal: c.signal, credentials: 'same-origin' });
-    html = await res.text();
+    if (d?.u == to && Date.now() - d.t < AGE && d.w == writes()) {
+      c.signal.addEventListener('abort', () => d.c.abort());
+      [res, text] = await d.p;
+    } else {
+      d?.c.abort();
+      // the next page's data is as old as its HTML: the streams note which events reach the page shown from now on
+      aim(to);
+      [res, text] = await html(to, c.signal);
+    }
   } catch { return no(); }
   if (c.signal.aborted) return null;
   // a response's URL has no fragment: the link's stays
@@ -369,15 +451,15 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
   // page's inline styles against the document's policy otherwise (navigation-api/parse-csp.cjs)
   const nonce = document.querySelector<HTMLMetaElement>('meta[name=csp-nonce]')?.content;
   // (the page's own meta: in its head, before anything injected into the body)
-  const top = html.slice(0, html.search(/<\/head\b|<body\b/i) >>> 0);
+  const top = text.slice(0, text.search(/<\/head\b|<body\b/i) >>> 0);
   const own = /<meta\b(?=[^>]*\bname=["']?csp-nonce\b)[^>]*\bcontent=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(top), theirs = own && (own[1] ?? own[2] ?? own[3]);
   // a nonce policy and a page that names no nonce of its own: nothing in it can be trusted, it is loaded
   if (nonce && !theirs) return false;
-  if (nonce && theirs) html = html.replace(/(<(?:style|script|link)\b[^>]*?\snonce=)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (m, a: string, d?: string, q?: string, b?: string) => ((d ?? q ?? b) == theirs ? `${a}"${nonce.replace(/"/g, '&quot;')}"` : m));
+  if (nonce && theirs) text = text.replace(/(<(?:style|script|link)\b[^>]*?\snonce=)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (m, a: string, d?: string, q?: string, b?: string) => ((d ?? q ?? b) == theirs ? `${a}"${nonce.replace(/"/g, '&quot;')}"` : m));
   /** a script the swap may run: under a nonce policy, one the server gave the page's nonce */
   const trusted = (el: Element) => !nonce || el.getAttribute('nonce') == nonce;
   const P = Document as unknown as { parseHTMLUnsafe?: (h: string, o: object) => Document };
-  const doc = P.parseHTMLUnsafe ? P.parseHTMLUnsafe(html, { sanitizer: {} }) : new DOMParser().parseFromString(html, 'text/html');
+  const doc = P.parseHTMLUnsafe ? P.parseHTMLUnsafe(text, { sanitizer: {} }) : new DOMParser().parseFromString(text, 'text/html');
   if (doc.body.hasAttribute('data-sn-failed') || doc.documentElement.getAttribute('data-sn-swap') == 'off') return false;
   fonts(doc, final);
   for (const n of doc.querySelectorAll('noscript')) n.remove();
@@ -446,8 +528,10 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
       if (final.href != location.href) history.replaceState(history.state, '', final.href);
       // the old page's open streams park instead of closing, for the next page to take over
       streams = streamWindow();
-      try {
-        const old = instance(document);
+      let old: App | undefined;
+      try { old = instance(document); } catch { /* not mounted */ }
+      give(old, to);
+      if (old) try {
         handOver(old.rbs, kept.map(([o]) => o));
         old.destroy();
         // what the old app set on the elements that stay (`<html>`, `<body>`, the kept elements): gone with it
@@ -455,7 +539,7 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
         for (const el of [document.documentElement, document.body, ...kept.flatMap(([o]) => [o, ...o.querySelectorAll('*')])] as Array<Element & Record<symbol, unknown>>) {
           for (const k of Object.getOwnPropertySymbols(el)) if (k.description?.startsWith('sinter.')) delete el[k];
         }
-      } catch { /* not mounted */ }
+      } catch { /* half gone: the next page's code goes on without it */ }
       // the next page's stylesheets and the body's and <html>'s own attributes first: the steps below can make the
       // browser style the page (Chromium does when the focused element is removed, a menu's opener), and the new
       // content's first style is its before-change style, from which its transitions start (a drawer that slides
@@ -468,10 +552,10 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
       }
       // the new content goes in after the old, in this one task: nothing is painted in between, and a playing
       // media element moved within a task does not pause
-      const old = [...body.childNodes], stay = new Set<Node>(kept.map(([o]) => o));
+      const was = [...body.childNodes], stay = new Set<Node>(kept.map(([o]) => o));
       body.append(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
       for (const [o, n] of kept) keepAt(o, n);
-      for (const n of old) if (!stay.has(n)) n.remove();
+      for (const n of was) if (!stay.has(n)) n.remove();
       s.shown = final.pathname;
       s.kept = page!.kept;
       // the top, as after a load, or the entry's position; then a link's `#hash` target, if the page has it
