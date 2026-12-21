@@ -73,15 +73,16 @@ async function site(names: string[], tag = '') {
 
 test('pages with the same early source share one build, with the bytes each has built alone; another source builds apart', async () => {
   const all = await site(['a', 'b', 'c']);
-  // the shared head script, a's and b's (one build), c's
-  expect(all.builds).toBe(3);
+  // the shared head script, a's and b's (one build), c's; and the draw file every page has the same of (a draw names no
+  // URL: docs/first-paint.md#the-draw)
+  expect(all.builds).toBe(4);
   expect(all.builders).toBe(1);
   expect(all.heads.a!.code).toBe(all.heads.b!.code);
   expect(all.heads.a!.code).not.toBe(all.heads.c!.code);
   expect(all.heads.c!.code).toContain('/api/other');
   for (const n of ['a', 'c']) {
     const alone = await site([n]);
-    expect(alone.builds).toBe(2);
+    expect(alone.builds).toBe(3);
     expect(alone.heads[n]).toEqual(all.heads[n]);
   }
 }, 120_000);
@@ -90,20 +91,21 @@ test('pages whose early sources differ in one literal share one build of their s
   const names = ['s1', 's2', 's3', 's4', 's5', 's6', 't'];
   const all = await site(names);
   // the shared head script; the shape once (a free identifier for the literal) and its literals printed once; t apart
-  expect(all.builds).toBe(4);
+  // (and the pages' one draw file)
+  expect(all.builds).toBe(5);
   expect(all.builders).toBe(1);
   expect(all.heads.s1!.code).toContain('/api/item-aa');
   expect(all.heads.s6!.code).toContain('/api/item-ff');
   for (const n of ['s3', 's6', 't']) {
     const alone = await site([n]);
-    expect(alone.builds).toBe(2);
+    expect(alone.builds).toBe(3);
     expect(alone.heads[n]).toEqual(all.heads[n]);
   }
-  // with the sharing off, a build of its own per source and the same files
+  // with the sharing off, a build of its own per source and the same files (and the one draw file)
   process.env.SN_EARLY_SHAPES = '0';
   try {
     const off = await site(names, '-off');
-    expect(off.builds).toBe(8);
+    expect(off.builds).toBe(9);
     expect(off.files).toEqual(all.files);
   } finally {
     delete process.env.SN_EARLY_SHAPES;

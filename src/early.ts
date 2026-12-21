@@ -86,8 +86,8 @@ type Fn = (...a: any[]) => any;
  * function table, and its compiled renderer (compiler/early-render.ts): `scopes` over the base
  * scope, then `render` with them.
  */
-export type EarlyPage = () => { ir: Pick<EarlyIR, 'path' | 'urlArrays' | 'emb' | 'si'>; fns: Fn[]; scopes(base: any): any[]; render(doc: Document, scopes: any[], base: any): void; req?: Requests; locale?: typeof locale; lists?: typeof lists; away?: (o: any, base: any) => boolean; draw?: () => DrawPage; dw?: typeof dw };
-/** The page's draw (compiler `EarlyParts.draw`): its resources (`ir.dr`), and its renderer as the early page's. */
+export type EarlyPage = () => { ir: Pick<EarlyIR, 'path' | 'urlArrays' | 'emb' | 'si'>; fns: Fn[]; scopes(base: any): any[]; render(doc: Document, scopes: any[], base: any): void; req?: Requests; locale?: typeof locale; lists?: typeof lists; away?: (o: any, base: any) => boolean };
+/** The page's draw (compiler `EarlyParts.draw`, its draw file): its resources (`ir.dr`), and its renderer as the early page's. */
 export interface DrawPage { ir: Pick<EarlyIR, 'dr'>; scopes(base: any): any[]; render(doc: Document, scopes: any[], base: any): void }
 
 /**
@@ -199,8 +199,8 @@ export function observe(page: EarlyPage | null, req: EarlyRequests | null = null
     pass(true);
     ended = true;
     m.finish();
-    // the draw: what the requests' data shows, once it is there and the page module has not mounted yet
-    try { prep.draw?.(doc); } catch (e) { fail(e); }
+    // the draw: what the requests' data shows, once it is there and the page module has not mounted yet (`drawn`)
+    try { prep.drawAt(doc); } catch (e) { fail(e); }
   };
   if (doc.readyState != 'loading') end(); else doc.addEventListener('DOMContentLoaded', end, { once: true });
 }
@@ -399,6 +399,17 @@ const redraw = (start: Comment, br: number): boolean => {
   delete (start as any)[EARLY];
   return false;
 };
+/** the parse has ended: the page's base scope and document, for the draw (`drawn`); a draw file that ran before, waiting */
+let drawing0: { base: any; doc: Document } | null = null, queued: [() => DrawPage, typeof dw] | null = null;
+/**
+ * The page's draw file (an `async` script after the head scripts, docs/first-paint.md#the-draw): its draw runs once the
+ * parse has ended (now, if it has), over the early page's base scope and the URLs of its requests. `run` is the draw
+ * file's own `dw`, with the renderer's functions: the shared head script holds only this hook
+ */
+export function drawn(d: () => DrawPage, run: typeof dw): void {
+  if (drawing0) run(d(), drawing0.base, drawing0.doc, sent);
+  else queued = [d, run];
+}
 /** where the draw hands the data it read to the page module (by URL), and where the page module says it has mounted */
 export const DRAWN = Symbol.for('sinter.drawn'), MOUNTED = Symbol.for('sinter.mounted');
 
@@ -409,7 +420,7 @@ export const DRAWN = Symbol.for('sinter.drawn'), MOUNTED = Symbol.for('sinter.mo
  * the branches over its data and status. A binding over data not there yet throws, and waits for a later response or the
  * page module. Each row list renders once; a branch the early pass rendered stays when it is the one to show.
  */
-export function dw(d: DrawPage, base: any, doc: Document): void {
+export function dw(d: DrawPage, base: any, doc: Document, sent: Map<string, string>): void {
   const g = globalThis as any, got = new Map<string, unknown>(), dr = d.ir.dr ?? {};
   const unknown = () => { throw Error('sinter: not available early'); };
   const scope = Object.create(base, {
@@ -489,7 +500,7 @@ function prepare(o: ReturnType<EarlyPage>, req: EarlyRequests | null) {
   return {
     fetch() { if (o.req) req?.send(o.req, roots, base); },
     render(doc: Document) { o.render(doc, roots, base); },
-    ...(o.draw && o.dw ? { draw: (doc: Document) => o.dw!(o.draw!(), base, doc) } : {}),
+    drawAt(doc: Document) { drawing0 = { base, doc }; const q = queued; queued = null; if (q) q[1](q[0](), base, doc, sent); },
   };
 }
 

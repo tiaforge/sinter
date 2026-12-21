@@ -36,15 +36,12 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
   const read = (n: string) => !!draw.ir.dr![n];
   const all = [...(first.ir.res ?? []).map((r, i) => (read(first.resNames![i]!) ? { ...r, n: first.resNames![i]! } : r)), ...first.preRes!.filter(([n]) => read(n)).map(([n, r]) => ({ ...r, n }))];
   const res = all.length ? all : undefined;
-  const union = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
-  const namespaces = { ...first.namespaces };
-  for (const [ns, ms] of Object.entries(draw.namespaces)) namespaces[ns] = union(namespaces[ns], ms);
-  const formatters = union(first.formatters, draw.formatters);
-  const renderers = { ...first.renderers, ...draw.renderers };
   return {
-    ...strip(first), ir: { ...first.ir, ...(res ? { res } : {}) }, helpers: union(first.helpers, draw.helpers), namespaces,
-    ...(formatters.length ? { formatters } : {}), ...(Object.keys(renderers).length ? { renderers } : {}),
-    draw: { ir: { roots: draw.ir.roots, templates: draw.ir.templates, dr: draw.ir.dr }, fns: draw.fns },
+    ...strip(first), ir: { ...first.ir, ...(res ? { res } : {}) },
+    draw: {
+      ir: { roots: draw.ir.roots, templates: draw.ir.templates, dr: draw.ir.dr }, fns: draw.fns, helpers: draw.helpers, namespaces: draw.namespaces,
+      ...(draw.formatters?.length ? { formatters: draw.formatters } : {}), ...(draw.renderers && Object.keys(draw.renderers).length ? { renderers: draw.renderers } : {}),
+    },
   };
 }
 

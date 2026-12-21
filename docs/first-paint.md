@@ -414,8 +414,11 @@ fetched with low priority, so it does not compete with what the visitor sees.
 
 ### The draw
 
-The early script also renders what reads an early request's data, as soon as the response is
-there, without waiting for the page script. A resource is drawn when it is preloaded or requested
+A page's draw file renders what reads an early request's data, as soon as the response is there,
+without waiting for the page script. It is an `async` script after the head scripts
+(`<page>-draw-<hash>.js`), so the first paint does not wait for it: the blocking head scripts carry
+only a hook it calls, and the draw runs once the page is parsed. Builds only: `vite dev` has no draw.
+A resource is drawn when it is preloaded or requested
 early and its URL is known before the page script runs; not `call`, `each`, a resource with a
 body, or one whose API needs a token. What the draw renders:
 
@@ -428,10 +431,11 @@ body, or one whose API needs a token. What the draw renders:
 The page script takes the drawn data at mount, as data: it sends no second request, and it keeps
 the nodes the draw rendered. A response that is not 2xx, or one that arrives after the page script
 mounted, is not drawn. The draw never calls a helper a package provides (`md.parse`, a re-export
-from `node_modules`): the package would go into the early file, which blocks the parser. A page where
-such a helper reads drawn data has no draw at all, since what it renders at mount would move what the
-draw rendered after it (an article's body above its comments). Your own helpers are drawn and bundled into it: when one of them imports a large
-package, the early budget names it; turn the draw off with `sinter({ firstPaint: { draw: false } })`.
+from `node_modules`): the package would go into the draw file, which would then arrive later than the
+page script's. A page where such a helper reads drawn data has no draw at all, since what it renders
+at mount would move what the draw rendered after it (an article's body above its comments). Your own
+helpers are drawn and bundled into the draw file. Turn the draw off with
+`sinter({ firstPaint: { draw: false } })`.
 
 The draw reads a response as the server sent it, before your request middleware runs. So by default
 there is no draw when the config module has a `request` middleware other than `onUnauthorized`,

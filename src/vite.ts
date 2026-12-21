@@ -693,6 +693,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** the draw is off: turned off, or by default when the config module may change responses (told once) */
   let drawTold = false;
   const drawOff = (p: { changesResponses: boolean }) => {
+    // (dev serves each page's early script whole: no draw file)
+    if (dev) return true;
     if (drawOption !== undefined) return !drawOption;
     if (p.changesResponses && !drawTold && !dev && infoShown()) {
       drawTold = true;
@@ -768,6 +770,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const headFiles = new Map<string, string>();
   /** build: the pages with an early module, and each one's bundled early script */
   const earlyPages = new Map<string, string>();
+  /** build: the pages with a draw (docs/first-paint.md#the-draw): each one's draw module, then its file (an `async` script) */
+  const drawPages = new Map<string, string>(), drawFiles = new Map<string, string>(), drawBuilt = new Map<string, string>();
   /**
    * build: the pages with an early file whose bundled stylesheets have faces to load after `load` (`deferredFaces`):
    * their early files call the runtime's `fonts`, and only their stylesheets lose the faces (`deferFonts`)
@@ -2442,7 +2446,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         }));
         // the shared script: every export a page imports, but an export of PAGE_OWN only when every page imports it
         const imported = [...pages.values()].map(runtimeNames);
-        const names = [...new Set(imported.flat())].filter((n) => !PAGE_OWN.has(n) || imported.every((x) => x.includes(n))).sort();
+        // a draw file takes only `drawn` from the shared script (the hook to the early requests and the parse's end); the
+        // rest of the runtime it calls (`dw`, the renderer's parts, its own drawing state) is bundled into it, so the
+        // blocking scripts carry none of it
+        const drawNames = [...drawPages.keys()].some((rel) => pages.has(rel)) ? ['drawn'] : [];
+        const names = [...new Set([...imported.flat().filter((n) => !PAGE_OWN.has(n) || imported.every((x) => x.includes(n))), ...drawNames])].sort();
         const sharedKeys = new Set<string>();
         // (the shared script is one for every page: it gets the texts only when every page has the same)
         const allPrints = new Set([...pages.keys()].map((rel) => pageTexts(rel)?.print ?? ''));
@@ -2478,6 +2486,21 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           earlyKeys.set(rel, new Set(b.keys));
           // (each page its own record: the shared modules' keys are filled into it below)
           earlyFiles.set(rel, { ...b.out });
+        }
+        // each page's draw file: the shared script's runtime, its own helpers and formatters (pages whose draw source is
+        // the same text share one build)
+        drawBuilt.clear();
+        const draws = new Map<string, string>();
+        for (const [rel, code] of drawPages) {
+          if (!pages.has(rel)) continue;
+          let out = draws.get(code);
+          if (out === undefined) {
+            const rt = runtimeNames(code), keys = new Set(sharedKeys);
+            out = (await bundleEarly(code, keys, rt.filter((n) => n === 'drawn'), `the draw of ${rel}`, rt.filter((n) => n !== 'drawn'), pageTexts(rel)?.texts ?? null)).code;
+            for (const k of keys) earlyKeys.get(rel)?.add(k);
+            draws.set(code, out);
+          }
+          drawBuilt.set(rel, out);
         }
       }
       // each shared module's key, from its own copy's chunk: in the stubs and in the early files that register it
@@ -2519,6 +2542,13 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           const fileName = `${r.build.assetsDir}/${name}-head-${hash(source)}.js`;
           this.emitFile({ type: 'asset', fileName, source });
           headFiles.set(rel, fileName);
+        }
+        drawFiles.clear();
+        for (const [rel, source] of drawBuilt) {
+          const name = rel.replace(/(^|\/)index\.html$/, '').replace(/\.html$/, '').replace(/\//g, '-') || 'index';
+          const fileName = `${r.build.assetsDir}/${name}-draw-${hash(source)}.js`;
+          this.emitFile({ type: 'asset', fileName, source });
+          drawFiles.set(rel, fileName);
         }
       };
       // a content namespace app code imports: the entries a page's modules call (its bundle's and its early file's), in
@@ -2749,6 +2779,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         for (const w of out.remoteWidths ?? []) remoteWidths.add(w);
         // the page's early file from this compile (with the stylesheets), which wrote the page: its ids are the page's
         if (!dev && firstPaint) { if (out.early) { earlyPages.set(rel, out.early); if (out.earlyRuntime) earlyUsed.set(rel, out.earlyRuntime); else earlyUsed.delete(rel); } else earlyPages.delete(rel); }
+        if (!dev && firstPaint && out.early && out.earlyDraw) drawPages.set(rel, out.earlyDraw); else drawPages.delete(rel);
         if (!dev) for (const o of out.unlistedOrigins ?? []) unlisted.add(o);
         // the build says which paginated lists hold no space before their data, and why
         if (!dev) for (const u of out.waits ?? []) resolved?.logger.info(`sinter: ${relOf(u.file)}:${u.line}: what follows <${u.what}> stays hidden while this list's first rows load: its width follows its content (${u.widths}), so they would move it; data-sn-wait="off" on it keeps it shown (docs/first-paint.md#a-box-whose-width-follows-the-list)`);
@@ -2934,6 +2965,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // the shared head script, then the page's: classic scripts, run in order
         if (early && sharedHead) tags.push(`<script src="${attr(base + sharedHead.fileName)}"></script>`);
         if (own) tags.push(`<script src="${attr(base + own)}"></script>`);
+        // the draw: after the head scripts, which it needs; at the default priority (a high one has it run before the first paint)
+        const dfile = early ? drawFiles.get(rel) : undefined;
+        if (dfile) tags.push(`<script async src="${attr(base + dfile)}"></script>`);
         if (early) report(rel, { fileName: own!, ...early }, null, ctx.bundle ? () => pageModules(ctx.bundle!, rel) : null);
         // first in the head, before the stylesheets (a classic script waits for the stylesheets before it) and the page
         // module (which the hold script changes as the parser inserts it): the early requests leave at once. After the

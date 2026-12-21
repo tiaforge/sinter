@@ -63,3 +63,14 @@ Measured in next, not ported to main yet (in order of expected gain):
 - **A tiny early-request script** before `sinter-head` (the spike's `*-req.js`): requests leave ~1 parse of the shared
   head earlier.
 - **Swap size**: next's navigation file is smaller than main's swap path.
+
+## The compiled draw (main, 2026-12-21; thr.cold.h1.mock, medians vs main 6857f44)
+
+| version | home shown | profile shown | FCP | gate |
+|---|---:|---:|---:|---|
+| draw in the page's blocking head (53d0367, 9 runs) | −218 | −165 | +16..+20 | FAIL (profile FCP) |
+| async draw file at `fetchpriority="high"` (5 runs) | −179 | −165 | +28 | unsure |
+| async draw file, default priority, shared head +127 B (5 runs) | −140 | −143 | ±0..+4 | PASS |
+
+At high priority the async file arrives and runs before the first paint. The last row ships: the shared head holds only
+the `drawn` hook; each draw file bundles `dw` and the renderer's parts it calls (~4 KB gzip, async).

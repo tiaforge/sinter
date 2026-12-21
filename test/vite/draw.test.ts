@@ -46,15 +46,16 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-test('the build: the early file draws the early-requested and preloaded resources; with draw: false, it does not', () => {
-  const head = (d: string) => { const html = readFileSync(join(d, 'index.html'), 'utf8'); return readFileSync(join(d, /<script src="\/(assets\/index-head-[\w-]+\.js)"><\/script>/.exec(html)![1]!), 'utf8'); };
-  const on = head(out);
-  expect(on).toMatch(/"dr":\s*\{\s*"items":/);
-  expect(on).toMatch(/"tags":\s*\{\s*"select": "tags"\s*\}/);
-  // an app helper, drawn; a package's, not
-  expect(on).toContain('n * 2');
-  expect(on).not.toContain('inlineMode');
-  expect(head(off)).not.toContain('"dr"');
+test('the build: a draw file for the early-requested and preloaded resources, async after the head scripts; with draw: false, none', () => {
+  const { html, head, draw } = filesOf(out);
+  expect(html).toMatch(/<script src="\/assets\/index-head-[\w-]+\.js"><\/script>\s*<script async src="\/assets\/index-draw-[\w-]+\.js"><\/script>/);
+  expect(draw).toMatch(/"dr":\s*\{\s*"items":/);
+  expect(draw).toMatch(/"tags":\s*\{\s*"select": "tags"\s*\}/);
+  // an app helper, drawn; a package's, not; the blocking head carries none of the draw
+  expect(draw).toContain('n * 2');
+  expect(draw).not.toContain('inlineMode');
+  expect(head).not.toContain('"dr"');
+  expect(filesOf(off).draw).toBe('');
 });
 
 test('in every engine: the draw renders the data before the page module; the page module keeps its nodes and sends no request again', async () => {
@@ -117,15 +118,22 @@ test('in every engine: the draw renders the data before the page module; the pag
   }
 }, 120_000);
 
-/** a page's early file, built from a copy of the app (`edit` changes the copy) */
+/** a build's page: its HTML, its head script, its draw file ('' when none) */
+function filesOf(d: string) {
+  const html = readFileSync(join(d, 'index.html'), 'utf8');
+  const f = (re: RegExp) => { const m = re.exec(html); return m ? readFileSync(join(d, m[1]!), 'utf8') : ''; };
+  return { html, head: f(/<script src="\/(assets\/index-head-[\w-]+\.js)"><\/script>/), draw: f(/<script async src="\/(assets\/index-draw-[\w-]+\.js)"><\/script>/) };
+}
+
+/** a page's head and draw files, built from a copy of the app (`edit` changes the copy) */
 async function headOf(name: string, edit: (app: string) => void, draw?: boolean) {
   const app = join(dir, name + '-app');
   cpSync(root, app, { recursive: true, dereference: false });
   edit(app);
   const o = join(dir, name);
   await build({ root: app, logLevel: 'silent', plugins: [sinter({ libraries: ['@tiaforge-ui/sinter-markdown'], ...(draw === undefined ? {} : { firstPaint: { draw } }) })], resolve: { alias, dedupe: ['@tiaforge-ui/sinter'] }, build: { outDir: o, emptyOutDir: true, minify: false } });
-  const html = readFileSync(join(o, 'index.html'), 'utf8');
-  return readFileSync(join(o, /<script src="\/(assets\/index-head-[\w-]+\.js)"><\/script>/.exec(html)![1]!), 'utf8');
+  const { head, draw: dr } = filesOf(o);
+  return head + '\n' + dr;
 }
 
 test('a package\'s helper over drawn data: no draw on the page (what it renders at mount would move what the draw rendered)', async () => {
