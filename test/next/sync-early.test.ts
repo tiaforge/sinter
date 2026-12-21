@@ -32,7 +32,7 @@ const page = (body: string, head = '') => `<html><head>${head}</head><body>${bod
 /** The page's generated first module (as a build writes it). */
 function firstOf(html: string): string {
   const parts = compileParts(html, {
-    file: '/p/index.html', root: '/p', dev: false, prerender: true, moduleSrc: '/@sinter/p.js', backend: 'next',
+    file: '/p/index.html', root: '/p', dev: false, prerender: true, moduleSrc: '/@sinter/p.js',
     helpers: { module: null, names: [], namespaces: {} }, componentNames: [], readFile: () => { throw new Error('none'); },
   } as Parameters<typeof compileParts>[1]);
   return generatePage(parts, { todo: 'skip' }).code!;

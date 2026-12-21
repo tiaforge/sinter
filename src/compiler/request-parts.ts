@@ -1,6 +1,6 @@
 // What another page can request for this one before it is opened (`prefetchParts`, `firstPrefetch`), the resources
 // whose state at mount the build can tell (`predictable`), and whether a resource's URL may be requested before the
-// page's code (`earlyOrigin`): the request analyses both back ends use (split from early-parts.ts, main's early script).
+// page's code (`earlyOrigin`): the request analyses the inline script and the prefetch module read.
 import type { ResourceDef } from '../ir.js';
 import { urlArrays } from './finish.js';
 import { settingsOf, loadsLate, preloaded } from './bindings.js';
@@ -61,9 +61,8 @@ export function prefetchParts(cx: Compiler): PrefetchParts | null {
   const fn = (code: string) => { let i = index.get(code); if (i === undefined) index.set(code, (i = fns.push(code) - 1)); return i; };
   const res: PrefetchParts['res'] = [];
   const puses = new Set<string>();
-  // the next back end's inline script reads the same list (one analysis): its API's settings, its token rule, whether
-  // the HTML preloads it or it waits for the page's code (main's rules, `preloaded` and `loadsLate`)
-  const next = cx.opts.backend === 'next';
+  // the inline script reads the same list (one analysis): its API's settings, its token rule, whether the HTML
+  // preloads it or it waits for the page's code (`preloaded` and `loadsLate`)
   const as: NonNullable<PrefetchParts['as']> = [], asAt = new Map<string, number>();
   const nextOf = (def: ResourceDef): Partial<PrefetchParts['res'][number]> => {
     const x = settingsOf(cx, def.name);
@@ -75,7 +74,7 @@ export function prefetchParts(cx: Compiler): PrefetchParts | null {
     return { n: def.name, ...(a !== undefined ? { a } : {}), ...(cx.needsToken.has(def.name) || def.so ? { r: 1 as const } : {}), ...(p ? { p: 1 as const } : {}), ...(l ? { l: 1 as const } : {}) };
   };
   for (const def of cx.resources) {
-    if (def.call || def.each || (def.data != null && !(next && def.so)) || def.body != null || !def.src.length) continue;
+    if (def.call || def.each || (def.data != null && !def.so) || def.body != null || !def.src.length) continue;
     if (!strs(def.deps).every((d) => d === '$url' || d.startsWith('$url.'))) continue;
     const codes = [...def.src.filter((x): x is number => typeof x === 'number'), ...(def.when != null ? [def.when] : [])].map((i) => cx.fns[i]!);
     if (codes.some((c) => /\$\.\$(?!url\b)/.test(c) || builtin(c) || messages.some((m) => c.includes(`${m}$`)))) continue;
@@ -91,7 +90,7 @@ export function prefetchParts(cx: Compiler): PrefetchParts | null {
       ...(def.select != null ? { i: def.select } : {}), ...(def.total != null ? { t: def.total } : {}), ...(def.key ? { k: 1 as const } : {}),
       ...(def.paginate ? { q: firstParams(def.paginate) } : {}),
       ...(sp ? { sp: { k: sp.k, s: sp.s, ...(sp.o ? { o: sp.o } : {}) } } : {}),
-      ...(next ? nextOf(def) : {}),
+      ...nextOf(def),
     });
   }
   if (!res.length) return null;

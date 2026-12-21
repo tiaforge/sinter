@@ -42,7 +42,7 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 
 
 test('the page takes the script\'s requests: none goes out again', async () => {
   const href = 'http://localhost/?tag=a%20b&page=3', token = 'T0k';
-  const name = 'home', parts = compileFixture(name, { backend: 'next' });
+  const name = 'home', parts = compileFixture(name);
   const g = generatePage(parts, { format: 'function', todo: 'skip', ...fixtureOpts(name), early: {} });
   expect(g.imports).toContain(`${RT}handover`);
   const storage = { getItem: (k: string) => (k == 'jwt' ? token : null), setItem() {}, removeItem() {} };

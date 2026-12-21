@@ -16,7 +16,7 @@ describe('style groups', () => {
     const opts: CompileOptions = {
       file: '/p/index.html', root: '/p', dev: false, prerender: true, helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('no files'); },
     };
-    const parts = compileParts(html, { ...opts, backend: 'next' });
+    const parts = compileParts(html, opts);
     expect(parts.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
     const ir = parts.ir as unknown as { roots: Array<{ b: Array<{ k: string; g?: number; n?: string }> }>; sg: string[][] };
     const styles = ir.roots.flatMap((n) => n.b).filter((b) => b.k === 'style');

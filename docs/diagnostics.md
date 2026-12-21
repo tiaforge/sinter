@@ -1032,16 +1032,6 @@ Without `key` a resource is one object, here one holding a list. A change aimed 
 
 **Fix:** Add `key` with the field that identifies an item, such as `key="id"`: the resource becomes a list of items, and each change applies to one. To replace the whole list on purpose, reload it with `refresh(name)` or `op="refresh"`.
 
-## SN543 filled-at-mount
-
-Warning, for example:
-
-> `<doc-view>` is filled by its script at mount, after the first paint, where the draw script renders what is around it: its content moves what follows it
-
-A component whose root has no content of its own is shown by its script, which runs with the page's code, after the first paint. Where the draw script renders the page around the use (its props are known before the page's code runs: constants, the URL, [embedded data](first-paint.md#embedded-data)), the page is painted with the root empty, and the script's content then pushes down what follows it (layout shift, CLS). Reported for a use whose props the draw knows, in a page root or in a branch or row it renders, of a component with a script and no early renderer, by the build (`sinter check` does not build the draw script). Not for a component whose root is `hidden`: it shows nothing, whatever its script does. Nor for one whose script writes no content: no DOM-writing call (`innerHTML`, `textContent`, `append`, `replaceChildren`, `createElement`, `cloneNode`, …) and its root passed to no function, such as a resize handle that only listens.
-
-**Fix:** Give the component an early renderer, `<name>.early.ts` beside its script, whose default export fills the root from the props (`export default (root, props) => { … }`): the draw script runs it on the pages that use it this way, and the instance sees `this.early` and keeps what it rendered ([docs/components.md](components.md#early-renderers)). Or reserve the root's space with CSS. A component whose content may appear late can stay: this is a warning.
-
 ## SN544 click-without-keyboard
 
 Warning, for example:

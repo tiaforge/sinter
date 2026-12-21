@@ -5,8 +5,8 @@ import { attr, setAttr, type P5Element } from './dom.js';
 import { devBinding, typeLast, expr, devAt, guarded, checkNames, locOf, newTemplate, recordExpr, checkExpr } from './walk.js';
 import { entryValue, hrefPrefixes, localImages, literalPrefix, mentions } from './expr-queries.js';
 import { analyze, elementPieces, type Scope, type ExprResult, type ExprOptions, type Read, type LoopEntry } from './expr.js';
-import type { NodeDef, Binding, ActionDef, ApplyDef, UrlTemplate, EarlyIR, ResourceDef } from '../ir.js';
-import { hrefCode, fixedRequest, preloads } from './url-code.js';
+import type { NodeDef, Binding, ActionDef, ApplyDef, UrlTemplate, RequestSettings, ResourceDef } from '../ir.js';
+import { hrefCode, fixedRequest } from './url-code.js';
 import { componentFile } from './component-files.js';
 import { boxSizesCss, type Affine, type Layout } from './layout.js';
 import { FLUID_WIDTHS, AUTO_FIT_HINT, AUTO_FIT_ROWS } from './images.js';
@@ -661,7 +661,7 @@ export function urlTemplate(cx: Compiler, el: P5Element, attrName: string, scope
 }
 
 /** a resource's API's credentials, static headers and token (where it is stored, how it is sent), as the early file sends them; null for the defaults */
-export function settingsOf(cx: Compiler, name: string): NonNullable<EarlyIR['as']>[number] | null {
+export function settingsOf(cx: Compiler, name: string): RequestSettings | null {
   const a = cx.apiOfResource.get(name), t = a?.token;
   return a && (a.credentials || a.headers || t) ? {
     ...(a.credentials ? { c: a.credentials } : {}), ...(a.headers ? { h: a.headers } : {}),
@@ -726,19 +726,6 @@ export function unembedded(cx: Compiler, name: string): boolean {
  */
 export function signedOut(cx: Compiler, name: string): boolean {
   return !!cx.apiOfResource.get(name)?.token && cx.authOf.get(name) === 'optional' && !cx.noEarly.has(name);
-}
-
-/**
- * `<link rel="preload" as="fetch">` for the resources whose URL is fixed at build time. A link cannot
- * carry headers, so a resource of an API with static headers (or `credentials: 'omit'`) has none, and
- * the early file's request is its first; `credentials: 'include'` is `crossorigin="use-credentials"`.
- */
-export function preloadLinks(cx: Compiler): string[] {
-  const ok = cx.resources.filter((r) => preloaded(cx, r));
-  const include = (r: ResourceDef) => cx.apiOfResource.get(r.name)?.credentials === 'include';
-  const esc = (v: string) => v.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
-  const link = (cross: string) => ({ url, lo }: { url: string; lo: boolean }) => `<link rel="preload" as="fetch" ${cross} href="${esc(url)}"${lo ? ' fetchpriority="low"' : ''}>`;
-  return [...preloads(ok.filter((r) => !include(r))).map(link('crossorigin')), ...preloads(ok.filter(include)).map(link('crossorigin="use-credentials"'))];
 }
 
 /** The operation of an API a path calls with this method, and its configured shape; null without `apis`. */

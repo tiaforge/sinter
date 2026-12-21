@@ -63,7 +63,7 @@ function both(html: string, o: Partial<Options> = {}, perEntry: (e: { path: stri
     const fresh = o.helperValues ? { helperValues: kept ? keptValues : aloneValues } : {};
     // (next's page code and its draw module, as a build generates them)
     const out = nextCompile(html, base({ ...o, ...fresh, ...perEntry(e), page: e, ...(kept ? { templates } : {}), foldLog: (...a: unknown[]) => { calls.push(a); } }), { split: true, draw: true, shareT: true });
-    return { path: e.path, html: out.html, code: out.code, draw: out.page.draw ?? null, early: out.early, runtime: out.runtime, static: out.static, diagnostics: out.diagnostics, calls };
+    return { path: e.path, html: out.html, code: out.code, draw: out.page.draw ?? null, runtime: out.runtime, static: out.static, diagnostics: out.diagnostics, calls };
   });
   const alone = run(false), kept = run(true);
   const t = [...templates.values()][0] as { hits: number } | null | undefined;
@@ -94,8 +94,8 @@ describe('a data-sn-pages template walked once for all its entries', () => {
     expect(r.kept.every((x) => x.runtime.length === 0)).toBe(true);
   });
 
-  test('state the page writes beside the entry: its module and early script as compiled alone', () => {
-    const r = both(page('<section data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button><template data-sn-if="post.draft"><b>Draft</b></template><p data-sn-text="post.title + n"></p></section>'), { early: { module: null, src: null } });
+  test('state the page writes beside the entry: its module and draw as compiled alone', () => {
+    const r = both(page('<section data-sn-state="{ n: 0 }"><button data-sn-on-click="n++" data-sn-text="n"></button><template data-sn-if="post.draft"><b>Draft</b></template><p data-sn-text="post.title + n"></p></section>'));
     same(r);
     expect(r.hits).toBe(3);
     expect(r.kept[0]!.runtime.length).toBeGreaterThan(0);

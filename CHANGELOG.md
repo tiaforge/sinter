@@ -76,7 +76,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   compiled pages imported; apps import from `@tiaforge-ui/sinter` itself.
 - **`compile()`'s result** no longer has the old back end's page and early modules: `module`, `map`, `early`,
   `earlyMap`, `core` and `earlyRuntime` are removed. The rest of its shape (`html`, `diagnostics`, `files`,
-  `styles`, `preload`, `prefetch`, `embed`, `path` and the optional fields) is unchanged.
+  `styles`, `preload`, `prefetch`, `embed`, `path` and the optional fields) is unchanged. Its options `early` and
+  `observe`, which compiled the old early script, are removed too.
+- **`SN543` (`filled-at-mount`) is retired.** Only the old early script reported it. A component whose script fills
+  its root can still have an [early renderer](docs/components.md#early-renderers), which the draw script runs where it
+  draws a use.
 
 ### Added
 

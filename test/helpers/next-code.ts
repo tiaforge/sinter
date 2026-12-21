@@ -1,6 +1,6 @@
 // The next back end's generated code for a page, for tests that read what a page compiles to (phase 5: main's page
-// module, `compile(...).module`, is gone). The page is compiled as a build compiles it (`compileParts` with
-// `backend: 'next'`, next/build/plugin.ts `compile`) and generated with the compile options a build hands the
+// module, `compile(...).module`, is gone). The page is compiled as a build compiles it (`compileParts`,
+// next/build/plugin.ts `compile`) and generated with the compile options a build hands the
 // generator; `gen` adds or overrides generator options (`split`, `draw`, `early`, …).
 import { compileParts, type CompileOptions, type CompiledParts } from '../../src/compiler/index.js';
 import { generatePage, type GenOpts, type GeneratedPage } from '../../src/next/gen/index.js';
@@ -9,7 +9,7 @@ import type { SourceMap } from '../../src/compiler/sourcemap.js';
 import { compactIR, type IR } from '../../src/ir.js';
 
 export interface NextCode {
-  /** what the compiler decided (`compileParts`, `backend: 'next'`) */
+  /** what the compiler decided (`compileParts`) */
   parts: CompiledParts;
   /** the generator's output */
   page: GeneratedPage;
@@ -33,10 +33,10 @@ export function genOpts(opts: Partial<CompileOptions>): GenOpts {
  * `compileCanon`), so tests that compare pages "up to numbering" keep doing so.
  */
 export function nextCode(html: string, opts: CompileOptions, gen: GenOpts = {}): NextCode {
-  return nextOf(compileParts(html, { ...opts, backend: 'next' }), opts, gen);
+  return nextOf(compileParts(html, opts), opts, gen);
 }
 
-/** `parts` (compiled with `backend: 'next'`) generated as `nextCode` generates them */
+/** `parts` (`compileParts`) generated as `nextCode` generates them */
 export function nextOf(parts: CompiledParts, opts: Partial<CompileOptions>, gen: GenOpts = {}): NextCode {
   const page = generatePage(parts, { ...genOpts({ ...opts, ...(parts.contentNs ? { contentNs: parts.contentNs } : {}) }), ...gen });
   return { parts, page, code: [page.code, page.rest, page.draw].filter((x): x is string => !!x).join('\n') };

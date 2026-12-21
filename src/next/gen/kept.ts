@@ -52,7 +52,7 @@ export const statesOf = (list: NodeDef[], i: number): number[] => {
 
 /**
  * `$build` as the browser has it (undefined: the runtime's scope answers so for a name it does not know), written into
- * a function the draw and the split's plan read, as main's early file does (compiler/early-parts.ts `noBuild`): their
+ * a function the draw and the split's plan read, as main's early file did: their
  * scopes take an unknown name for one the build cannot know, and an `if` over `!$build && open` would be painted
  * neither way.
  */

@@ -77,14 +77,3 @@ export const propsDecl = (t: P5Element) => attr(t, 'data-sn-props') ?? attr(t, '
 /** From this many candidates, a `<sn-component use>` choice is a lookup table rather than a chain (`finishChoices`). */
 export const CHOICE_TABLE = 8;
 
-/**
- * whether a component's script may write its root's content (SN543): a DOM-writing property or method, an
- * element made, a template cloned, or its root (`this.root`, `root`) handed to a function or a constructor, which
- * may fill it. A script that only listens, measures or sets attributes and state writes none.
- */
-export function scriptMayFill(text: string): boolean {
-  const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-  if (/\b(?:innerHTML|outerHTML|innerText|textContent|nodeValue)\s*(?:\+?=|\?\?=)(?!=)|\.(?:append|appendChild|prepend|replaceChildren|replaceWith|insertBefore|insertAdjacentHTML|insertAdjacentElement|insertAdjacentText|setHTMLUnsafe|setHTML|attachShadow|before|after)\s*\(|\b(?:createElement|createElementNS|createTextNode|createDocumentFragment|importNode|cloneNode|createContextualFragment|parseFromString)\s*\(/.test(code)) return true;
-  // the root as an argument: `f(this.root)`, `new Chart(root, …)`, `mount(…, this.root)`
-  return /[(,]\s*(?:this\.)?root\b(?!\s*\.)/.test(code);
-}

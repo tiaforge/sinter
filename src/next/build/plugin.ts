@@ -525,8 +525,7 @@ export function nextBackend(deps: NextDeps): NextBackend {
   let lazyFiles: (spec: string) => string[] | null = () => null;
 
   const compile = (html: string, o: CompileOptions, rel: string, declared?: { safe: true } | { headers: Record<string, string> } | null): PageResult => {
-    // (`backend: 'next'`: the parts carry what the early code reads, §1.8)
-    const parts = deps.compileParts(html, { ...o, backend: 'next' });
+    const parts = deps.compileParts(html, o);
     paths.set(rel, parts.ir.path ?? []);
     if (parts.static) { pages.set(rel, null); late.delete(rel); links.delete(rel); return result(parts, parts.html, cssImports(parts, o)); }
     // (a page that swaps is not in the module of the pages: vite.ts `nextPrefetch`)

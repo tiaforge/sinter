@@ -142,7 +142,7 @@ describe('a folded value the browser still reads is written once, as embedded da
   const titled = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase());
 
   test('the state field reads it from the head; the helper is in neither the page module nor the early file', () => {
-    const out = build(page, { titled: [titled, yes] }, { early: { module: null } });
+    const out = build(page, { titled: [titled, yes] });
     expect(errors(out)).toEqual([]);
     expect(out.html).toMatch(/<script type="application\/json" data-sn="(\d+)">"Hello World"<\/script>/);
     // (next: the embedded value at the end of the body; the draw module is the early file)
@@ -157,7 +157,7 @@ describe('a folded value the browser still reads is written once, as embedded da
       <button id="t" data-sn-on-click="open = !open"></button><h1 data-sn-text="open ? String(title) : '…'"></h1></main></body></html>`;
     const pick = (s: string): string | undefined => (s === 'y' ? s : undefined);
     for (const dev of [true, false]) {
-      const out = build(html, { pick: [pick, yes] }, { early: { module: null }, dev });
+      const out = build(html, { pick: [pick, yes] }, { dev });
       expect(errors(out)).toEqual([]);
       expect(out.html).not.toMatch(/<script type="application\/json" data-sn="\d+">/);
       expect(out.code).toContain('pick');
@@ -168,17 +168,17 @@ describe('a folded value the browser still reads is written once, as embedded da
     expect(r.root.querySelector('h1')!.textContent).toBe('undefined');
   });
 
-  test('a value the early file reads stays in the head; one only the page module reads is at the end of the body', async () => {
-    // `title` shows when the stored `open` is true (the early file names it); `sub` only after a click
+  test('folded values are at the end of the body, where the draw and the page module find them by their ids', async () => {
+    // `title` shows when the stored `open` is true (the draw names it); `sub` only after a click
     const html = `<!doctype html><html><head></head><body><main data-sn-state="{ open: false, last: '', title: titled('hello world'), sub: titled('later on') }">
       <input type="checkbox" data-sn-model="open" data-sn-persist="open"><button data-sn-on-click="last = sub"></button>
       <h1 data-sn-text="open ? title : '…'"></h1><h2 data-sn-text="last"></h2></main></body></html>`;
-    const out = build(html, { titled: [titled, yes] }, { early: { module: null }, dev: false });
+    const out = build(html, { titled: [titled, yes] }, { dev: false });
     expect(errors(out)).toEqual([]);
     const head = out.html.slice(0, out.html.indexOf('</head>')), body = out.html.slice(out.html.indexOf('<body'));
-    expect(head).toMatch(/<script type="application\/json" data-sn="\d+">"Hello World"<\/script>/);
+    expect(head).not.toContain('Hello World');
     expect(head).not.toContain('Later On');
-    expect(body).toMatch(/<script type="application\/json" data-sn="\d+">"Later On"<\/script>\s*<\/body>/);
+    expect(body).toMatch(/<script type="application\/json" data-sn="\d+">"Hello World"<\/script>\s*<script type="application\/json" data-sn="\d+">"Later On"<\/script>\s*<\/body>/);
     // the page module finds the one at the end of the body by its id, as it finds the head's
     const r = await render(html, { helpers: { titled }, firstPaint: true });
     await r.settle();

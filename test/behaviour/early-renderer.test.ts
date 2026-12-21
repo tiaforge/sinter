@@ -77,28 +77,15 @@ const opts = (f: Record<string, string>) => ({
   readFile: (p: string) => { if (!(p in f)) throw new Error('missing'); return f[p]!; },
   helpers: { module: null, names: [], namespaces: {} },
 });
-const build = (html: string, f: Record<string, string>) => compile(html, { ...opts(f), early: { module: null }, observe: true });
+const build = (html: string, f: Record<string, string>) => compile(html, opts(f));
 
 test('a page whose use renders early imports the renderer', () => {
-  const on = build(PAGE('{"t":"a"}'), files('export default () => {};'));
-  expect(on.diagnostics).toEqual([]);
-  // (next: the draw module; test/next/early-renderers.test.ts)
+  expect(build(PAGE('{"t":"a"}'), files('export default () => {};')).diagnostics).toEqual([]);
+  // (the draw module; test/next/early-renderers.test.ts)
   expect(nextCode(PAGE('{"t":"a"}'), opts(files('export default () => {};')), { draw: true }).page.draw).toMatch(/import \{ default as \w+ \} from "\/src\/components\/x-view\.early\.ts";/);
 });
 
-test('SN543: a script-filled component without an early renderer where its props are known early; SN312 for one with no default export', () => {
-  const warn = build(PAGE('{"t":"a"}'), files(null)).diagnostics;
-  expect(warn.map((d) => d.code)).toEqual(['SN543']);
-  expect(warn[0]!.message).toMatch(/`<x-view>` is filled by its script at mount, after the first paint/);
-  expect(warn[0]!.hint).toContain('/src/components/x-view.early.ts');
-  // not where its props wait for data, nor for a root with content of its own, nor for a hidden root, which shows nothing
-  expect(build(PAGE(null), files(null)).diagnostics).toEqual([]);
-  expect(build(PAGE('{"t":"a"}'), { ...files(null), '/p/src/components/x-view.html': VIEW.replace('<div class="v"></div>', '<i hidden></i>') }).diagnostics).toEqual([]);
-  expect(build(PAGE('{"t":"a"}'), { ...files(null), '/p/src/components/x-view.html': VIEW.replace('<div class="v"></div>', '<div class="v"><i>…</i></div>') }).diagnostics).toEqual([]);
-  // nor for a script that writes no content: a handle that only listens is empty by design
-  expect(build(PAGE('{"t":"a"}'), { ...files(null), '/p/src/components/x-view.ts': 'export class XView { connected() { this.root.addEventListener("pointerdown", () => { const h = this.root; h.setPointerCapture(1); this.state.on = true; }); } }' }).diagnostics).toEqual([]);
-  // a root handed to a library may be filled by it
-  expect(build(PAGE('{"t":"a"}'), { ...files(null), '/p/src/components/x-view.ts': 'import { mount } from "lib"; export class XView { connected() { mount(this.root); } }' }).diagnostics.map((d) => d.code)).toEqual(['SN543']);
+test('SN312 for an early renderer with no default export', () => {
   const none = build(PAGE('{"t":"a"}'), files('export const x = 1;')).diagnostics;
   expect(none.map((d) => d.code)).toEqual(['SN312']);
   expect(none[0]!.message).toMatch(/^the early renderer of `<x-view>` \(`\/src\/components\/x-view\.early\.ts`\) has no default export/);

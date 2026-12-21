@@ -5,7 +5,7 @@ import type * as acorn from 'acorn';
 import { freeRefs, parseExpression } from './parse.js';
 import type { ExprResult } from './expr.js';
 import { deref, properties } from './openapi.js';
-import type { Binding, EarlyIR, Paginate, PathRef } from '../ir.js';
+import type { Binding, StartPage, Paginate, PathRef } from '../ir.js';
 
 /** the compiler's IR holds paths as strings (the page module's holds node ids) */
 export const strs = (x: PathRef[] | undefined) => (x ?? []) as string[];
@@ -87,7 +87,7 @@ export const hashText = (t: string) => {
  * set (the page, or with `params.offset` the items to skip); `model` is for numbered lists, whose pages all send the same
  * parameters in the same order (`pageParams`)
  */
-export function startOf(cfg: Paginate, f: number): NonNullable<NonNullable<EarlyIR['res']>[number]['sp']> {
+export function startOf(cfg: Paginate, f: number): StartPage {
   const k = cfg.skipParam ?? cfg.pageParam;
   return { f, k, s: cfg.size, ...(cfg.skipParam ? { o: 1 as const } : {}) };
 }

@@ -103,7 +103,7 @@ describe('the build', () => {
   function build(html: string, apis: Record<string, ApiOptions & { openapi?: unknown }>, more: Partial<CompileOptions> = {}) {
     const openapi: OpenApiSpec[] = [];
     const a = resolveApis({ apis: apis as Record<string, ApiOptions> }, (doc) => (openapi.push({ file: '/app/spec.json', doc }), openapi.length - 1), openapi, '/app/vite.config.js');
-    const opts = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, early: { module: null }, apis: a.apis!, openapi, origins: ['https://api.example.com'], ...more } as CompileOptions;
+    const opts = { file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, prerender: true, apis: a.apis!, openapi, origins: ['https://api.example.com'], ...more } as CompileOptions;
     return compile(html, opts);
   }
   /** the page as the next back end generates it in a build: its module and its head file's early code (`early.guard`, as the build sets it) */

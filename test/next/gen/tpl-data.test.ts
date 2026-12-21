@@ -36,7 +36,7 @@ function appTemplates(app: string): Array<[string, string]> {
   return readdirSync(root).filter((f) => f.endsWith('.html')).flatMap((f) => {
     const file = join(root, f);
     const parts = compileParts(readFileSync(file, 'utf8'), {
-      file, root, dev: false, backend: 'next', moduleSrc: '/x.js', helpers: { module: null, names: [], namespaces: {} }, componentNames: comps,
+      file, root, dev: false, moduleSrc: '/x.js', helpers: { module: null, names: [], namespaces: {} }, componentNames: comps,
       readFile: (p: string) => readFileSync(p, 'utf8'),
     } as Parameters<typeof compileParts>[1]);
     return headTemplates(parts.html, `${app}/${f}`);

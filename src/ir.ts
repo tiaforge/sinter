@@ -229,39 +229,14 @@ export interface NodeDef {
   b: Binding[];
 }
 
+/** An API's request settings (`sinter({ apis })`): credentials, static headers, its token's storage and header. */
+export interface RequestSettings { c?: RequestCredentials; h?: Record<string, string>; t?: { s: 'l' | 's'; k: string; h: string; p: string } }
+
 /**
- * The early chunk's part of a page: page nodes (by `data-sn` id) and `data-sn-if` templates with
- * only the bindings that can render before data; function indexes point into the early table.
+ * A paginated resource's page named by the URL (`model`, numbered): `f` the function that reads it; from page 2 on, the
+ * query with `k` set to the page, `s` items each (`o`: `k` is the items to skip, `(n - 1) * s`).
  */
-export interface EarlyIR {
-  roots: NodeDef[];
-  /** by template id; null for templates the early chunk does not render */
-  /** by template id; null for templates the early chunk does not render; `w`: inside `<svg>` or `<math>` (`TemplateDef.w`) */
-  templates: Array<{ nodes: NodeDef[]; item?: string; index?: string | null; w?: 1 } | null>;
-  /** resources with embedded data the early bindings read (`$r.<name>`): the data element's `data-sn` id and `select` path */
-  emb?: Record<string, { id: number; select: string | null; ls?: 1; t?: { s: 'l' | 's'; k: string; h: string; p: string } }>;
-  /** resources the early file requests: URL template and `when` (function indexes into the early table; absent: always), scope by index into `roots`, -1 for the page; `q`: a paginated resource's first-page query parameters */
-  res?: Array<{
-    src: UrlTemplate; when?: number; scope: number; q?: Record<string, string>;
-    /** `model` (paginate, numbered): from page 2 on, `q` with `k` set to the page (`o`: the items to skip, `(n - 1) * s`) */
-    sp?: { f: number; k: string; s: number; o?: 1 };
-    lo?: 1; xo?: 1;
-    /** the request settings of the resource's API (`sinter({ apis })`): an index into `as` */
-    a?: number;
-    /** the operation needs its API's token: with none stored, it is not requested */
-    r?: 1;
-  }>;
-  /** the request settings of the page's APIs, once each: credentials, static headers, its token's storage and header */
-  as?: Array<{ c?: RequestCredentials; h?: Record<string, string>; t?: { s: 'l' | 's'; k: string; h: string; p: string } }>;
-  /** `data-sn-signed-in`: with no token stored (and `f` true), the early script sends the visitor to sign in (index into the early table) */
-  si?: Omit<SignedIn, 'a'>;
-  /** `data-sn-path` patterns, when a request reads `$url` */
-  path?: string[];
-  /** the page's array parameters (`IR.urlArrays`), when something early reads `$url` */
-  urlArrays?: string[];
-  /** helpers the server runs (`IR.cp`), when an early binding calls one: the early script reads their results */
-  cp?: Array<[id: number, module: number, name: string]>;
-}
+export interface StartPage { f: number; k: string; s: number; o?: 1 }
 
 export interface TemplateDef {
   /** its index in `templates`: the compiler's; the page module leaves it out (`compactIR`), the runtime has the index */

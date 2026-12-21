@@ -10,7 +10,7 @@ import type { ApisDef } from './apis.js';
 import type { OpenApiSpec } from './openapi.js';
 import type { Code, Diagnostic } from './diagnostics.js';
 import type { CheckUnit } from './check-unit.js';
-import type { EarlyIR, IR } from '../ir.js';
+import type { IR, RequestSettings } from '../ir.js';
 import type { RenderedRows } from './compile.js';
 
 export interface HelperOrigin { module: string; name: string }
@@ -171,13 +171,6 @@ export interface CompileOptions {
    * reads (the built-in messages'). The namespace is in the helpers manifest with its entries' ids as its members.
    */
   contentNs?: Record<string, { entries: Record<string, unknown>; format: string | null; formatFn?: (entry: unknown, args: unknown, locale: string | null) => unknown; runtime?: string; export?: string; module?: string; inlineFn?: (entry: unknown) => string | null }>;
-  /**
-   * the early chunk: a second, render-blocking page entry that runs the app's early module and
-   * the bindings outside templates whose inputs exist before any data has loaded. `module`: the
-   * app's early module (`/src/sinter.early.ts`) or null; `src`: where the page loads the early
-   * entry from, injected before the page module (the Vite plugin injects it itself in builds)
-   */
-  early?: { module: string | null; src?: string | null };
   /** static `<img>` become `<picture>` with optimized variants (docs/images.md); the adapter encodes them */
   images?: ImageHost;
   /** images from the API: an `<img>` whose `src` is bound to data gets a `srcset` of the resizing service's URLs (docs/images.md, step 2) */
@@ -188,13 +181,10 @@ export interface CompileOptions {
    * credentials, as the request layer sends cross-origin requests
    */
   origins?: string[];
-  /** the early module runs as a classic script in the head, started by `observe` (see `@tiaforge-ui/sinter/runtime/early`); with `early.src`, its tag is classic */
-  observe?: boolean;
   /**
    * builds: the text of a comment (`<!--headMark-->`) the compiler writes in the head where the head scripts go,
    * which the Vite plugin replaces with them (src/vite.ts) once the bundle names them: after the leading `<meta>`s,
-   * the values the early script reads and the preconnect and preload links, before the first stylesheet, module
-   * preload or script (`injectScript`). Taken from the page's tree, so no text inside an element can be the place.
+   * before the first stylesheet, module preload or script (`injectScript`). Taken from the page's tree, so no text inside an element can be the place.
    */
   headMark?: string;
   /**
@@ -219,11 +209,6 @@ export interface CompileOptions {
   prefetchLater?: true;
   /** also return where each function in `fns` was written (`CompiledParts.sources`), for the page module's source map */
   sourcemap?: boolean;
-  /**
-   * the back end the page is compiled for (docs/proposals/next-backend.md §1.8): `'next'` adds what its generator reads
-   * and main's does not (`PrefetchParts`' `n`, `a`, `r`, `p`, `l` and `as`); absent, main's output is as it was
-   */
-  backend?: 'next';
   /** where the app's components are (default `<root>/src/components`): `<name>.html` is the component `<name>` */
   components?: string;
   /**
@@ -420,23 +405,6 @@ export interface CompileResult {
   swapOff?: true;
 }
 
-/** What the early chunk runs: the bindings that can render before data, and what they import. */
-export interface EarlyParts {
-  ir: EarlyIR;
-  fns: string[];
-  /** with `sourcemap` */
-  sources?: FnSources;
-  /** helper names and namespace members the early bindings call */
-  helpers: string[];
-  namespaces: Record<string, string[]>;
-  /** the built-in formatters the early bindings call (EARLY_FORMATTERS), imported from the package */
-  formatters?: string[];
-  /** the early renderers of the components whose uses render early (their `cmp` bindings): by local name, the module */
-  renderers?: Record<string, string>;
-  /** an app without languages: the page's literal `<html lang>`, the locale of the formatters and `$locale` (`$lang`) */
-  lang?: string;
-}
-
 /**
  * What another page needs to request this page's data ahead (the `prefetch` feature): its
  * `data-sn-path` patterns and the resources whose request only `$url` decides. Function indexes
@@ -451,16 +419,16 @@ export interface PrefetchParts {
   res: Array<{
     u: number; i?: string; t?: string; k?: 1; q?: Record<string, string>; sp?: { k: string; s: number; o?: 1 };
     /**
-     * `backend: 'next'` only (the early script (the head file) reads these, docs/proposals/next-backend.md §1.8, §3.1): `n` the
-     * resource's name; `a` its API's request settings (an index into `as`, as `EarlyIR.res[i].a`); `r` its operation
+     * what the early script (the head file) reads (docs/proposals/next-backend.md §1.8, §3.1): `n` the
+     * resource's name; `a` its API's request settings (an index into `as`); `r` its operation
      * needs the token (with none stored it is not requested); `p` the HTML preloads it (`<link rel="preload" as="fetch">`:
      * a fixed URL a link can request as the page will, main's `preloaded`); `l` it is not requested before the page's
      * code (`early="off"`, a middleware may change it, low priority, an origin not listed)
      */
     n?: string; a?: number; r?: 1; p?: 1; l?: 1;
   }>;
-  /** `backend: 'next'` only: the request settings of the page's APIs, once each (`EarlyIR.as`) */
-  as?: NonNullable<EarlyIR['as']>;
+  /** the request settings of the page's APIs, once each */
+  as?: RequestSettings[];
   fns: string[];
   /** the URL helpers its functions call (`$hv`, `$hq`, `$href`, `withParams`, `toPage`), from the prefetch module */
   uses: string[];
@@ -538,7 +506,7 @@ export interface CompiledParts {
    * `prerender`: then the page gets no script, and its stylesheets are linked: see `static`)
    */
   runtime: RuntimeReason[];
-  /** with `prerender`, nothing on the page runs in the browser: no page module, no early script */
+  /** with `prerender`, nothing on the page runs in the browser: no page module */
   static?: true;
   ir: IR;
   fns: string[];
@@ -578,8 +546,6 @@ export interface CompiledParts {
   globs?: Array<{ dir: string; match: string }>;
   /** with `check: true` */
   check?: CheckUnit;
-  /** with `early`: the early chunk's bindings, or null when none can run early */
-  early?: EarlyParts | null;
   /** with `images` */
   images?: ImageResult;
   /** with `paintCss`: the rules of the page's reserved space, empty when none */
@@ -621,7 +587,7 @@ export interface CompiledParts {
   /**
    * the scripts of the components the page uses: the module, its class `export` imported as `local`; `lazy`: the packages
    * it loads with; `early`: its early renderer with a default export (`<name>.early.ts`, docs/components.md#early-renderers),
-   * which the next back end's draw module runs where it draws a use (main's early file has its own list, `EarlyParts.renderers`)
+   * which the draw module runs where it draws a use
    */
   scripts: Array<{ name: string; module: string; local: string; export: string; lazy?: string[]; of?: string; early?: string }>;
   /** lazy packages the page module loads itself (`data-sn-import`): the package, and its loader's local name */

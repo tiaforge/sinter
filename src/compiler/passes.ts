@@ -593,8 +593,8 @@ function unitPass(c: Compiler, run: () => CompiledParts, again: () => CompiledPa
 
 /**
  * A second pass's output, off the objects of the unit it placed (`units.ts`, `holdUnit`), which are given back as they
- * were after it: its IR and the early file's, copied (what else it returns is the page's own, or text).
+ * were after it: its IR, copied (what else it returns is the page's own, or text).
  */
 function detachOutput<T extends CompiledParts>(o: T): T {
-  return { ...o, ir: structuredClone(o.ir), fns: o.fns.slice(), ...(o.early ? { early: structuredClone(o.early) } : {}), ...(o.sources ? { sources: structuredClone(o.sources) } : {}) };
+  return { ...o, ir: structuredClone(o.ir), fns: o.fns.slice(), ...(o.sources ? { sources: structuredClone(o.sources) } : {}) };
 }

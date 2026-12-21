@@ -38,7 +38,7 @@ g.EventSource = FakeES;
 const page = (body: string) => `<html><head></head><body>${body}</body></html>`;
 function firstOf(html: string): string {
   const parts = compileParts(html, {
-    file: '/p/index.html', root: '/p', dev: false, prerender: true, moduleSrc: '/@sinter/p.js', backend: 'next',
+    file: '/p/index.html', root: '/p', dev: false, prerender: true, moduleSrc: '/@sinter/p.js',
     helpers: { module: null, names: [], namespaces: {} }, componentNames: [], readFile: () => { throw new Error('none'); },
   } as Parameters<typeof compileParts>[1]);
   return generatePage(parts, { todo: 'skip' }).code ?? '';

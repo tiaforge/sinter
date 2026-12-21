@@ -40,7 +40,7 @@ const HIGHLIGHT = `<div data-sn-state="{ q: 'an', title: 'banana band' }">
 </div>`;
 
 describe('folded at build time', () => {
-  const build = (html: string) => compileParts(html, { file: '/p/index.html', root: '/p', dev: false, prerender: true, early: { module: null }, helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('missing'); } } as never);
+  const build = (html: string) => compileParts(html, { file: '/p/index.html', root: '/p', dev: false, prerender: true, helpers: { module: null, names: [], namespaces: {} }, readFile: () => { throw new Error('missing'); } } as never);
   test('an unrolled constant list of text runs is plain text, with no script', () => {
     const out = build(`<div data-sn-state="{ runs: [{ t: 'a ', em: false }, { t: 'b', em: true }, { t: ' c', em: false }], who: 'you' }"><p><template data-sn-for="r in runs"><template data-sn-if="r.em"><em data-sn-text="r.t"></em></template><template data-sn-else><template data-sn-text="r.t"></template></template></template></p><p>hi <template data-sn-text="who"></template>!</p></div>`);
     expect(out.diagnostics).toEqual([]);

@@ -14,7 +14,7 @@ import { earlyDeclared } from '../../../src/request-hooks.js';
 import { compileFixture, fixtureOpts } from './fixtures.js';
 
 const ORIGIN = 'https://api.example.org';
-const parts = (name: string) => compileFixture(name, { backend: 'next', origins: [ORIGIN] });
+const parts = (name: string) => compileFixture(name, { origins: [ORIGIN] });
 const ER = Symbol.for('sinter.er');
 
 interface Sent { url: string; headers: Record<string, string>; priority?: string; signal?: AbortSignal }
@@ -289,11 +289,9 @@ describe('the early code', () => {
   });
 });
 
-describe('compiler addition 1: the next back end\'s prefetch fields', () => {
-  test('only with `backend: \'next\'`: main\'s parts are as they were', () => {
-    const main = compileFixture('home'), next = parts('home');
-    expect(main.prefetch?.res.some((r) => 'n' in r || 'a' in r || 'r' in r)).toBe(false);
-    expect(main.prefetch && 'as' in main.prefetch).toBe(false);
+describe('compiler addition 1: the prefetch fields the inline script reads', () => {
+  test('each resource\'s name, its API\'s settings and its token rule', () => {
+    const next = parts('home');
     expect(next.prefetch!.res.map((r) => [r.n, r.a, r.r])).toEqual([['articles', 0, undefined], ['feed', 0, 1]]);
     expect(next.prefetch!.as).toEqual([{ t: { s: 'l', k: 'jwt', h: 'Authorization', p: 'Token ' } }]);
   });

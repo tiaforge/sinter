@@ -89,20 +89,17 @@ describe('method="POST" resources', () => {
 describe('the build: preloads, the early file, embedding', () => {
   const build = (o: Record<string, unknown>, html: string) => {
     const p = apiProject({ apis: { main: { openapi: 'openapi.yml', defaults: { 'GET /contacts': { select: 'contacts', key: 'id' } }, ...o } } });
-    return compile(html, { file: `${p.root}/page.html`, root: p.root, dev: false, readFile: p.readFile, helpers: { module: null, names: [], namespaces: {} }, openapi: p.openapi, apis: p.apis, origins: ['https://api.example.com'], embed: !!o.embed, early: { module: null }, moduleSrc: '/x.js' });
+    return nextCode(html, { file: `${p.root}/page.html`, root: p.root, dev: false, readFile: p.readFile, helpers: { module: null, names: [], namespaces: {} }, openapi: p.openapi, apis: p.apis, origins: ['https://api.example.com'], embed: !!o.embed, moduleSrc: '/x.js' }, { early: {} });
   };
   /** the page's module as the next back end generates it, in the same build */
-  const code = (o: Record<string, unknown>, html: string) => {
-    const p = apiProject({ apis: { main: { openapi: 'openapi.yml', defaults: { 'GET /contacts': { select: 'contacts', key: 'id' } }, ...o } } });
-    return nextCode(html, { file: `${p.root}/page.html`, root: p.root, dev: false, readFile: p.readFile, helpers: { module: null, names: [], namespaces: {} }, openapi: p.openapi, apis: p.apis, origins: ['https://api.example.com'], embed: !!o.embed, moduleSrc: '/x.js' }).code;
-  };
+  const code = (o: Record<string, unknown>, html: string) => build(o, html).code;
   const PAGE = '<html><head></head><body><sn-resource name="contacts" src="/contacts"></sn-resource><p data-sn-text="contacts.length"></p></body></html>';
-  const link = (html: string) => /<link rel="preload" as="fetch"[^>]*>/.exec(html)?.[0] ?? null;
+  const link = (o: Record<string, unknown>) => build(o, PAGE).page.early!.links.find((l) => /<link rel="preload" as="fetch"/.test(l)) ?? null;
 
   test('a preload link: crossorigin, use-credentials for credentials: include, none for static headers', () => {
-    expect(link(build({}, PAGE).html)).toBe('<link rel="preload" as="fetch" crossorigin="" href="https://api.example.com/v1/contacts">');
-    expect(link(build({ credentials: 'include' }, PAGE).html)).toBe('<link rel="preload" as="fetch" crossorigin="use-credentials" href="https://api.example.com/v1/contacts">');
-    expect(link(build({ headers: { 'X-Api': '2' } }, PAGE).html)).toBeNull();
+    expect(link({})).toBe('<link rel="preload" as="fetch" crossorigin href="https://api.example.com/v1/contacts">');
+    expect(link({ credentials: 'include' })).toBe('<link rel="preload" as="fetch" crossorigin="use-credentials" href="https://api.example.com/v1/contacts">');
+    expect(link({ headers: { 'X-Api': '2' } })).toBeNull();
   });
 
   test('the page module sets the APIs; the manifest lists the static headers', () => {
@@ -110,6 +107,6 @@ describe('the build: preloads, the early file, embedding', () => {
     // without settings too: `apiOf(url)` names a request's API for middleware
     expect(code({}, PAGE)).toContain('$apis([{"n":"main","b":"https://api.example.com/v1"},{"n":"site","b":""}], ["https://api.example.com"]);');
     const embedded = build({ headers: { 'X-Api': '2' }, embed: true } as never, '<html><head></head><body><sn-resource name="contacts" src="/contacts?q={$url.q}"></sn-resource><p data-sn-text="contacts.length"></p></body></html>');
-    expect(embedded.embed?.[0]).toMatchObject({ resource: 'contacts', headers: { 'X-Api': '2' } });
+    expect(embedded.parts.embed?.[0]).toMatchObject({ resource: 'contacts', headers: { 'X-Api': '2' } });
   });
 });

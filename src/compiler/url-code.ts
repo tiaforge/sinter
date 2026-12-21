@@ -1,7 +1,5 @@
 // URL templates as code: links and requests the compiled page fills, and the requests a page can start early.
-import type { UrlTemplate, ResourceDef, SyncDef } from '../ir.js';
-import { firstParams } from '../shared/pages.js';
-import { withParams } from '../shared/url.js';
+import type { UrlTemplate, ResourceDef } from '../ir.js';
 import { inLanguage } from '../locales.js';
 import type { CompileOptions } from './types.js';
 
@@ -103,26 +101,6 @@ export function requestUrl(src: UrlTemplate, vals: string[], q: Record<string, s
 
 /** A resource whose request is fixed at build time: a literal `src`, no `when`, not `each`, `call` or embedded (a paginated one: its first page). */
 export const fixedRequest = (r: ResourceDef) => !r.call && !r.each && r.data == null && r.when == null && r.paginate?.start == null && r.src.length > 0 && r.src.every((p) => typeof p === 'string');
-
-/** URLs of the resources whose request is fixed at build time (callers pass only those it may request early: same-origin or a listed origin): the page preloads them from its HTML (low priority when every resource of that URL is `lo`). */
-export function preloads(resources: ResourceDef[]): Array<{ url: string; lo: boolean }> {
-  const urls = new Map<string, boolean>();
-  for (const r of resources.filter(fixedRequest)) {
-    const u = withParams((r.src as string[]).join('').replace(/[?&](?=#|$)/, ''), r.paginate ? firstParams(r.paginate) : null);
-    if (/^\/(?!\/)/.test(u) || /^https?:\/\/[^/?#]+\//i.test(u)) urls.set(u, (urls.get(u) ?? true) && !!r.lo);
-  }
-  return [...urls].map(([url, lo]) => ({ url, lo }));
-}
-
-/** The origins literal `src`s name (`https://api.example.com/…`), of resources and streams: the page preconnects to them. */
-export function preconnects(resources: ResourceDef[], syncs: SyncDef[]): string[] {
-  const out = new Set<string>();
-  for (const { src } of [...resources, ...syncs]) {
-    const m = typeof src[0] === 'string' && /^https?:\/\/[^/?#]+/i.exec(src[0]);
-    if (m) out.add(m[0]);
-  }
-  return [...out];
-}
 
 /** an API's `signIn` in the page's language, when it is one of the site's pages (`inLanguage`) */
 export function localSignIn<T extends { to: string }>(s: T, l: CompileOptions['locale']): T {

@@ -93,7 +93,7 @@ interface Case {
 }
 
 const HREF = () => new URL('/article/hello', location.href).href;
-const gen = (draw = true): GeneratedPage => generatePage(compileFixture('d-early', { backend: 'next' }), { format: 'function', todo: 'skip', ...fixtureOpts('d-early'), early: {}, ...(draw ? { draw: true, shareT: true } : {}) });
+const gen = (draw = true): GeneratedPage => generatePage(compileFixture('d-early'), { format: 'function', todo: 'skip', ...fixtureOpts('d-early'), early: {}, ...(draw ? { draw: true, shareT: true } : {}) });
 const box = (gp: GeneratedPage): HTMLElement => {
   const b = document.createElement('div');
   b.innerHTML = /<body>([\s\S]*)<\/body>/.exec(gp.html)![1]!;
@@ -240,7 +240,7 @@ test('a response whose data shows a component\'s script: not drawn; the runtime 
     components: { 'x-fill': '<template data-sn-props="{ v: string }"><div class="fill"></div></template><script>export class XFill { }</script>' } };
   modules['/src/components/x-fill.html.script.js'] = { XFill: class { declare root: Element; declare props: { v: string }; connected() { this.root.textContent = this.props.v; } } };
   try {
-    const gp = generatePage(compileFixture('d-early-cmp', { backend: 'next' }), { format: 'function', todo: 'skip', ...fixtureOpts('d-early-cmp'), early: {}, draw: true, shareT: true });
+    const gp = generatePage(compileFixture('d-early-cmp'), { format: 'function', todo: 'skip', ...fixtureOpts('d-early-cmp'), early: {}, draw: true, shareT: true });
     expect(gp.drawReason).toBeUndefined();
     localStorage.setItem('jwt', 'T0k');
     head(gp, (u) => Promise.resolve(json(BODIES[nameOf(u)])));
@@ -277,7 +277,7 @@ test('a page with an empty queue: a response after the runtime took it is not dr
     apis: { main: { base: '/api', default: true, operations: { 'GET /items/{id}': {} } } },
   };
   try {
-    const gp = generatePage(compileFixture('d-early-flat', { backend: 'next' }), { format: 'function', todo: 'skip', ...fixtureOpts('d-early-flat'), early: {}, draw: true, shareT: true });
+    const gp = generatePage(compileFixture('d-early-flat'), { format: 'function', todo: 'skip', ...fixtureOpts('d-early-flat'), early: {}, draw: true, shareT: true });
     expect(gp.drawReason).toBeUndefined();
     expect(gp.early?.early).toEqual(['item']);
     const href = () => new URL('/item/2', location.href).href;
@@ -322,7 +322,7 @@ test('an optional token\'s embedded operation, signed in: requested early with t
   };
   const placed: Element[] = [];
   try {
-    const gp = generatePage(compileFixture('d-early-so', { backend: 'next', embed: true, origins: ['https://api.example.com'] }), { format: 'function', todo: 'skip', ...fixtureOpts('d-early-so'), early: {}, draw: true, shareT: true });
+    const gp = generatePage(compileFixture('d-early-so', { embed: true, origins: ['https://api.example.com'] }), { format: 'function', todo: 'skip', ...fixtureOpts('d-early-so'), early: {}, draw: true, shareT: true });
     expect(gp.drawReason).toBeUndefined();
     expect(gp.early?.early).toEqual(['articles']);
     // the server's signed-out answer in the head's placeholder
