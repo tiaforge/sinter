@@ -2569,7 +2569,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
             const keys = new Set(sharedKeys);
             out = (await bundleEarly(code, keys, null, `the draw of ${rel}`, [], pageTexts(rel)?.texts ?? null, true)).code;
             for (const k of keys) earlyKeys.get(rel)?.add(k);
-            out = out.replace(/__SN_PKG_(\d+)__/g, (_, i: string) => { const x = from[+i]!; return `import(${JSON.stringify(`./${x.file.split('/').pop()}`)}).then(m=>m[${JSON.stringify(x.name)}])`; });
+            // (from the draw file, which is in the assets folder: `chunkFileNames` may put the chunk elsewhere)
+            const beside = (f: string) => { const x = posix.relative(r.build.assetsDir, f); return x.startsWith('.') ? x : `./${x}`; };
+            out = out.replace(/__SN_PKG_(\d+)__/g, (_, i: string) => { const x = from[+i]!; return `import(${JSON.stringify(beside(x.file))}).then(m=>m[${JSON.stringify(x.name)}])`; });
             draws.set(id, out);
           }
           drawBuilt.set(rel, out);
@@ -3040,7 +3042,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           const link = new RegExp(`[ \\t]*<link rel="modulepreload"[^>]*\\shref="${(base + f).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*>\\n?`).exec(html)?.[0];
           if (!link) continue;
           html = html.replace(link, '');
-          html = html.replace(/[ \t]*<script type="module" fetchpriority="low"/, (t) => link.replace(low, '') + t);
+          // (`data-sn-shared`: a swap to the page, which runs no draw, fetches it beside the page module too)
+          html = html.replace(/[ \t]*<script type="module" fetchpriority="low"/, (t) => link.replace(low, '').replace('<link', '<link data-sn-shared') + t);
         }
         // the dictionary file, which the entry chunk imports first: asked for with the page (the entry would name it only
         // once it is parsed), right after the entry and so before its other modules, after the stylesheets (above); as

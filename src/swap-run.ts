@@ -7,7 +7,7 @@ import { instance } from './runtime/app.js';
 import { vtTypes } from './vt-types.js';
 import { KEPT, type Prepared, type SwapState, back, entry, track } from './swap.js';
 import { ATTR, KEY, PENDING_MAX, ident } from './transition.js';
-import { SHARED } from './runtime/flags.js';
+import { DRAW, SHARED } from './runtime/flags.js';
 
 /** how long a swap's reveal waits for the page's first responses, for a morph whose element renders from them */
 export const REVEAL_MAX = 500;
@@ -403,7 +403,8 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
     // module's own copy, so it loads beside it (docs/first-paint.md#own-copies); the page module reports a failure.
     // Fetched, not run (a module preload): the page module runs it after its dictionary file, which a message the
     // module calls as it runs reads (docs/messages.md#the-pages-dictionary)
-    if (SHARED) for (const l of doc.querySelectorAll('link[data-sn-shared][href]')) {
+    // And the modules of a package the page shares with its draw (`DRAW`), which only the page module's code names
+    if (SHARED || DRAW) for (const l of doc.querySelectorAll('link[data-sn-shared][href]')) {
       const u = new URL(l.getAttribute('href')!, final);
       if (u.origin == location.origin) document.head.append(pre[pre.length] = Object.assign(document.createElement('link'), { rel: 'modulepreload', href: u.href }, nonce ? { nonce } : {}));
     }

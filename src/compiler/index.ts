@@ -401,13 +401,14 @@ function drawLines(early: EarlyParts | null, options: Pick<CompileOptions, 'help
   if (!x) return null;
   const d = earlyRender(x.ir as EarlyIR, x.fns);
   const lines = new MappedLines();
-  lines.push(`import { ${[...new Set(['dw', ...d.uses, ...calledByName(x.fns), ...(x.ir.cp ? ['cz'] : [])])].sort().join(', ')} } from '${RUNTIME}/early';`);
+  // (`later`: for a draw with `pkgs`, which are known below; the bundler drops it from the others)
+  lines.push(`import { ${[...new Set(['dw', 'later', ...d.uses, ...calledByName(x.fns), ...(x.ir.cp ? ['cz'] : [])])].sort().join(', ')} } from '${RUNTIME}/early';`);
   importLines(lines, x, options, options.locale?.name ?? early.lang, [...early.fns, ...x.fns, ...pageFns], pkgs);
   lines.push('');
   // helpers the server runs, called by the draw: their results in the page (early.ts `cz`)
   if (x.ir.cp) lines.push(`const [$cw, $cq] = cz(${JSON.stringify(x.ir.cp)});`);
   // a package's helpers: the draw starts once they are there (without them the page module renders the page)
-  if (pkgs.length) lines.push(`let ${pkgs.map((p) => p.local).join(', ')};`, `Promise.all([${pkgs.map((_, i) => `__SN_PKG_${i}__`).join(', ')}]).then((p) => { [${pkgs.map((p) => p.local).join(', ')}] = p; start(); }, () => {});`);
+  if (pkgs.length) lines.push(`let ${pkgs.map((p) => p.local).join(', ')};`, `later(() => Promise.all([${pkgs.map((_, i) => `__SN_PKG_${i}__`).join(', ')}]).then((p) => { [${pkgs.map((p) => p.local).join(', ')}] = p; start(); }, () => {}));`);
   lines.push(`${pkgs.length ? 'const start = () => ' : ''}dw(() => {`, '  const f = [');
   x.fns.forEach((fn) => lines.fn('    ', fn, ',', undefined));
   lines.push('  ];', `  return { ir: ${JSON.stringify({ dr: x.ir.dr })}, scopes: ${d.scopes}, render: ${d.render} };`, '});');

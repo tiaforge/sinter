@@ -472,6 +472,13 @@ function draw(d: DrawPage, P: Prefetched, base: any, doc: Document): void {
   }
 }
 
+/**
+ * a draw that calls a package's helper: `f`, which loads the package, once the first frame is on the screen. On a repeat
+ * visit all of it is in the browser's cache, and the package would run before that frame (its page module may have
+ * mounted by then, and nothing is left to draw)
+ */
+export const later = (f: () => void): void => { requestAnimationFrame(() => setTimeout(() => { if (!prefetched()?.m) f(); })); };
+
 /** whether no token is stored under `k` (`s`: `l`ocal or `s`ession storage): the resources that need it are loaded, empty, at mount */
 export const $so = (s: 'l' | 's', k: string): boolean => token({ s, k, h: '', p: '' }) == null;
 

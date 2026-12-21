@@ -178,9 +178,13 @@ test('a package\'s helper over drawn data: drawn, from a chunk of the package\'s
   expect(pageCode).toContain(`./${chunk}`);
   expect(pageCode).not.toContain(MARKDOWN);
   // the draw waits for it: asked for before the page module, at the usual priority
-  expect(html).toMatch(new RegExp(`<link rel="modulepreload" crossorigin href="/assets/${chunk}">\\s*<script type="module"`));
+  expect(html).toMatch(new RegExp(`<link data-sn-shared rel="modulepreload" crossorigin href="/assets/${chunk}">\\s*<script type="module"`));
   // the module that named the exports is not in the build
   expect(readdirSync(join(o, 'assets')).filter((f) => /draw-packages/.test(f))).toEqual([]);
+  // chunks in a folder of their own: found from the draw file
+  await headOf('pkg-js', PKG, undefined, { rollupOptions: { output: { chunkFileNames: 'js/[name]-[hash].js' } } });
+  const at = /import\("\.\.\/(js\/drawn-[\w-]+\.js)"\)/.exec(filesOf(join(dir, 'pkg-js')).draw)![1]!;
+  expect(readFileSync(join(dir, 'pkg-js', at), 'utf8')).toContain(MARKDOWN);
 }, 60_000);
 
 test('a package\'s helper over drawn data, where the draw cannot have it: no draw (what it renders at mount would move what the draw rendered)', async () => {

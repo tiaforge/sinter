@@ -441,7 +441,8 @@ The page script takes the drawn data at mount, as data: it sends no second reque
 the nodes the draw rendered. A response that is not 2xx, or one that arrives after the page script
 mounted, is not drawn. Your own helpers are drawn, and bundled into the draw file. A helper a package
 provides (`md.parse`, a re-export from `node_modules`) is drawn too: the modules it needs go into a
-chunk of their own, which the draw and the page script both import, so they are fetched and run once.
+chunk of their own, which the draw (once the first frame has painted) and the page script both import, so
+they are fetched and run once.
 That cannot be when your config splits chunks itself (`build.rollupOptions.output`), or when the package's
 code imports parts of sinter's runtime; the page then has no draw, since what the helper renders
 at mount would move what the draw rendered after it (an article's body above its comments).

@@ -21,6 +21,9 @@ may arrive before them.
 
 A helper a package provides is drawn from outside the draw file: the package's modules it reaches go into a chunk of
 their own (a `codeSplitting` group), which the page module imports and the draw `import()`s, so it is fetched and run once.
+The draw does so after the first frame (`later`): on a repeat visit the package would otherwise run before it (FCP +36 ms).
+A swap to the page fetches the chunk beside the page module (`<link data-sn-shared>`), or it would find it one round trip
+later (+215 ms).
 Where that cannot be (the config splits chunks, the package's code shares sinter's runtime) a page whose helper reads
 drawn data gets no draw (what it fills at mount would move what the draw rendered after it).
 
