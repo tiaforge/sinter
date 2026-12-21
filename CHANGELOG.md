@@ -79,8 +79,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - With [swaps](docs/navigation.md#before-the-click) on, the next page is prepared before the click. While the pointer
   rests on a link (or it has focus, or a press starts), its HTML, scripts, stylesheets and data are requested side by
   side; what is missing at the click is requested then. In the RealWorld example, with the CPU slowed 4× on a 150 ms
-  connection, the article is shown about 320 ms after the click instead of 840 ms, and the profile 115 ms instead of
-  640 ms (hovering for 200 ms first). So the server sees a `GET` for pages that are then not opened:
+  connection, the article is shown about 310 ms after the click instead of 840 ms, and the profile about 125 ms instead
+  of 650 ms (hovering for 200 ms first). So the server sees a `GET` for pages that are then not opened:
   a page whose `GET` has an effect opts out with `<html data-sn-prefetch="off">`, an app with
   `sinter({ prefetch: { html: false } })`.
 - The early script builds no `Intl` formatter for a date style on a page in one language (above). The first formatter
