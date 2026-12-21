@@ -74,3 +74,16 @@ Measured in next, not ported to main yet (in order of expected gain):
 
 At high priority the async file arrives and runs before the first paint. The last row ships: the shared head holds only
 the `drawn` hook; each draw file bundles `dw` and the renderer's parts it calls (~4 KB gzip, async).
+
+Tried on top of the async draw (5 runs, vs main 6857f44), both dropped:
+
+| variant | home shown | profile shown | article shown | FCP |
+|---|---:|---:|---:|---:|
+| async draw (shipped) | −131 | −149 | −8 | +8 |
+| + the spike's early-request scripts before `sinter-head` | −129 | −153 | −21 | +12..+20 |
+| + the article body drawn (package helpers allowed in the draw) | −124 | −143 | **+133** | ±0..+12 |
+
+The early-request script gains nothing now that the page's head runs early anyway. The article's draw file (28 KB gzip)
+holds a second copy of the markdown parser, which the page module also loads (page JS 57.6 → 85.5 KB): on 1.6 Mbps the
+two compete and the body shows later. To draw it, the draw would have to share the parser's chunk with the page module
+(an ES module draw that imports it), or the page module would have to take the parser from the draw.
