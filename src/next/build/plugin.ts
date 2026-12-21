@@ -174,13 +174,13 @@ export function rtSideEffects(pkg: string = PKG()): Set<string> {
  * (`lazy`, lazy-build.ts); the retry policies an app's config module configures (`retry`) and the WebSocket transport it
  * picks (`ws`). Under the next back end they are the next runtime's.
  */
-/** The specifiers `resolveRt` takes (the runtime's modules, the API, `MAIN_RT`'s): kept from an app's aliases. */
+/** The specifiers `resolveRt` takes (the runtime's modules, the API, `PUBLIC_RT`'s): kept from an app's aliases. */
 const OWN = /^(@tiaforge-ui\/sinter(?:\/next\/[a-z][a-z-]*|\/runtime\/(?:components|lazy)|\/retry|\/ws)?)$/;
-const MAIN_RT: Record<string, string> = { [`${SELF}/runtime/components`]: 'components', [`${SELF}/runtime/lazy`]: 'lazy', [`${SELF}/retry`]: 'retry', [`${SELF}/ws`]: 'ws' };
+const PUBLIC_RT: Record<string, string> = { [`${SELF}/runtime/components`]: 'components', [`${SELF}/runtime/lazy`]: 'lazy', [`${SELF}/retry`]: 'retry', [`${SELF}/ws`]: 'ws' };
 
 /** The module a specifier resolves to under the next back end: a runtime module, or the app-facing API; else null. */
 export function resolveRt(id: string, effects: Set<string>): { id: string; moduleSideEffects: boolean } | null {
-  const name = id === SELF ? 'api' : id.startsWith(RT) ? id.slice(RT.length) : MAIN_RT[id] ?? null;
+  const name = id === SELF ? 'api' : id.startsWith(RT) ? id.slice(RT.length) : PUBLIC_RT[id] ?? null;
   const file = name && rtFile(name);
   return file ? { id: file, moduleSideEffects: effects.has(name!) } : null;
 }
@@ -558,9 +558,9 @@ export function nextBackend(deps: NextDeps): NextBackend {
     // the head file's code: the facts, then the early code (and a page load's morph hold, `generateBundle`)
     const headCode = [g.head, g.early?.script].filter(Boolean).join(';') || null;
     if (g.early?.links.length) links.set(rel, g.early.links); else links.delete(rel);
-    if (g.early?.left.length) r?.logger.info(`sinter (backend next): ${rel}: requested by the page's code, not early: ${g.early.left.join('; ')}`);
+    if (g.early?.left.length) r?.logger.info(`sinter: ${rel}: requested by the page's code, not early: ${g.early.left.join('; ')}`);
     const todo = g.todo.join('; ');
-    if (todo && said.get(rel) !== todo) { said.set(rel, todo); r?.logger.warn(`sinter (backend next): ${rel}: not generated yet, left out: ${todo}`); }
+    if (todo && said.get(rel) !== todo) { said.set(rel, todo); r?.logger.warn(`sinter: ${rel}: not generated yet, left out: ${todo}`); }
     // `data-sn-preload`: the chunks' links after `load` (rt/preload.ts), not in <head>; a split page's rest module
     // calls it (`PageCode.late`)
     const later = g.code !== null && !!parts.preload?.length;

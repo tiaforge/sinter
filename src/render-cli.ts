@@ -218,7 +218,7 @@ async function ownModule(sub: string): Promise<Record<string, unknown>> {
   // (paths, not URL objects: a simulated DOM may have replaced the global URL)
   const here = dirname(fileURLToPath(import.meta.url)), ext = import.meta.url.endsWith('.ts') ? '.ts' : '.js';
   // `runtime/<name>` (`components`, `lazy`) are files beside this one; `retry` and `ws` the next back end's, as a build
-  // resolves them (src/next/build/plugin.ts `MAIN_RT`)
+  // resolves them (src/next/build/plugin.ts `PUBLIC_RT`)
   const name = sub.startsWith('runtime/') ? sub.slice('runtime/'.length) : sub == 'retry' || sub == 'ws' ? `next/rt/${sub}` : sub || 'index';
   for (const f of [`${name}${ext}`, `${name}/index${ext}`]) {
     const file = resolve(here, f);

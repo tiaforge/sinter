@@ -361,12 +361,12 @@ imports `@tiaforge-ui/sinter/next/fail` on pages with resources (1.8, as api; 1.
   actions (render()'s busy). Optimistic changes (`o`) and write-through (`ap`): task 1.11, below. `data-sn-retry`
   (phase 2): `r: "<policy>"`; its request (a call: each request it sends, `{ ...policy, ...init }`) carries `retry` and
   a `stop` signal, which a newer `latest` trigger aborts (the waiting write ends; a running try is never aborted).
-- **retry.ts** (phase 2): `@tiaforge-ui/sinter/retry` under the next back end (build/plugin.ts `MAIN_RT`), main's
+- **retry.ts** (phase 2): `@tiaforge-ui/sinter/retry` under the next back end (build/plugin.ts `PUBLIC_RT`), main's
   `retry({ policies, get })` with main's shape (`has`, `wrap(method, url, init, headers, layer, env)`), so render()
   hands over main's policy object. `retry()` puts one `R.wrap` in place (`use()`, after the token's) that sends a request
   through `cfg.retry.wrap(…)` unless its init says `retry: false` (res-refresh.ts's background loads); `L.waiting`
   counts requests waiting between tries (render()'s settle). The probe is `cfg.sessionProbe`.
-- **ws.ts** (phase 4): `@tiaforge-ui/sinter/ws` under the next back end (build/plugin.ts `MAIN_RT`), main's
+- **ws.ts** (phase 4): `@tiaforge-ui/sinter/ws` under the next back end (build/plugin.ts `PUBLIC_RT`), main's
   `webSocketTransport({ protocols, decode })` and `decodeMessage`, the same behaviour: a `Transport` an app's
   `configure({ transport })` returns, which sync.ts drives as its EventSource. The stream URL resolves against env.ts's
   `href` (main's: `envOf(config)`), so a page that uses it carries no module of main's.

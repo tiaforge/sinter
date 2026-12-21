@@ -71,7 +71,7 @@ export function fontWeightPlugin(): Plugin {
         });
         if (!w.fonts || w.fonts <= w.script + w.data) continue;
         const kb = (n: number) => `${(n / 1000).toFixed(1)} kB`;
-        c.logger.warn(`sinter (backend next): ${o.fileName}: its font preloads (${w.preloads.join(', ')}) weigh ${kb(w.fonts)}, more than the page's scripts and data (${kb(w.script)} + ${kb(w.data)} gzip): they compete with its first render. Without \`fonts.preload\` the faces load after the page, its text painted in fitted fallbacks meanwhile (docs/first-paint.md#fonts-after-the-load)`);
+        c.logger.warn(`sinter: ${o.fileName}: its font preloads (${w.preloads.join(', ')}) weigh ${kb(w.fonts)}, more than the page's scripts and data (${kb(w.script)} + ${kb(w.data)} gzip): they compete with its first render. Without \`fonts.preload\` the faces load after the page, its text painted in fitted fallbacks meanwhile (docs/first-paint.md#fonts-after-the-load)`);
       }
     },
   };

@@ -77,7 +77,7 @@ export function cspPlugin(option?: CspOption): Plugin {
         a.source = withAutoMeta(text(a.source), autoPolicy(hashes, scriptOrigins(html), option?.script));
         added++;
       }
-      if (handlers.length) c.logger.info(`sinter (backend next): no CSP <meta> added to ${handlers.join(', ')}: a hash cannot allow an inline event handler or a javascript: URL. Move it into a script (data-sn-on-* or addEventListener). docs/security.md#content-security-policy`);
+      if (handlers.length) c.logger.info(`sinter: no CSP <meta> added to ${handlers.join(', ')}: a hash cannot allow an inline event handler or a javascript: URL. Move it into a script (data-sn-on-* or addEventListener). docs/security.md#content-security-policy`);
       // the app's own _headers: its policies on the pages, with their hashes
       const merged = headers && pages.length ? withHeadersHashes(headers, pages, (d) => kept.add(`_headers (${d})`)) : null;
       if (merged !== null) {
@@ -90,8 +90,8 @@ export function cspPlugin(option?: CspOption): Plugin {
         metas ? `${metas} page(s)' own CSP <meta> got their hashes` : '',
         merged !== null ? "the policies in _headers got the pages' hashes" : '',
       ].filter(Boolean).join('; ');
-      if (done || pages.length) c.logger.info(`sinter (backend next): CSP: ${done || 'no policy changed'}. A policy your server sends with script-src or default-src must allow the inline scripts by hash: ${CSP_DIR}/csp.json (sinter-axum, Sinter.AspNetCore); the hashes change with the pages. docs/security.md#content-security-policy`);
-      if (kept.size) c.logger.info(`sinter (backend next): left as they are, as 'unsafe-inline' allows the inline scripts there (a hash would turn it off): ${[...kept].join(', ')}`);
+      if (done || pages.length) c.logger.info(`sinter: CSP: ${done || 'no policy changed'}. A policy your server sends with script-src or default-src must allow the inline scripts by hash: ${CSP_DIR}/csp.json (sinter-axum, Sinter.AspNetCore); the hashes change with the pages. docs/security.md#content-security-policy`);
+      if (kept.size) c.logger.info(`sinter: left as they are, as 'unsafe-inline' allows the inline scripts there (a hash would turn it off): ${[...kept].join(', ')}`);
     },
   };
 }

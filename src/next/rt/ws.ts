@@ -1,5 +1,5 @@
 // The WebSocket transport for <sn-sync> on the next back end (`@tiaforge-ui/sinter/ws` resolves here,
-// src/next/build/plugin.ts `MAIN_RT`; main's src/ws.ts, the same options and behaviour). Opt in from the config module:
+// src/next/build/plugin.ts `PUBLIC_RT`; main's src/ws.ts, the same options and behaviour). Opt in from the config module:
 //   configure({ transport: (url) => url.startsWith('/ws/') ? webSocketTransport() : undefined })
 // The stream URL stays an http(s) URL in the HTML (the compiler's URL rules apply); the transport opens it as ws(s),
 // resolved against the page's URL (env.ts `href`, render()'s in tests). Server to client only: actions still go over
