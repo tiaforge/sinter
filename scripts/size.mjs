@@ -199,9 +199,13 @@ const entries = {
 // more pages) went into one `vendor` chunk (fewer files per page: RealWorld 3 instead of 4-7; Caley contacts' content
 // shown ~1137 to ~768 ms cold at 4x CPU / 1.6 Mbps): a page now also loads the shared modules a sibling page uses. The
 // article to 57.625 KB (58,955 B), the multilingual status page to 9.875 KB (10,005 B)
+// Raised on 2026-12-21, when a page's early requests drew the data they read before the page module (the draw,
+// docs/first-paint.md#the-draw; RealWorld's home and profile content shown ~140 ms sooner, cold at 4x CPU / 1.6 Mbps):
+// the article, which RealWorld does not draw, loads the shared head's hook for the pages that are drawn and the page
+// module's take of what they drew (`DRAW`, off in a build without a draw). The article to 57.875 KB (59,197 B)
 const BUDGET = {
   'multilingual de/status': 9.875 * 1024, 'multilingual de/status, html': 0.875 * 1024,
-  minimal: 8.375 * 1024, 'minimal, swaps': 10.375 * 1024, 'realworld article': 57.625 * 1024,
+  minimal: 8.375 * 1024, 'minimal, swaps': 10.375 * 1024, 'realworld article': 57.875 * 1024,
   'minimal, link': 9 * 1024, 'minimal, token': 9.625 * 1024, 'minimal, token, early': 1.875 * 1024, 'realworld early, shared': 3.375 * 1024,
 };
 let failed = false;

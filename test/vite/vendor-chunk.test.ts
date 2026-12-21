@@ -27,9 +27,10 @@ const page = (body: string) => `<!doctype html><html lang="en"><head><meta chars
 <section data-sn-state="{ open: false }"><button data-sn-on-click="open = !open">t</button><p data-sn-show="open">x</p></section></body></html>`;
 const PAGES = ['a', 'b', 'c'];
 
+// (no draw: it would render `wide(d.n)` early, which bundles the package into a's and b's early scripts)
 async function run(out: string, options: SinterOptions = {}, rollupOptions: object = {}) {
   const dir = join(root, out);
-  await build({ root, logLevel: 'silent', plugins: [sinter({ lazy: ['pkg-lazy'], swap: true, ...options })], resolve: { alias }, build: { outDir: dir, emptyOutDir: true, minify: false, rollupOptions: { input: PAGES.map((n) => join(root, `${n}.html`)), ...rollupOptions } } });
+  await build({ root, logLevel: 'silent', plugins: [sinter({ lazy: ['pkg-lazy'], swap: true, firstPaint: { draw: false }, ...options })], resolve: { alias }, build: { outDir: dir, emptyOutDir: true, minify: false, rollupOptions: { input: PAGES.map((n) => join(root, `${n}.html`)), ...rollupOptions } } });
   const read = (f: string) => readFileSync(join(dir, f), 'utf8');
   const js = readdirSync(join(dir, 'assets')).filter((f) => f.endsWith('.js'));
   /** a page's HTML, and its scripts: the files it names and every chunk they import statically */

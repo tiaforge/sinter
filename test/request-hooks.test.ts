@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { changesRequests } from '../src/project.js';
+import { changesRequests, changesResponses } from '../src/project.js';
 
 const IMPORTS = "import { configure, onUnauthorized, header } from '@tiaforge-ui/sinter';\n";
 const changes = (body: string) => changesRequests(IMPORTS + body);
@@ -112,5 +112,28 @@ export { quiet as alsoQuiet };
     expect(changesRequests(`${IMPORTS}import { alsoQuiet } from './lib/hooks.ts';\nconfigure({ request: [alsoQuiet] })`, config, root)).toBe(false);
     expect(changesRequests(`${IMPORTS}import { signed } from './lib/hooks.ts';\nconfigure({ request: [signed] })`, config, root)).toBe(true);
     expect(changesRequests(`${IMPORTS}import { missing } from './lib/hooks.ts';\nconfigure({ request: [missing] })`, config, root)).toBe(true);
+  });
+});
+
+// Whether a response the page takes may differ from the one the server sent (`changesResponses`): the early file's draw
+// reads an early response as is (docs/first-paint.md#the-draw), so only with no middleware but `onUnauthorized`.
+describe('changesResponses', () => {
+  const resp = (body: string) => changesResponses(IMPORTS + body);
+  test('no request list, or only onUnauthorized: no', () => {
+    expect(resp('configure({ retry: 2 })')).toBe(false);
+    expect(resp("configure({ request: [onUnauthorized(() => { location.href = '/login'; })] })")).toBe(false);
+    expect(resp("const request = [onUnauthorized(() => {})];\nconfigure({ request })")).toBe(false);
+    // `header()` changes requests, not responses
+    expect(resp("configure({ headers: [header('X-A', () => '1')] })")).toBe(false);
+  });
+  test('any other middleware, even one that passes the request on: yes', () => {
+    expect(resp('configure({ request: [async (req, next) => { const res = await next(req); return new Response(await res.text()); }] })')).toBe(true);
+    expect(resp('configure({ request: [async (req, next) => next(req)] })')).toBe(true);
+    expect(resp("configure({ request: [onUnauthorized(() => {}), (req, next) => next(req)] })")).toBe(true);
+  });
+  test('a list the build cannot read: yes', () => {
+    expect(resp('configure({ request: [...hooks] })')).toBe(true);
+    expect(resp('configure({ request: hooks })')).toBe(true);
+    expect(resp('let request = [];\nconfigure({ request })')).toBe(true);
   });
 });

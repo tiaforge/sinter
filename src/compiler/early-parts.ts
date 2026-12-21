@@ -26,6 +26,36 @@ import { startOf, strs } from './ir-pieces.js';
  * same rule. Everything else waits for the page module, which takes the rendered DOM over.
  */
 export function earlyParts(cx: Compiler): EarlyParts | null {
+  const first = partsOf(cx, null);
+  if (!first?.drawable?.length || !cx.opts.observe || cx.opts.draw === false) return first ? strip(first) : first;
+  // the draw (docs/first-paint.md#the-draw): the same bindings once more, over the data of the resources the early file
+  // requests, which it renders when their responses arrive, before the page module mounts
+  const draw = partsOf(cx, new Set(first.drawable));
+  if (!draw?.ir.dr || draw.pkgLeft) return strip(first);
+  // a request's resource by name, for the ones the draw reads (the early file hands their data over by URL)
+  const read = (n: string) => !!draw.ir.dr![n];
+  const all = [...(first.ir.res ?? []).map((r, i) => (read(first.resNames![i]!) ? { ...r, n: first.resNames![i]! } : r)), ...first.preRes!.filter(([n]) => read(n)).map(([n, r]) => ({ ...r, n }))];
+  const res = all.length ? all : undefined;
+  return {
+    ...strip(first), ir: { ...first.ir, ...(res ? { res } : {}) },
+    draw: {
+      ir: { roots: draw.ir.roots, templates: draw.ir.templates, dr: draw.ir.dr }, fns: draw.fns, helpers: draw.helpers, namespaces: draw.namespaces,
+      ...(draw.formatters?.length ? { formatters: draw.formatters } : {}), ...(draw.renderers && Object.keys(draw.renderers).length ? { renderers: draw.renderers } : {}),
+    },
+  };
+}
+
+type Parts = EarlyParts & { drawable?: string[]; resNames?: string[]; preRes?: Array<[string, NonNullable<EarlyIR['res']>[number]]>; pkgLeft?: boolean };
+const strip = (p: Parts): EarlyParts => { const { drawable: _d, resNames: _r, preRes: _p, pkgLeft: _k, ...rest } = p; return rest; };
+
+/**
+ * The early parts (`draw` null), or the draw's (`draw`: the resources whose data it has): those resources' data and
+ * status (`loading` false, `error` null, `loadedAt` set) are read at run time, as embedded data is, and rows and
+ * choices over them render; nothing is requested.
+ */
+function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
+  const drawn = draw ?? new Set<string>();
+  const usedDraw = new Set<string>();
   const userHelpers = new Set(cx.opts.helpers.names);
   const BUILTIN = BUILTIN_CALL();
   // for requests: no formatter (their URLs and `when`s stay as before)
@@ -43,6 +73,7 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
   // `.error` and `.loadedAt`): not embedded, `each` or `call`, and a `when` the early file can evaluate. With `cache`, only in a tab
   // that has cached nothing (the early file checks): cached rows would be there at mount
   const pre = predictable(cx);
+  for (const n of drawn) pre.delete(n);
   // embedded resources whose status at mount the build knows (`$meta.<name>.loading`, `.error`, `.loadedAt`): the embedded
   // payload is their first load (`loadedAt` the mount's time; a `file:` or `content:` constant's null), nothing loads at
   // mount and nothing failed. Not with `when` (falsy at mount, the payload is not stored), `paginate` (a `model` page
@@ -55,9 +86,11 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
     // with embedded or predictable data, any resource: one the early file cannot tell throws when it is read, which leaves
     // that binding to the page module (`($url.feed ? feed : articles)`)
     const r = /^\$r\.([^.]+)/.exec(d);
+    if (r && drawn.has(r[1]!)) { usedDraw.add(r[1]!); return true; }
     if (r) { if (!embedded.size && !(status && pre.size)) return false; if (embedded.has(r[1]!)) usedEmb.add(r[1]!); return true; }
     // a status field, or the whole status (a `data-sn-let` of it); another resource's throws early
     const mt = /^\$meta\.([^.]+)(?:\.([^.]+))?$/.exec(d);
+    if (mt && drawn.has(mt[1]!)) { usedDraw.add(mt[1]!); return mt[2] === undefined || ['loading', 'error', 'loadedAt'].includes(mt[2]); }
     if (mt) {
       if (!status) return false;
       // an embedded one: its data is read with the status (an empty placeholder throws early, and the page module loads it)
@@ -228,8 +261,8 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
   // a binding over a resource without data is early only when it reads a status the early file knows (a loading branch):
   // anything else of it reads data that is not there yet
   // (with embedded data on the page, as before: a binding may name another resource, which throws only if it is read,
-  // `$url.feed ? feed : articles`)
-  const statusOnly = (deps: string[]) => embedded.size > 0 || !deps.some((d) => { const r = /^\$r\.([^.]+)/.exec(d); return r && !embedded.has(r[1]!); })
+  // `$url.feed ? feed : articles`; so too with the draw's data, where a resource not drawn reads as it is at mount)
+  const statusOnly = (deps: string[]) => embedded.size > 0 || drawn.size > 0 || !deps.some((d) => { const r = /^\$r\.([^.]+)/.exec(d); return r && !embedded.has(r[1]!); })
     || deps.some((d) => { const m = /^\$meta\.([^.]+)/.exec(d); return !!m && pre.has(m[1]!); });
   /**
    * A use of a component with a script (its `cmp` binding, `[class, props, keys]`): the component, and its props as a
@@ -261,8 +294,8 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
       if (n.type !== 'MemberExpression' || n.object.type !== 'MemberExpression' || n.object.computed || n.object.object.type !== 'Identifier' || n.object.object.name !== '$') return false;
       const kind = n.object.property.name, name = n.computed ? (n.property.type === 'Literal' ? n.property.value : null) : n.property.name;
       if (typeof name !== 'string') return false;
-      if (kind === '$r') return !embedded.has(name) && !pre.has(name);
-      if (kind === '$meta') return !fixed.has(name) && !pre.has(name);
+      if (kind === '$r') return !embedded.has(name) && !pre.has(name) && !drawn.has(name);
+      if (kind === '$meta') return !fixed.has(name) && !pre.has(name) && !drawn.has(name);
       return false;
     };
     const must = (n: any): boolean => {
@@ -296,10 +329,24 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
   // file knows); one whose every call of such a helper is one the server runs is (`$.$q`, compute.ts): its result is
   // in the page or the let is `undefined`, early as at mount
   const deps = (b: Binding) => { const d = strs(b.d); return cx.fns[b.f!]!.includes('$.$z(') ? d : d.filter((x) => !x.startsWith('$lz.')); };
+  // the draw calls no helper a package provides (a namespace or a re-export of one, `md.parse`): that would put the
+  // package in the page's early file, which blocks the parser; the page module renders those bindings
+  const bare = (m: string) => !isContentNsModule(m) && (/[\\/]node_modules[\\/]/.test(m) || (!/^[./\0]/.test(m) && !/^[A-Za-z]:/.test(m)));
+  const { from = {}, namespaces: nss } = cx.opts.helpers;
+  const pkg = drawn.size ? [...cx.opts.helpers.names.filter((n) => from[n] && bare(from[n]!.module)),
+    ...Object.entries(nss).flatMap(([ns, v]) => v.members.filter((m) => bare(v.from?.[m]?.module ?? v.module)).map((m) => nsLocal(ns, m)))] : [];
+  // one such binding over drawn data, left to the page module, would move what the draw rendered after it when it fills at
+  // mount (an article's body above its comments): then the page has no draw (`pkgLeft`)
+  let pkgLeft = false;
+  const fromPkg = (code: string, d: string[]) => {
+    if (!pkg.length || !pkg.some(namesIn(code, pkg))) return false;
+    if (d.some((x) => drawn.has(/^\$(?:r|meta)\.([^.]+)/.exec(x)?.[1] ?? ''))) pkgLeft = true;
+    return true;
+  };
   const value = (b: Binding) => !b.e && b.f !== undefined && statusOnly(deps(b)) && known(deps(b)) && !late(cx.fns[b.f]!) && !cx.painted.has(b) && !alwaysThrows(cx.fns[b.f]!)
-    && !cx.fns[b.f]!.includes('$.$z(');
+    && !cx.fns[b.f]!.includes('$.$z(') && !fromPkg(cx.fns[b.f]!, deps(b));
   // a component's early renderer, where the use's props are known early: it fills the root, and the instance adopts it
-  const eligible = (b: Binding) => (['text', 'attr', 'class', 'style', 'show', 'model', 'if', ...(embedded.size ? ['for', 'ch'] : [])].includes(b.k)
+  const eligible = (b: Binding) => (['text', 'attr', 'class', 'style', 'show', 'model', 'if', ...(embedded.size || drawn.size ? ['for', 'ch'] : [])].includes(b.k)
     || (b.k === 'cmp' && !!cmpOf(b)?.file.earlyDefault)) && value(b);
   /** the early renderers the page's early file imports: by local name, the module */
   const renderers: Record<string, string> = {};
@@ -312,8 +359,8 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
     const c = cmpOf(b);
     if (!c || c.file.early || !c.file.scriptFilled) return;
     // (asked without what `known` notes of the reads: nothing of this binding goes into the early file)
-    const emb = [...usedEmb], url = readsUrl, early = value(b);
-    usedEmb.clear(); emb.forEach((n) => usedEmb.add(n)); readsUrl = url;
+    const emb = [...usedEmb], dr = [...usedDraw], url = readsUrl, early = value(b);
+    usedEmb.clear(); emb.forEach((n) => usedEmb.add(n)); usedDraw.clear(); dr.forEach((n) => usedDraw.add(n)); readsUrl = url;
     if (!early) return;
     // reported at the use's tag (the binding's site is the component's root)
     const root = cx.fnAt[b.f!]?.el, host = (root && cx.useOf.get(root)?.host) ?? root;
@@ -331,7 +378,7 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
     // rows is the page module's either way
     const defs = names.map((n) => cx.resources.find((r) => r.name === n));
     // (one that needs a token may be loaded at mount: signed out)
-    if (!names.length || defs.some((d) => !d || embedded.has(d.name) || d.each || d.call || cx.needsToken.has(d.name))) return false;
+    if (!names.length || defs.some((d) => !d || embedded.has(d.name) || drawn.has(d.name) || d.each || d.call || cx.needsToken.has(d.name))) return false;
     const data = Object.fromEntries(defs.map((d) => [d!.name, d!.key || d!.ls ? [] : null]));
     const code = cx.fns[b.f!]!;
     return shows(code, names, { loading: true }, [], data) === false && shows(code, names, { loading: false }, [], data) === false;
@@ -411,7 +458,8 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
   const list = (defs: NodeDef[]): NodeDef[] => {
     // a dialog's bindings wait until it opens (as in the runtime): nothing of a closed dialog is painted
     const bs = defs.map((nd) => (nd.dl || cx.lateNodes.has(nd) ? [] : nd.b.filter(eligible).filter((b) => !closedAtMount(b)).filter((b) => !(closedByState(b) || closedAsWritten(b)) || !(left = true))));
-    for (const nd of defs) if (!nd.dl && !cx.lateNodes.has(nd)) for (const b of nd.b) unrendered(b);
+    // (reported once: by the early parts, not again by the draw's)
+    if (!draw) for (const nd of defs) if (!nd.dl && !cx.lateNodes.has(nd)) for (const b of nd.b) unrendered(b);
     const keep = new Map<number, number>();
     defs.forEach((nd, i) => { if (nd.state !== undefined || bs[i]!.length) keep.set(i, keep.size); });
     if (defs === cx.roots) rootKeep = keep;
@@ -473,12 +521,16 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
     return { a: i };
   };
   const res: NonNullable<EarlyIR['res']> = [];
+  // by request, its resource; and the requests of preloaded resources, which only a draw that reads them sends (below)
+  const resNames: string[] = [], preRes: Array<[string, NonNullable<EarlyIR['res']>[number]]> = [];
   let url = false;
-  for (const def of cx.resources) {
+  // the draw requests nothing: the early parts' requests bring its data
+  if (!draw) for (const def of cx.resources) {
     // embedded signed out (`so`): requested early with the token, when one is stored (`r`: not without one)
     if (def.call || def.each || (def.data != null && !def.so) || !def.src.length || !knownReq(strs(def.deps))) continue;
     // a URL the HTML preloads (see injectScript) leaves earlier than this file runs
-    if (preloaded(cx, def) || loadsLate(cx, def.name)) continue;
+    const pl = preloaded(cx, def);
+    if (loadsLate(cx, def.name) || (pl && !pre.has(def.name))) continue;
     // another origin only when listed in `origins` (the runtime's allowlist, known at build time)
     const where = earlyOrigin(cx, def.src);
     if (!where) continue;
@@ -489,9 +541,13 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
     // its `when` is false when the page starts (`startsFalse`): the early script would not send the request (`q` sends
     // only where `u()` is truthy), nor does the page module at mount; it requests it when the state lets it
     if (def.when != null && startsFalse(cx.fns[def.when]!)) { left = true; continue; }
+    const entry = (): NonNullable<EarlyIR['res']>[number] => ({ src: def.src.map((x) => (typeof x === 'number' ? fn(cx.fns[x]!) : x)), ...(def.when != null ? { when: fn(cx.fns[def.when]!) } : {}), scope, ...(def.paginate ? { q: firstParams(def.paginate) } : {}), ...(def.paginate && start != null ? { sp: startOf(def.paginate, fn(cx.fns[start]!)) } : {}), ...(def.lo ? { lo: 1 as const } : {}), ...(where === 'listed' ? { xo: 1 as const } : {}), ...(settings(def.name)), ...(cx.needsToken.has(def.name) || def.so ? { r: 1 as const } : {}) });
+    // a preloaded one: requested early only for a draw that reads it (the request takes the preload's response)
+    if (pl) { preRes.push([def.name, entry()]); continue; }
     reads.push(...strs(def.deps));
     url ||= codes.some((c) => c.includes('$url'));
-    res.push({ src: def.src.map((x) => (typeof x === 'number' ? fn(cx.fns[x]!) : x)), ...(def.when != null ? { when: fn(cx.fns[def.when]!) } : {}), scope, ...(def.paginate ? { q: firstParams(def.paginate) } : {}), ...(def.paginate && start != null ? { sp: startOf(def.paginate, fn(cx.fns[start]!)) } : {}), ...(def.lo ? { lo: 1 as const } : {}), ...(where === 'listed' ? { xo: 1 as const } : {}), ...(settings(def.name)), ...(cx.needsToken.has(def.name) || def.so ? { r: 1 as const } : {}) });
+    res.push(entry());
+    resNames.push(def.name);
   }
   if (!roots.some((n) => n.b.length) && !res.length && !cx.guard) {
     // nothing to run early. Where that is only because the build left out what would do nothing, the page keeps an early
@@ -554,7 +610,12 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
   if ((url || readsUrl) && arrays.length) ir.urlArrays = arrays;
   // an app that sets no locale: the page's literal `<html lang>`, for the formatters and `$locale` (`$lang`)
   const lang = ownLang(cx);
-  return { ir, fns, helpers, namespaces, ...(formatters.length ? { formatters } : {}), ...(Object.keys(renderers).length ? { renderers } : {}), ...(lang ? { lang } : {}) };
+  if (usedDraw.size) ir.dr = Object.fromEntries([...usedDraw].map((n) => { const d = cx.resources.find((r) => r.name === n)!; return [n, { select: d.select ?? null, ...(d.key || d.ls ? { ls: 1 as const } : {}) }]; }));
+  const out = { ir, fns, helpers, namespaces, ...(formatters.length ? { formatters } : {}), ...(Object.keys(renderers).length ? { renderers } : {}), ...(lang ? { lang } : {}) };
+  if (draw) return pkgLeft ? { ...out, pkgLeft } : out;
+  // the resources a draw can have the data of: the ones requested early whose state at mount is predictable, and preloaded ones
+  const can = predictable(cx), drawable = [...resNames, ...preRes.map(([n]) => n)].filter((n) => can.has(n) && !cx.needsToken.has(n));
+  return { ...out, resNames, preRes, drawable, ...(pkgLeft ? { pkgLeft } : {}) };
 }
 
 /**

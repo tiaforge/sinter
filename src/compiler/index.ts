@@ -207,6 +207,8 @@ function lazyScripts(parts: CompiledParts, options: CompileOptions): string {
 function setEarly(out: CompileResult, early: EarlyParts | null, options: CompileOptions, pageFns?: readonly string[]) {
   const lines = earlyLines(early, options, pageFns);
   out.early = lines && lines.text();
+  const draw = drawLines(early, options, pageFns)?.text();
+  if (draw) out.earlyDraw = draw; else delete out.earlyDraw;
   const map = lines && options.sourcemap ? lines.map(early?.sources) : null;
   if (map) out.earlyMap = map; else delete out.earlyMap;
 }
@@ -236,7 +238,7 @@ export function earlyRequests(res: NonNullable<EarlyIR['res']>, as: EarlyIR['as'
     for (const p of r.src) if (typeof p === 'number') vals[p] = `f[${p}](${s})`;
     let u = requestUrl(r.src, vals, r.q, r.sp ? { ...r.sp, code: `f[${r.sp.f}](${s})` } : undefined, uses);
     if (r.when != null) u = `f[${r.when}](${s}) && ${u}`;
-    const args = [`() => ${u}`, r.a != null ? `a[${r.a}]` : '', r.r ? '1' : '', r.lo ? '1' : ''];
+    const args = [`() => ${u}`, r.a != null ? `a[${r.a}]` : '', r.r ? '1' : '', r.lo ? '1' : '', r.n != null ? JSON.stringify(r.n) : ''];
     while (args.at(-1) === '') args.pop();
     return `q(${args.map((x) => x || '0').join(', ')})`;
   });
@@ -274,6 +276,61 @@ export function earlyPage(early: EarlyParts): { code: string; uses: string[] } {
   return { code: `{ ir: ${JSON.stringify(ir)}, fns: f, scopes: ${r.scopes}, render: ${r.render}${req ? `, req: ${req.code}` : ''}${extra.map((x) => (x == away ? `, away: (o, b) => ${x}(o, b, $so)` : ', ' + x)).join('')}${own} }`, uses };
 }
 
+/** what an early module imports besides the runtime: the helpers and namespace members its functions call, the components' early renderers, the formatters */
+type Imports = Pick<EarlyParts, 'helpers' | 'namespaces' | 'formatters' | 'renderers'>;
+
+function importLines(lines: MappedLines, x: Imports, options: Pick<CompileOptions, 'helpers' | 'locale' | 'contentNs'>, lang: string | undefined, dateFns: readonly string[]): void {
+  const byModule = new Map<string, string[]>();
+  // each from the module that declares it: past the helpers module and barrels, whose other
+  // exports (a namespace object of every message) would otherwise load before the first paint
+  const add = (mod: string, spec: string) => byModule.set(mod, [...(byModule.get(mod) ?? []), spec]);
+  const as = (o: HelperOrigin, local: string) => (o.name === local ? local : `${o.name} as ${local}`);
+  if (options.helpers.module) for (const h of x.helpers) {
+    const o = options.helpers.from?.[h];
+    add(o?.module ?? options.helpers.module, o ? as(o, h) : h);
+  }
+  for (const [ns, members] of Object.entries(x.namespaces)) {
+    const info = options.helpers.namespaces[ns]!;
+    if (isContentModule(info.module)) { lines.push(contentLines(ns, members, options)); continue; }
+    for (const m of members) {
+      const o = info.from?.[m];
+      add(o?.module ?? info.module, `${o?.name ?? m} as ${ns}$${m}`);
+    }
+  }
+  for (const [mod, specs] of byModule) lines.push(`import { ${specs.join(', ')} } from ${JSON.stringify(mod)};`);
+  // the early renderers of the components whose uses render early (docs/components.md#early-renderers): only this page's
+  for (const [local, mod] of Object.entries(x.renderers ?? {})) lines.push(`import ${local} from ${JSON.stringify(mod)};`);
+  // the built-in formatters the early bindings call, from the package (not the early runtime, which the build shares
+  // between pages): each early file bundles only those it calls, beside the messages module that sets its locale
+  // (in the page's language, when it has one: `$lang`)
+  // (an app that sets no locale: the page's literal `<html lang>`; `$locale` early comes from the page object, `earlyPage`)
+  if (x.formatters?.length) {
+    // a date style in the page's language: read off a table the build writes here, without `Intl` (date-tables.ts);
+    // the styles of the page module's calls too, so both files read the same tables whatever style a call computes
+    const dates = lang && x.formatters.includes('date') ? dateTablesCode(lang, dateFns) : null;
+    lines.push(`import { ${[...x.formatters.filter((f) => !dates || f !== 'date'), ...(lang ? ['$lang'] : []), ...(dates ? ['$dates'] : [])].join(', ')} } from '${RUNTIME}';`);
+    if (lang) lines.push(`$lang(${JSON.stringify(lang)});`);
+    if (dates) lines.push(`const date = $dates(${JSON.stringify(lang)}, ${dates});`);
+  }
+}
+
+/**
+ * The page's draw module (docs/first-paint.md#the-draw): an `async` script after the head scripts, whose renderer the
+ * early runtime runs (`drawn`, early.ts) once the parse has ended and an early request's response is there. Null without one.
+ */
+function drawLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'locale' | 'contentNs'>, pageFns: readonly string[] = []): MappedLines | null {
+  const x = early?.draw;
+  if (!x) return null;
+  const d = earlyRender(x.ir as EarlyIR, x.fns);
+  const lines = new MappedLines();
+  lines.push(`import { ${[...new Set(['drawn', 'dw', ...d.uses])].sort().join(', ')} } from '${RUNTIME}/early';`);
+  importLines(lines, x, options, options.locale?.name ?? early.lang, [...early.fns, ...x.fns, ...pageFns]);
+  lines.push('', 'drawn(() => {', '  const f = [');
+  x.fns.forEach((fn) => lines.fn('    ', fn, ',', undefined));
+  lines.push('  ];', `  return { ir: ${JSON.stringify({ dr: x.ir.dr })}, scopes: ${d.scopes}, render: ${d.render} };`, '}, dw);');
+  return lines;
+}
+
 function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'early' | 'observe' | 'locale' | 'contentNs'>, pageFns: readonly string[] = []): MappedLines | null {
   const observe = !!options.observe;
   const app = options.early?.module ?? null;
@@ -287,41 +344,7 @@ function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'hel
   // the computed keys' guard, where an early function has one (`a[$k(b)]`)
   const keys = !!early && early.fns.some((x) => new RegExp(String.raw`${NAME_START}\$k\(`).test(x));
   lines.push(`import { ${[observe ? 'observe' : simple ? 'run' : 'start', ...(keys ? ['$k'] : []), ...(early ? page!.uses : []), ...(req ? ['requests', ...(app ? ['configured'] : [])] : [])].join(', ')} } from '${RUNTIME}/early';`);
-  const byModule = new Map<string, string[]>();
-  if (early) {
-    // each from the module that declares it: past the helpers module and barrels, whose other
-    // exports (a namespace object of every message) would otherwise load before the first paint
-    const add = (mod: string, spec: string) => byModule.set(mod, [...(byModule.get(mod) ?? []), spec]);
-    const as = (o: HelperOrigin, local: string) => (o.name === local ? local : `${o.name} as ${local}`);
-    if (options.helpers.module) for (const h of early.helpers) {
-      const o = options.helpers.from?.[h];
-      add(o?.module ?? options.helpers.module, o ? as(o, h) : h);
-    }
-    for (const [ns, members] of Object.entries(early.namespaces)) {
-      const info = options.helpers.namespaces[ns]!;
-      if (isContentModule(info.module)) { lines.push(contentLines(ns, members, options)); continue; }
-      for (const m of members) {
-        const o = info.from?.[m];
-        add(o?.module ?? info.module, `${o?.name ?? m} as ${ns}$${m}`);
-      }
-    }
-  }
-  for (const [mod, specs] of byModule) lines.push(`import { ${specs.join(', ')} } from ${JSON.stringify(mod)};`);
-  // the early renderers of the components whose uses render early (docs/components.md#early-renderers): only this page's
-  for (const [local, mod] of Object.entries(early?.renderers ?? {})) lines.push(`import ${local} from ${JSON.stringify(mod)};`);
-  // the built-in formatters the early bindings call, from the package (not the early runtime, which the build shares
-  // between pages): each early file bundles only those it calls, beside the messages module that sets its locale
-  // (in the page's language, when it has one: `$lang`)
-  // (an app that sets no locale: the page's literal `<html lang>`; `$locale` early comes from the page object, `earlyPage`)
-  const lang = options.locale?.name ?? early?.lang;
-  if (early?.formatters?.length) {
-    // a date style in the page's language: read off a table the build writes here, without `Intl` (date-tables.ts);
-    // the styles of the page module's calls too, so both files read the same tables whatever style a call computes
-    const dates = lang && early.formatters.includes('date') ? dateTablesCode(lang, [...early.fns, ...pageFns]) : null;
-    lines.push(`import { ${[...early.formatters.filter((f) => !dates || f !== 'date'), ...(lang ? ['$lang'] : []), ...(dates ? ['$dates'] : [])].join(', ')} } from '${RUNTIME}';`);
-    if (lang) lines.push(`$lang(${JSON.stringify(lang)});`);
-    if (dates) lines.push(`const date = $dates(${JSON.stringify(lang)}, ${dates});`);
-  }
+  if (early) importLines(lines, early, options, options.locale?.name ?? early.lang, [...early.fns, ...(early.draw?.fns ?? []), ...pageFns]);
   lines.push('');
   // helpers the server runs, called early: their results in the page (early.ts `cz`)
   if (early?.ir.cp) lines.push(`const [$cw, $cq] = cz(${JSON.stringify(early.ir.cp)});`);

@@ -412,6 +412,37 @@ nothing: with such a config nothing of its API is requested early (see above); a
 A resource that only elements inside a `<dialog>` read is preloaded with `fetchpriority="low"` and
 fetched with low priority, so it does not compete with what the visitor sees.
 
+### The draw
+
+A page's draw file renders what reads an early request's data, as soon as the response is there,
+without waiting for the page script. It is an `async` script after the head scripts
+(`<page>-draw-<hash>.js`), so the first paint does not wait for it: the blocking head scripts carry
+only a hook it calls, and the draw runs once the page is parsed. Builds only: `vite dev` has no draw.
+A resource is drawn when it is preloaded or requested
+early and its URL is known before the page script runs; not `call`, `each`, a resource with a
+body, or one whose API needs a token. What the draw renders:
+
+- a binding that reads only drawn or embedded data, `$url`, helpers and constants;
+- of a drawn resource's status, `loading` (false), `error` (null) and `loadedAt`: a loading branch
+  is taken out and the branch over the data rendered; `total`, `hasNext` and a pager's other
+  fields are left to the page script;
+- a list's rows, once, which the page script then adopts, as with embedded data.
+
+The page script takes the drawn data at mount, as data: it sends no second request, and it keeps
+the nodes the draw rendered. A response that is not 2xx, or one that arrives after the page script
+mounted, is not drawn. The draw never calls a helper a package provides (`md.parse`, a re-export
+from `node_modules`): the package would go into the draw file, which would then arrive later than the
+page script's. A page where such a helper reads drawn data has no draw at all, since what it renders
+at mount would move what the draw rendered after it (an article's body above its comments). Your own
+helpers are drawn and bundled into the draw file. Turn the draw off with
+`sinter({ firstPaint: { draw: false } })`.
+
+The draw reads a response as the server sent it, before your request middleware runs. So by default
+there is no draw when the config module has a `request` middleware other than `onUnauthorized`,
+which might change a response the page takes (the build says so). If yours hands a 2xx JSON response
+on as it is, and only changes errors, as RealWorld's do, turn the draw on with
+`sinter({ firstPaint: { draw: true } })`.
+
 ## Google Fonts
 
 A page's `<link rel="stylesheet" href="https://fonts.googleapis.com/css...">` is downloaded at
@@ -716,6 +747,8 @@ Put only what needs data inside the template. The complete version is in
 | --- | --- |
 | Turn off the early script and reserved space for the app | `sinter({ firstPaint: false })`: bindings that need no data wait for the page script; build-time constants are still written into the HTML, and pages with nothing to run still ship no JavaScript |
 | Keep one resource out of preload and early request | `<sn-resource early="off">` |
+| Render early requests' data only from the page script | `sinter({ firstPaint: { draw: false } })`, see [the draw](#the-draw) |
+| Draw although the config has request middleware | `sinter({ firstPaint: { draw: true } })`, when it hands 2xx JSON responses on as they are |
 | Skip Google Fonts bundling | `sinter({ fonts: false })` |
 | Leave out next-page data and Speculation Rules | `sinter({ prefetch: false })` or `<html data-sn-prefetch="off">`, see [navigation.md](navigation.md) |
 

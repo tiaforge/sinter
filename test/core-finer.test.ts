@@ -169,3 +169,8 @@ test('`emit()` in a handler on a component\'s tag (`emitAt`) keeps FN_EMIT too',
   expect(coreParts(ir, ['($) => { $.$f.emitAt(1)(\'change\', 2); }'])).toContain('FN_EMIT');
   expect(coreParts(ir, ['($) => { $.$s0.x = 1; }'])).not.toContain('FN_EMIT');
 });
+
+test('the page module takes the data a draw read only in a build with a page drawn', () => {
+  expect(flagsModule([], false, false, false, false, true)).toContain('export const DRAW = true;');
+  expect(flagsModule([])).toContain('export const DRAW = false;');
+});

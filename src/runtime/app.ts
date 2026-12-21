@@ -1021,6 +1021,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
     tick();
     cleanups.push(() => env.clearTimeout(t));
   }
+  // the page module has mounted: the early file's draw renders nothing from now on (early.ts `dw`)
+  if (F.DRAW && prefetched()) prefetched()!.m = 1;
   for (const l of loaders) l.start();
   // what the early file requested and no resource took (its URL changed, or a middleware changed the
   // request): the loads above reached the end of the chain already, unless a middleware waits first
@@ -1943,6 +1945,9 @@ export function mount(root: Document | Element, o: MountOptions): App {
           if (el.localName == 'script' && el.parentElement?.localName == 'head') { if (el.textContent!.trim()) try { data = { v: JSON.parse(el.textContent!) }; } catch { warn(5, def.name); } }
           else warn(4, def.name);
         }
+        // the early file's draw read this request's response already (early.ts `dw`): its data at mount, as embedded data is
+        const D = F.DRAW && prefetched()?.d, u = D && !data && !def.call && !def.each && def.body == null && resolve();
+        if (u != null && u !== false) { l.pager?.reset(0); const k = new URL(request(u), location.href).href; if (k in D) { data = { v: D[k] }; delete D[k]; } }
         url = data ? resolve() : null;
         if (url == null) {
           // the data the previous page prefetched for this request, else the page-load cache: shown

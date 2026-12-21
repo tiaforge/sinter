@@ -87,6 +87,8 @@ type Fn = (...a: any[]) => any;
  * scope, then `render` with them.
  */
 export type EarlyPage = () => { ir: Pick<EarlyIR, 'path' | 'urlArrays' | 'emb' | 'si'>; fns: Fn[]; scopes(base: any): any[]; render(doc: Document, scopes: any[], base: any): void; req?: Requests; locale?: typeof locale; lists?: typeof lists; away?: (o: any, base: any) => boolean };
+/** The page's draw (compiler `EarlyParts.draw`, its draw file): its resources (`ir.dr`), and its renderer as the early page's. */
+export interface DrawPage { ir: Pick<EarlyIR, 'dr'>; scopes(base: any): any[]; render(doc: Document, scopes: any[], base: any): void }
 
 /**
  * The page's early requests, compiled (compiler/index.ts `earlyRequests`, from `EarlyIR.res`): `q` once per request,
@@ -94,7 +96,7 @@ export type EarlyPage = () => { ir: Pick<EarlyIR, 'path' | 'urlArrays' | 'emb' |
  * known early, or its `when` is false); `a`: its API's credentials, static headers and token; `r`: it needs the token;
  * `lo`: low priority.
  */
-export type Requests = (q: (u: () => string | false, a?: EarlyApi, r?: 0 | 1, lo?: 1) => void, scopes: any[], base: any) => void;
+export type Requests = (q: (u: () => string | false, a?: EarlyApi, r?: 0 | 1, lo?: 0 | 1, n?: string) => void, scopes: any[], base: any) => void;
 
 /** the configured locale source, for a page whose early functions read `$locale` (others carry no config) */
 export const locale = () => config.locale;
@@ -197,6 +199,8 @@ export function observe(page: EarlyPage | null, req: EarlyRequests | null = null
     pass(true);
     ended = true;
     m.finish();
+    // the draw: what the requests' data shows, once it is there and the page module has not mounted yet (`drawn`)
+    try { prep.drawAt(doc); } catch (e) { fail(e); }
   };
   if (doc.readyState != 'loading') end(); else doc.addEventListener('DOMContentLoaded', end, { once: true });
 }
@@ -325,8 +329,15 @@ export function requests(envOf: () => EarlyEnv = browser): EarlyRequests {
      */
     send(req, scopes, base) {
       const here = env().href();
-      req((u, a, r, lo) => {
-        try { const x = u(); if (x) (prefetched() ?? own(pending(env()))).add(new URL(x, here).href, lo, a, r as 1 | undefined); } catch { /* not known early: the page module requests it */ }
+      req((u, a, r, lo, n) => {
+        try {
+          const x = u();
+          if (!x) return;
+          const h = new URL(x, here).href;
+          (prefetched() ?? own(pending(env()))).add(h, lo || undefined, a, r as 1 | undefined);
+          // a resource the draw reads: its URL by its name
+          if (n != null) sent.set(n, h);
+        } catch { /* not known early: the page module requests it */ }
       }, scopes, base);
     },
   };
@@ -366,10 +377,77 @@ function pending(env: EarlyEnv): Prefetched {
       for (const e of started.values()) e.c.abort();
       started.clear();
     },
+    peek: (url) => started.get(url)?.res,
   };
 }
 
 const own = (s: Prefetched) => (setPrefetched(s), s);
+
+/** the URLs of the early requests the draw reads, by resource name (`requests`' `send`) */
+const sent = new Map<string, string>();
+/** set while the draw renders: branches and rows the early pass left are kept or replaced, not rendered over */
+let drawing = false;
+/**
+ * The draw, at an anchor: the branch the early pass left there is kept when it is branch `br` (true: nothing to render),
+ * else removed (false: render `br`, if any)
+ */
+const redraw = (start: Comment, br: number): boolean => {
+  const pre = (start as any)[EARLY] as EarlyBranch | undefined;
+  if (!pre) return false;
+  if (pre.br == br) return true;
+  for (const n of pre.nodes) (n as ChildNode).remove();
+  delete (start as any)[EARLY];
+  return false;
+};
+/** the parse has ended: the page's base scope and document, for the draw (`drawn`); a draw file that ran before, waiting */
+let drawing0: { base: any; doc: Document } | null = null, queued: [() => DrawPage, typeof dw] | null = null;
+/**
+ * The page's draw file (an `async` script after the head scripts, docs/first-paint.md#the-draw): its draw runs once the
+ * parse has ended (now, if it has), over the early page's base scope and the URLs of its requests. `run` is the draw
+ * file's own `dw`, with the renderer's functions: the shared head script holds only this hook
+ */
+export function drawn(d: () => DrawPage, run: typeof dw): void {
+  if (drawing0) run(d(), drawing0.base, drawing0.doc, sent);
+  else queued = [d, run];
+}
+
+/**
+ * The draw (docs/first-paint.md#the-draw): when the response of an early request the page's draw reads arrives, before
+ * the page module mounts, its data is read (a copy of the response, which the page module still takes), handed over
+ * for the page module to mount with, and the draw's bindings render again over what has arrived: the rows of its lists,
+ * the branches over its data and status. A binding over data not there yet throws, and waits for a later response or the
+ * page module. Each row list renders once; a branch the early pass rendered stays when it is the one to show.
+ */
+export function dw(d: DrawPage, base: any, doc: Document, sent: Map<string, string>): void {
+  // the handoff: where the draw hands the page module the data it read (`d`), and where the page module says it has mounted (`m`)
+  const P = prefetched(), got = new Map<string, unknown>(), dr = d.ir.dr ?? {};
+  const unknown = () => { throw Error('sinter: not available early'); };
+  const scope = Object.create(base, {
+    $r: { value: new Proxy(Object.create(null), { get: (_, n) => (got.has(n as string) ? got.get(n as string) : unknown()) }) },
+    $meta: { value: new Proxy(Object.create(null), {
+      get: (_, n) => (got.has(n as string)
+        ? { loading: false, error: null, loadedAt: new Date(), get total() { return unknown(); }, get live() { return unknown(); }, get page() { return unknown(); }, get pages() { return unknown(); }, get from() { return unknown(); }, get to() { return unknown(); }, get hasPrev() { return unknown(); }, get hasNext() { return unknown(); } }
+        : unknown()),
+    }) },
+  });
+  const run = () => {
+    if (P?.m) return;
+    drawing = true;
+    try { d.render(doc, d.scopes(scope), scope); } catch (e) { fail(e); } finally { drawing = false; }
+  };
+  for (const [n, x] of Object.entries(dr)) {
+    const u = sent.get(n), res = u != null ? P?.peek?.(u) : undefined;
+    if (!res) continue;
+    res.then((r) => (r.ok && !P!.m ? r.clone().json() : undefined)).then((j) => {
+      if (j === undefined || P!.m) return;
+      (P!.d ??= Object.create(null))[u!] = j;
+      let v = j;
+      for (const k of x.select ? x.select.split('.') : []) v = v?.[k];
+      got.set(n, v ?? (x.ls ? [] : v));
+      run();
+    }, () => {});
+  }
+}
 
 /** whether no token is stored under `k` (`s`: `l`ocal or `s`ession storage): the resources that need it are loaded, empty, at mount */
 export const $so = (s: 'l' | 's', k: string): boolean => token({ s, k, h: '', p: '' }) == null;
@@ -421,6 +499,7 @@ function prepare(o: ReturnType<EarlyPage>, req: EarlyRequests | null) {
   return {
     fetch() { if (o.req) req?.send(o.req, roots, base); },
     render(doc: Document) { o.render(doc, roots, base); },
+    drawAt(doc: Document) { drawing0 = { base, doc }; const q = queued; queued = null; if (q) q[1](q[0](), base, doc, sent); },
   };
 }
 
@@ -519,6 +598,9 @@ function clones(t: HTMLTemplateElement, x: number, end: Comment, r: Branch | 0 |
 function branch(start: Comment, br: number, tid: number, r: Branch | 0 | undefined, s: any): void | typeof WAIT {
   const end = endOf(start), t = end && tplOf(tid);
   if (!end) return;
+  // the draw: a branch rendered before stays when it is the one to show (its bindings render again over its nodes: data
+  // that arrived since, rows inside it), else it goes first
+  if (drawing && redraw(start, br)) { if (r) r((start as any)[EARLY].nodes, s); return; }
   if (!t) return WAIT;
   (start as any)[EARLY] = { br, nodes: clones(t, tid, end, r, [s])[0]!, end } satisfies EarlyBranch;
 }
@@ -530,6 +612,7 @@ type Branch = (nodes: Node[], s: any) => void;
  * render the branch's bindings over its nodes.
  */
 export function iff(start: Comment, v: unknown, x: number, z: number | null, a: Branch | 0, b: Branch | 0, s: any): void | typeof WAIT {
+  if (drawing && !v && z == null) { redraw(start, 0); return; }
   if (v || z != null) return branch(start, v ? 1 : 2, v ? x : z!, v ? a : b, Object.create(s));
 }
 
@@ -539,7 +622,7 @@ export function iff(start: Comment, v: unknown, x: number, z: number | null, a: 
  * `item[case]`, and left on the start for the runtime to adopt (`br`: the case + 1).
  */
 export function ch(start: Comment, v: [number, unknown] | null, ts: number[], items: string[], rs: Array<Branch | 0>, s: any): void | typeof WAIT {
-  if (!v || ts[v[0]] == null) return;
+  if (!v || ts[v[0]] == null) { if (drawing) redraw(start, 0); return; }
   const k = v[0], sc = Object.create(s);
   // a case is a shared definition: its props also as `$pp`, as the page module's rows have them
   sc[items[k]!] = sc.$pp = v[1];
@@ -557,6 +640,8 @@ export interface EarlyRows { rows: Node[][]; end: Comment }
  * else removes them.
  */
 export function each(start: Comment, list: unknown, x: number, r: Branch | 0, item: string, index: string | null, s: any): void | typeof WAIT {
+  // the draw: rows once (the early pass renders none over data it does not have)
+  if (drawing && (start as any)[EARLY_ROWS]) return;
   const end = endOf(start);
   if (!Array.isArray(list) || !list.length || !end) return;
   const t = tplOf(x);

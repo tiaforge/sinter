@@ -75,7 +75,8 @@ test('a listed origin is preloaded and requested early; early="off" and an unlis
   // a paginated resource: its first page
   expect(code).toContain(`"${apiOrigin}/pages" + $hq([["q", f[0](b)]])`);
   expect(code).toMatch(/\{\s*"limit": "2",\s*"direction": "down"\s*\}/);
-  expect(code).not.toContain('other.example');
+  // (not requested: the draw may still read its cached entry, as at mount)
+  expect(code).not.toMatch(/q\(\(\) => "https:\/\/other\.example/);
   // the build names the origin it could have requested early
   expect(logs.find((l) => l.includes('https://other.example'))).toMatch(/requested when the page module runs; list the origin in sinter\(\{ origins/);
   // the page module adds the build's origins to the runtime's allowlist, after the app's config module

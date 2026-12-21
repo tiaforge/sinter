@@ -38,7 +38,10 @@ export default defineConfig({
       // early file (30.7 kB gzip with the shared script), its body through <md-view>'s early renderer, and the page module takes that instance (docs/first-paint.md#own-copies): its LCP is its
       // first paint, 1,359 ms on Lighthouse mobile through sinter-axum,
       // against 2,127 ms with the body rendered at mount (README.md). Without embedded data nothing of it is early
-      firstPaint: { budget: 40 * 1024 },
+      // the draw (docs/first-paint.md#the-draw): the early script renders the lists and profile from the early requests'
+      // responses; on by hand, since the config's middlewares (src/sinter.config.js) touch responses, but only a 4xx or an
+      // empty 200, never a 2xx JSON body the draw reads
+      firstPaint: { budget: 40 * 1024, draw: true },
       embed: !!process.env.SINTER_EMBED,
       // SINTER_COMPUTE=1 with SINTER_EMBED=1: the server runs md.parse for the article (docs/compute.md). The markdown
       // package loads lazily, so the parser leaves the article's early file; the server writes the tree into the page,

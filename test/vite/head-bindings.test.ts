@@ -61,7 +61,7 @@ test('the build: bindings on <title> and <meta content>, the literal content kep
   expect(html).not.toContain('href="/api/post"');
 });
 
-test('in every engine: the early script renders the head (helpers, embedded data, $url) without the page module; other data when it arrives', async () => {
+test('in every engine: the early script renders the head (helpers, embedded data, $url, its requests\' data) without the page module; the page module then keeps it', async () => {
   const html = readFileSync(join(out, 'index.html'), 'utf8');
   const page = /src="(\/assets\/index-[\w-]+\.js)" async/.exec(html)![1]!;
   const plainHtml = readFileSync(join(out, 'plain.html'), 'utf8');
@@ -84,14 +84,15 @@ test('in every engine: the early script renders the head (helpers, embedded data
       try {
         const tab = await browser.newPage();
         const meta = (sel: string) => tab.$eval(sel, (m) => m.getAttribute('content')).catch(() => null);
-        // without the page module: the early script alone renders what needs no request
+        // without the page module: the early script alone renders what needs no request, then what reads its early
+        // request's data once the response is there (the draw, docs/first-paint.md#the-draw)
         block = true;
         await tab.goto(`http://127.0.0.1:${port}/?q=now`, { waitUntil: 'load' });
         expect(await tab.title(), engine.name).toBe('Docs · Blog');
         expect(await meta('meta[name="description"]'), engine.name).toBe('About Docs');
         expect(await meta('meta[property="og:image"]'), engine.name).toBe('/img/Docs.png');
         expect(await meta('meta[property="og:title"]'), engine.name).toBe('Embedded now');
-        expect(await meta('meta[property="og:description"]'), engine.name).toBe('Blog');
+        await tab.waitForFunction(() => document.querySelector('meta[property="og:description"]')?.getAttribute('content') === 'From the API');
         expect(await tab.$$eval('head title', (x) => x.length)).toBe(1);
         // the URL, on a page with no embedded data and no early request
         await tab.goto(`http://127.0.0.1:${port}/tag/css?q=grid`, { waitUntil: 'load' });
