@@ -18,7 +18,8 @@ export function swapModule(pages: SwapPage[], ahead = true): string {
  * requests them with the HTML and not once it has read it: `f`, the files, and `p`, each page's (indexes in `f`), in the
  * list's order. Read off the finished pages (`html`, by the page's place in the output): their module scripts, module
  * preloads, own copies and stylesheets; not those every page of the list has, which are loaded. Each URL is relative to
- * the list's own file, in `dir`, unless it is absolute. Null when no page has files of its own.
+ * the list's own file, in `dir`, unless it is absolute. With pages in several languages, `l`: each page's (a swap shows no
+ * page in another language, swap-run.ts `fixed`: it is loaded). Null when there is nothing to name.
  */
 export function pageFiles(pages: Array<{ rel: string; html: string }>, dir: string): string | null {
   const own = pages.map(({ rel, html }) => {
@@ -36,5 +37,7 @@ export function pageFiles(pages: Array<{ rel: string; html: string }>, dir: stri
   });
   const all = [...(own[0] ?? [])].filter((f) => own.every((o) => o.has(f)));
   const f = [...new Set(own.flatMap((o) => [...o]))].filter((x) => !all.includes(x)).sort(), at = new Map(f.map((x, i) => [x, i]));
-  return f.length ? JSON.stringify({ f, p: own.map((o) => [...o].filter((x) => at.has(x)).map((x) => at.get(x)!)) }) : null;
+  const l = pages.map(({ html }) => { const m = /<html\b[^>]*?\slang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(html); return (m ? m[1] ?? m[2] ?? m[3]! : '').toLowerCase(); });
+  const many = new Set(l).size > 1;
+  return f.length || many ? JSON.stringify({ f, p: own.map((o) => [...o].filter((x) => at.has(x)).map((x) => at.get(x)!)), ...(many ? { l } : {}) }) : null;
 }

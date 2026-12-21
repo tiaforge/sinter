@@ -364,10 +364,14 @@ const html = (u: string, signal: AbortSignal) => fetch(u, { headers: { accept: '
  * The files each page of the list needs beside its HTML, as the build wrote them (`pageFiles`, swap-build.ts), named by the
  * page the document loaded; read once, with this module. None (dev; it did not load): the page's HTML names them.
  */
-const list: Promise<{ at: string; f: string[]; p: number[][] } | null> = (async () => {
+type List = { at: string; f: string[]; p: number[][]; l?: string[] };
+let known: List | undefined;
+const list: Promise<List | undefined> = (async () => {
   const at = document.querySelector<HTMLLinkElement>('link[data-sn-pages]')?.href;
-  return at ? { at, ...await (await fetch(at, { priority: 'low' } as RequestInit)).json() } : null;
-})().catch(() => null);
+  return (known = at ? { at, ...await (await fetch(at, { priority: 'low' } as RequestInit)).json() } : undefined);
+})().catch(() => undefined);
+/** `page` is in another language than the one shown (`fixed`): it is loaded, so its HTML is not fetched for a swap */
+const elsewhere = (s: SwapState, page: SwapPage | undefined) => { const l = known?.l?.[s.list.indexOf(page!)]; return l != null && l != (document.documentElement.getAttribute('lang') ?? '').toLowerCase(); };
 const asked = new Set<string>();
 
 /** Requests the files of `page` (module preloads: fetched and parsed, not run; stylesheets), each once per document. */
@@ -398,13 +402,16 @@ function go(s: SwapState, a: Element) {
   const net = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   // (a swap under way has the connection; a page with nothing to run loads the next one)
   if (net?.saveData || /2g/.test(net?.effectiveType ?? '') || s.bare || !free(s)) return;
-  if (a.matches('[download],[target]:not([target=_self]),[rel~=external],[data-sn-swap=off]')) return;
+  // (`nofollow`: as the Speculation Rules leave it out)
+  if (a.matches('[download],[target]:not([target=_self]),[rel~=external],[rel~=nofollow],[data-sn-swap=off]')) return;
   let u: URL;
   try { u = new URL(a.getAttribute('href')!, document.baseURI); } catch { return; }
   u.hash = '';
   const page = u.origin == location.origin && u.pathname != s.shown ? pageAt(s.list, u.pathname) : undefined;
   if (!page || page.o) return;
+  // (for a load too: they are in the browser's cache then)
   void files(s, page);
+  if (elsewhere(s, page)) return;
   if (s.doc?.u == u.href && Date.now() - s.doc.t < AGE && s.doc.w == writes()) return;
   s.doc?.c.abort();
   aim(u.href);
@@ -422,7 +429,9 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
   const c = (s.busy = new AbortController()), no = () => (c.signal.aborted ? null : false);
   signal?.addEventListener('abort', () => c.abort());
   // fetch: the page's files, and its HTML, unless it is there or on its way (`intent`), with no write since
-  void files(s, pageAt(s.list, url.pathname));
+  const listed = pageAt(s.list, url.pathname);
+  if (elsewhere(s, listed)) return false;
+  void files(s, listed);
   const to = url.href.split('#')[0]!, d = s.doc;
   s.doc = undefined;
   let res: Response, text: string;

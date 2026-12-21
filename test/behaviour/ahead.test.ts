@@ -217,8 +217,8 @@ test('HTML fetched before a write is not used; nor for another page', async () =
 
 test('nothing is fetched ahead for a page out of the list, one that opts out, a link that loads, or a touch that scrolls', async () => {
   const got = html(), s = state();
-  document.body.insertAdjacentHTML('beforeend', '<i><a href="/off"></a></i><i><a href="/logout"></a></i><i><a href="/a/3" data-sn-swap="off"></a></i><i><a href="/a/3" target="_blank"></a></i><i><a href="/a/3" download></a></i><i><a href="https://elsewhere.example/a/3"></a></i><i><a href="/?q=1"></a></i>');
-  for (let i = 1; i <= 7; i++) press(s, `i:nth-of-type(${i}) a`);
+  document.body.insertAdjacentHTML('beforeend', '<i><a href="/off"></a></i><i><a href="/logout"></a></i><i><a href="/a/3" data-sn-swap="off"></a></i><i><a href="/a/3" target="_blank"></a></i><i><a href="/a/3" download></a></i><i><a href="https://elsewhere.example/a/3"></a></i><i><a href="/?q=1"></a></i><i><a href="/a/3" rel="noopener nofollow"></a></i>');
+  for (let i = 1; i <= 8; i++) press(s, `i:nth-of-type(${i}) a`);
   press(s, 'a', 'touch');
   intent(s, { type: 'pointercancel', target: document.querySelector('a') } as unknown as Event);
   await new Promise((r) => setTimeout(r, HOVER + 20));
@@ -226,4 +226,32 @@ test('nothing is fetched ahead for a page out of the list, one that opts out, a 
   press(s, 'a', 'touch');
   await new Promise((r) => setTimeout(r, HOVER + 20));
   expect(got).toEqual(['/a/one']);
+});
+
+test('a page in another language: its files are fetched ahead, its HTML never, and the swap leaves it to a load', async () => {
+  document.head.insertAdjacentHTML('beforeend', '<link data-sn-pages href="/assets/pages-x.json">');
+  document.documentElement.lang = 'en';
+  const got: string[] = [];
+  vi.stubGlobal('fetch', async (u: string | URL) => {
+    got.push(new URL(u, ORIGIN).pathname);
+    return got.at(-1)!.endsWith('.json') ? new Response(JSON.stringify({ f: ['de.js'], p: [[], [0], []], l: ['en', 'de', 'en'] })) : new Response('');
+  });
+  vi.resetModules();
+  try {
+    const run = await import('../../src/swap-run.js'), s = state();
+    await settle();
+    expect(got).toEqual(['/assets/pages-x.json']);
+    run.intent(s, { type: 'pointerdown', pointerType: 'mouse', target: document.querySelector('a') } as unknown as Event);
+    await settle();
+    expect([...document.querySelectorAll<HTMLLinkElement>('link[rel=modulepreload]')].map((x) => x.href)).toEqual([`${ORIGIN}/assets/de.js`]);
+    expect(await run.prepare(s, { to: `${ORIGIN}/a/one`, kind: 'push' } as never)).toBe(false);
+    expect(got).toHaveLength(1);
+    // shown in German, it is a swap
+    document.documentElement.lang = 'DE';
+    await run.prepare(s, { to: `${ORIGIN}/a/one`, kind: 'push' } as never);
+    expect(got).toEqual(['/assets/pages-x.json', '/a/one']);
+  } finally {
+    document.documentElement.removeAttribute('lang');
+    for (const x of document.head.querySelectorAll('link')) x.remove();
+  }
 });
