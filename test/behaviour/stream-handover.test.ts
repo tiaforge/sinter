@@ -11,8 +11,7 @@ import { compactIR } from '../../src/ir.js';
 import { type App, instance, mount } from '../../src/runtime/app.js';
 import { defaultEnv } from '../../src/runtime/env.js';
 import sse from '../../src/sse.js';
-import { streamsFrom } from '../../src/ahead.js';
-import { streamWindow } from '../../src/swap-run.js';
+import { streamWindow, streamsFrom } from '../../src/swap-run.js';
 import type { Transport } from '../../src/runtime/app.js';
 
 const STREAMS = Symbol.for('sinter.streams');

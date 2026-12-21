@@ -350,11 +350,7 @@ API's logout link, is the browser's.
 
 Pages that ship no JavaScript stay without it unless they keep an element: a link to one swaps it in
 (requested once, nothing to mount); links from it, and Back and Forward from it, are page loads.
-Speculation Rules leave out the pages that swap: the swap requests the next page itself. In a build it does so when
-the link is about to be followed (the pointer rests on it for 65 ms, as for [next-page data](#next-page-data)): the
-page's HTML and its modules are fetched, nothing of them runs, and the click swaps to them if it comes within 30
-seconds and no mutation was sent meanwhile; else the page is requested again. `prefetch: { html: false }` turns it
-off, `<html data-sn-prefetch="off">` for one page, `rel="nofollow"` for one link. A link the server
+Speculation Rules leave out the pages that swap: the swap requests the next page itself. A link the server
 redirects shows the redirect's address. A history write while the next page is fetched (a `$url` field
 typed in, a script's `replaceState`) does not lose the link. A kept element may not be inside another, nor
 be `<html>`, `<head>`, `<body>` or in the head (`SN346`).

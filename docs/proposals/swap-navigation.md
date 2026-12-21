@@ -369,9 +369,6 @@ The swap is one function with named steps. They are internal at first and become
 1. **`intent`**: from the chain ([2](#2-one-way-in-navigate)). A newer intent aborts this one.
 2. **`fetch`**: the page's HTML, the same request a load sends (`Accept: text/html`, cookies), for a URL
    the build lists as opted in ([1](#1-turning-swaps-on)).
-   Since 2026-12-21 also before the click, when the link is about to be followed (`prefetch.html`; `followed.ts`,
-   `ahead.ts`): the HTML parsed, the modules fetched and not run. A page's HTML names the
-   other pages' modules (`<meta name="sn-pages">`, up to 40 pages), so they do not wait for that HTML.
 3. **`plan`**: parse it, verify the markers, pair the kept elements, plan the head, find the page module.
 4. **`prepare`**: insert the head's new elements and load their stylesheets; preload the page module.
    Aborted: undone.

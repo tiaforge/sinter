@@ -136,8 +136,7 @@ describe('the build', () => {
     const s = main.of('en/small/index.html');
     expect(s.inline).toEqual(['fill_00', 'top']);
     expect(s.dict).toBeNull();
-    // (but in what it names of the other pages, for a swap to them)
-    expect(s.html.replace(/<meta name="sn-pages"[^>]*>/, '')).not.toMatch(/\/(en-)?m-[\w-]{8}\.js/);
+    expect(s.html).not.toMatch(/\/(en-)?m-[\w-]{8}\.js/);
   });
 
   test('the file is asked for with the page: a module preload right after the entry script, after the stylesheets, before the other preloads', () => {
