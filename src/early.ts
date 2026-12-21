@@ -382,6 +382,8 @@ export function ask(req: Ask, path?: string[], more?: typeof lists, arrays?: str
       } catch { /* not known early: the page module requests it */ }
     }, { $url: more ? more(here, arrays!, u) : u, $now: new Date() })) return;
   } catch { /* the guard's condition is not known early: the page module's requests */ }
+  // nothing for the draw to wait for (signed out, on a page that reads the user alone)
+  if (!handoff().n) return;
   // the draw's script, out of its template: a node the parser made, so no URL is written here (Trusted Types), and with
   // the nonce the server gave it
   const t = document.querySelector<HTMLTemplateElement>('template[data-sn-draw]');
@@ -455,6 +457,8 @@ function draw(d: DrawPage, P: Prefetched, base: any, doc: Document): void {
     try { d.render(doc, d.scopes(scope), scope); } catch (e) { fail(e); } finally { drawing = false; }
   };
   for (const [n, x] of Object.entries(dr)) {
+    // signed out: loaded, empty, with no request, as at mount
+    if (x.t && token({ s: x.t[0], k: x.t[1], h: '', p: '' }) == null) { got.set(n, x.ls ? [] : null); continue; }
     const u = P.n?.get(n), res = u != null ? P.s.get(u)?.res : undefined;
     if (!res) continue;
     res.then((r) => (r.ok && !P.m ? r.clone().json() : undefined)).then((j) => {

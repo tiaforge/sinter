@@ -113,3 +113,5 @@ export const USER_EVENTS = new Set(['click', 'dblclick', 'auxclick', 'contextmen
   'pointercancel', 'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave', 'touchstart', 'touchend',
   'touchmove', 'touchcancel', 'wheel', 'dragstart', 'drag', 'dragend', 'dragenter', 'dragover', 'dragleave', 'drop', 'copy', 'cut', 'paste',
   'close', 'cancel', 'navigate', 'dismiss']);
+/** a helper's module that a package provides: a bare name, or a file in node_modules (not the app's own, nor a content namespace's) */
+export const isPackageModule = (m: string) => !isContentNsModule(m) && (/[\\/]node_modules[\\/]/.test(m) || (!/^[./\0]/.test(m) && !/^[A-Za-z]:/.test(m)));

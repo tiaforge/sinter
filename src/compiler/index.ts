@@ -33,7 +33,7 @@ const LAZY_PREFIX = '/@sinter/lazy/';
 /** the built-in messages: a helper namespace with this module is sinter's `m` */
 import { nsLocal } from './expr.js';
 import { memberNames, NAME_START, namesIn } from './code-text.js';
-import { EARLY_FORMATTERS } from './markup-names.js';
+import { EARLY_FORMATTERS, isPackageModule } from './markup-names.js';
 export const MESSAGES = `${PACKAGE}/messages`;
 /**
  * The module a content namespace (`namespace()` in the content module, docs/proposals/messages.md §1) is registered
@@ -210,7 +210,8 @@ function setEarly(out: CompileResult, early: EarlyParts | null, options: Compile
   if (ask) out.earlyAsk = ask; else delete out.earlyAsk;
   const lines = earlyLines(ask ? withoutRequests(early!) : early, options, pageFns);
   out.early = lines && lines.text();
-  const draw = drawLines(early, options, pageFns)?.text();
+  const pkgs: DrawPackage[] = [], draw = drawLines(early, options, pageFns, pkgs)?.text();
+  out.earlyDrawPackages = pkgs.length ? pkgs.map(({ module, name }) => ({ module, name })) : undefined;
   if (draw) out.earlyDraw = draw; else delete out.earlyDraw;
   const map = lines && options.sourcemap ? lines.map(early?.sources) : null;
   if (map) out.earlyMap = map; else delete out.earlyMap;
@@ -282,22 +283,27 @@ export function earlyPage(early: EarlyParts): { code: string; uses: string[] } {
 /** what an early module imports besides the runtime: the helpers and namespace members its functions call, the components' early renderers, the formatters */
 type Imports = Pick<EarlyParts, 'helpers' | 'namespaces' | 'formatters' | 'renderers'>;
 
-function importLines(lines: MappedLines, x: Imports, options: Pick<CompileOptions, 'helpers' | 'locale' | 'contentNs'>, lang: string | undefined, dateFns: readonly string[]): void {
+/** a helper a package provides, which a draw takes from outside: its module, the export, its name in the draw's functions */
+interface DrawPackage { module: string; name: string; local: string }
+
+function importLines(lines: MappedLines, x: Imports, options: Pick<CompileOptions, 'helpers' | 'locale' | 'contentNs'>, lang: string | undefined, dateFns: readonly string[], pkgs?: DrawPackage[]): void {
   const byModule = new Map<string, string[]>();
   // each from the module that declares it: past the helpers module and barrels, whose other
   // exports (a namespace object of every message) would otherwise load before the first paint
   const add = (mod: string, spec: string) => byModule.set(mod, [...(byModule.get(mod) ?? []), spec]);
+  // (a package's, for a draw: not imported, taken from outside)
+  const outside = (module: string, name: string, local: string) => !!pkgs && isPackageModule(module) && !!pkgs.push({ module, name, local });
   const as = (o: HelperOrigin, local: string) => (o.name === local ? local : `${o.name} as ${local}`);
   if (options.helpers.module) for (const h of x.helpers) {
     const o = options.helpers.from?.[h];
-    add(o?.module ?? options.helpers.module, o ? as(o, h) : h);
+    if (!outside(o?.module ?? options.helpers.module, o?.name ?? h, h)) add(o?.module ?? options.helpers.module, o ? as(o, h) : h);
   }
   for (const [ns, members] of Object.entries(x.namespaces)) {
     const info = options.helpers.namespaces[ns]!;
     if (isContentModule(info.module)) { lines.push(contentLines(ns, members, options)); continue; }
     for (const m of members) {
       const o = info.from?.[m];
-      add(o?.module ?? info.module, `${o?.name ?? m} as ${ns}$${m}`);
+      if (!outside(o?.module ?? info.module, o?.name ?? m, `${ns}$${m}`)) add(o?.module ?? info.module, `${o?.name ?? m} as ${ns}$${m}`);
     }
   }
   for (const [mod, specs] of byModule) lines.push(`import { ${specs.join(', ')} } from ${JSON.stringify(mod)};`);
@@ -390,17 +396,19 @@ function withoutRequests(early: EarlyParts): EarlyParts {
  * The page's draw module (docs/first-paint.md#the-draw): an `async` script, whose renderer the
  * early runtime runs (`dw`, early.ts) once the parse has ended and an early request's response is there. Null without one.
  */
-function drawLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'locale' | 'contentNs'>, pageFns: readonly string[] = []): MappedLines | null {
+function drawLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'locale' | 'contentNs'>, pageFns: readonly string[] = [], pkgs: DrawPackage[] = []): MappedLines | null {
   const x = early?.draw;
   if (!x) return null;
   const d = earlyRender(x.ir as EarlyIR, x.fns);
   const lines = new MappedLines();
   lines.push(`import { ${[...new Set(['dw', ...d.uses, ...calledByName(x.fns), ...(x.ir.cp ? ['cz'] : [])])].sort().join(', ')} } from '${RUNTIME}/early';`);
-  importLines(lines, x, options, options.locale?.name ?? early.lang, [...early.fns, ...x.fns, ...pageFns]);
+  importLines(lines, x, options, options.locale?.name ?? early.lang, [...early.fns, ...x.fns, ...pageFns], pkgs);
   lines.push('');
   // helpers the server runs, called by the draw: their results in the page (early.ts `cz`)
   if (x.ir.cp) lines.push(`const [$cw, $cq] = cz(${JSON.stringify(x.ir.cp)});`);
-  lines.push('dw(() => {', '  const f = [');
+  // a package's helpers: the draw starts once they are there (without them the page module renders the page)
+  if (pkgs.length) lines.push(`let ${pkgs.map((p) => p.local).join(', ')};`, `Promise.all([${pkgs.map((_, i) => `__SN_PKG_${i}__`).join(', ')}]).then((p) => { [${pkgs.map((p) => p.local).join(', ')}] = p; start(); }, () => {});`);
+  lines.push(`${pkgs.length ? 'const start = () => ' : ''}dw(() => {`, '  const f = [');
   x.fns.forEach((fn) => lines.fn('    ', fn, ',', undefined));
   lines.push('  ];', `  return { ir: ${JSON.stringify({ dr: x.ir.dr })}, scopes: ${d.scopes}, render: ${d.render} };`, '});');
   return lines;

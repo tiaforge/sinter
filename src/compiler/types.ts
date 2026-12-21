@@ -194,6 +194,11 @@ export interface CompileOptions {
   /** with `observe`: the early file draws what its requests' data shows before the page module mounts (`EarlyParts.draw`); default true */
   draw?: boolean;
   /**
+   * with `draw`: a helper a package provides (`md.parse`) may be drawn too. The draw then takes it from outside
+   * (`CompileResult.earlyDrawPackages`), as the page module's own copy; else no draw calls one
+   */
+  drawPackages?: boolean;
+  /**
    * builds: the text of a comment (`<!--headMark-->`) the compiler writes in the head where the head scripts go,
    * which the Vite plugin replaces with them (src/vite.ts) once the bundle names them: after the leading `<meta>`s,
    * the values the early script reads and the preconnect and preload links, before the first stylesheet, module
@@ -399,6 +404,11 @@ export interface CompileResult {
   early?: string | null;
   /** with `early`: the page's draw module (docs/first-paint.md#the-draw), an `async` script after the head scripts; absent when none */
   earlyDraw?: string;
+  /**
+   * with `drawPackages`: what `earlyDraw` takes from packages. The code names the n-th `__SN_PKG_<n>__`, which the build
+   * writes as a promise of that export
+   */
+  earlyDrawPackages?: Array<{ module: string; name: string }>;
   /** the built-in message keys the page calls (markup only; modules are collected by the adapter); absent without built-in messages */
   messages?: string[];
   /** with `images` */

@@ -427,8 +427,9 @@ puts in the page: no script writes a URL, so a strict CSP and Trusted Types need
 a page without a request script the tag is in the head. The page script of a page with a draw has
 `fetchpriority="low"`: what it would show first is drawn already. Builds only: `vite dev` has no draw.
 A resource is drawn when it is preloaded or requested
-early and its URL is known before the page script runs; not `call`, `each`, a resource with a
-body, or one whose API needs a token. What the draw renders:
+early and its URL is known before the page script runs; not `call`, `each` or a resource with a
+body. One whose API needs a token is drawn with its response, or, with no token stored, as loaded and
+empty. What the draw renders:
 
 - a binding that reads only drawn or embedded data, `$url`, helpers and constants;
 - of a drawn resource's status, `loading` (false), `error` (null) and `loadedAt`: a loading branch
@@ -438,11 +439,13 @@ body, or one whose API needs a token. What the draw renders:
 
 The page script takes the drawn data at mount, as data: it sends no second request, and it keeps
 the nodes the draw rendered. A response that is not 2xx, or one that arrives after the page script
-mounted, is not drawn. The draw never calls a helper a package provides (`md.parse`, a re-export
-from `node_modules`): the package would go into the draw file, which would then arrive later than the
-page script's. A page where such a helper reads drawn data has no draw at all, since what it renders
-at mount would move what the draw rendered after it (an article's body above its comments). Your own
-helpers are drawn and bundled into the draw file. Turn the draw off with
+mounted, is not drawn. Your own helpers are drawn, and bundled into the draw file. A helper a package
+provides (`md.parse`, a re-export from `node_modules`) is drawn too: the modules it needs go into a
+chunk of their own, which the draw and the page script both import, so they are fetched and run once.
+That cannot be when your config splits chunks itself (`build.rollupOptions.output`), or when the package's
+code imports parts of sinter's runtime; the page then has no draw, since what the helper renders
+at mount would move what the draw rendered after it (an article's body above its comments).
+Turn the draw off with
 `sinter({ firstPaint: { draw: false } })`.
 
 The draw reads a response as the server sent it, before your request middleware runs. So by default

@@ -3,13 +3,13 @@
 // a preloaded resource) once the responses are there, before the page module runs; the page module then takes that data
 // at mount, with no second request, and keeps the nodes the draw rendered.
 import { createServer as http, type Server } from 'node:http';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
-import { engines } from '../browser.js';
+import { chromium, engines } from '../browser.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -19,8 +19,7 @@ const listen = (s: Server) => new Promise<number>((r) => s.listen(0, '127.0.0.1'
 
 beforeAll(async () => {
   mkdirSync(join(root, 'src'), { recursive: true });
-  // a namespace a package provides (the markdown parser): the draw does not call it, which would bundle the package into
-  // the early file
+  // a namespace a package provides (the markdown parser), over data that is not drawn (`notes`)
   mkdirSync(join(root, 'node_modules/@tiaforge-ui'), { recursive: true });
   symlinkSync(resolve(__dirname, '../../packages/sinter-markdown'), join(root, 'node_modules/@tiaforge-ui/sinter-markdown'), 'dir');
   writeFileSync(join(root, 'src', 'sinter.helpers.ts'), "export * as md from '@tiaforge-ui/sinter-markdown';\nexport const twice = (n: number): number => n * 2;\n");
@@ -152,23 +151,107 @@ function filesOf(d: string) {
 }
 
 /** a page's head and draw files, built from a copy of the app (`edit` changes the copy) */
-async function headOf(name: string, edit: (app: string) => void, draw?: boolean) {
+async function headOf(name: string, edit: (app: string) => void, draw?: boolean, extra: object = {}, options: object = {}) {
   const app = join(dir, name + '-app');
   cpSync(root, app, { recursive: true, dereference: false });
   edit(app);
   const o = join(dir, name);
-  await build({ root: app, logLevel: 'silent', plugins: [sinter({ libraries: ['@tiaforge-ui/sinter-markdown'], ...(draw === undefined ? {} : { firstPaint: { draw } }) })], resolve: { alias, dedupe: ['@tiaforge-ui/sinter'] }, build: { outDir: o, emptyOutDir: true, minify: false } });
+  await build({ root: app, logLevel: 'silent', plugins: [sinter({ libraries: ['@tiaforge-ui/sinter-markdown'], ...(draw === undefined ? {} : { firstPaint: { draw } }), ...options })], resolve: { alias, dedupe: ['@tiaforge-ui/sinter'] }, build: { outDir: o, emptyOutDir: true, minify: false, ...extra } });
   const { head, draw: dr } = filesOf(o);
   return head + '\n' + dr;
 }
 
-test('a package\'s helper over drawn data: no draw on the page (what it renders at mount would move what the draw rendered)', async () => {
-  const head = await headOf('pkg-left', (app) => {
+const PKG = (app: string) => {
+  const f = join(app, 'index.html');
+  writeFileSync(f, readFileSync(f, 'utf8').replace('<p id="n"', `<p id="m" data-sn-text="md.parse(items.length + ' items').children.length + ' block'"></p>\n  <p id="n"`));
+};
+const MARKDOWN = 'inlineMode';
+
+test('a package\'s helper over drawn data: drawn, from a chunk of the package\'s modules the page module has it from too', async () => {
+  const text = await headOf('pkg', PKG), o = join(dir, 'pkg'), { html, draw } = filesOf(o);
+  expect(text).not.toContain(MARKDOWN);
+  const chunk = /import\("\.\/(drawn-[\w-]+\.js)"\)/.exec(draw)![1]!, code = readFileSync(join(o, 'assets', chunk), 'utf8');
+  expect(code).toContain(MARKDOWN);
+  // it waits for none of the page's code
+  expect(code).not.toMatch(/^import\b/m);
+  const page = /<script type="module" fetchpriority="low" crossorigin src="\/assets\/([\w-]+\.js)" async>/.exec(html)![1]!, pageCode = readFileSync(join(o, 'assets', page), 'utf8');
+  expect(pageCode).toContain(`./${chunk}`);
+  expect(pageCode).not.toContain(MARKDOWN);
+  // the draw waits for it: asked for before the page module, at the usual priority
+  expect(html).toMatch(new RegExp(`<link rel="modulepreload" crossorigin href="/assets/${chunk}">\\s*<script type="module"`));
+  // the module that named the exports is not in the build
+  expect(readdirSync(join(o, 'assets')).filter((f) => /draw-packages/.test(f))).toEqual([]);
+}, 60_000);
+
+test('a package\'s helper over drawn data, where the draw cannot have it: no draw (what it renders at mount would move what the draw rendered)', async () => {
+  // the config splits the chunks
+  const split = await headOf('pkg-split', PKG, undefined, { rollupOptions: { output: { codeSplitting: true } } });
+  // the package's code imports what the page's sinter has too: its chunk would wait for the runtime's
+  const runtime = await headOf('pkg-runtime', (app) => {
+    const lib = join(app, 'node_modules/uses-sinter');
+    mkdirSync(join(lib, 'sinter/components'), { recursive: true });
+    writeFileSync(join(lib, 'sinter/components/us-x.html'), '<b>x</b>');
+    writeFileSync(join(lib, 'package.json'), '{ "name": "uses-sinter", "version": "1.0.0", "type": "module", "sinter": "./sinter", "exports": { ".": "./sinter/index.ts" } }');
+    writeFileSync(join(lib, 'sinter/index.ts'), "export * from './sinter.helpers.js';\n");
+    writeFileSync(join(lib, 'sinter/sinter.helpers.ts'), "import { number } from '@tiaforge-ui/sinter';\nexport const nr = (n: number): string => 'nr ' + number(n);\n");
+    const h = join(app, 'src', 'sinter.helpers.ts'), f = join(app, 'index.html');
+    writeFileSync(h, readFileSync(h, 'utf8') + "export * as fmt from 'uses-sinter';\n");
+    writeFileSync(f, readFileSync(f, 'utf8').replace('<p id="n"', `<p id="m" data-sn-text="fmt.nr(items.length)"></p>\n  <p id="n"`));
+  }, undefined, {}, { libraries: ['@tiaforge-ui/sinter-markdown', 'uses-sinter'] });
+  for (const text of [split, runtime]) expect(/"dr"|__SN_PKG_/.exec(text)).toBeNull();
+  for (const name of ['pkg-split', 'pkg-runtime']) expect(filesOf(join(dir, name)).html).not.toContain('data-sn-draw');
+}, 60_000);
+
+test('in a browser: a package\'s helper and a resource that needs a token, drawn before the page module; signed out it is empty, with no request', async () => {
+  await headOf('pkg-token', (app) => {
+    PKG(app);
     const f = join(app, 'index.html');
-    writeFileSync(f, readFileSync(f, 'utf8').replace('<p id="n"', `<p id="m" data-sn-text="md.parse(items.length + ' items').children.length"></p>\n  <p id="n"`));
+    writeFileSync(f, readFileSync(f, 'utf8').replaceAll('src="/api/', 'src="/').replace('<p id="n"', `<sn-resource name="user" src="app:/user" select="user"></sn-resource>\n  <template data-sn-if="items.length"><p id="who"><template data-sn-if="user"><b data-sn-text="user.name"></b></template><template data-sn-else><i>Sign in</i></template></p></template>\n  <p id="n"`));
+  }, undefined, undefined, { apis: { data: { base: '/api', default: true, operations: Object.fromEntries(['items', 'tags', 'notes'].map((x) => [`GET /${x}`, { type: 'any', query: ['q'] }])) }, app: { base: '/auth', token: { storage: 'local:jwt' }, operations: { 'GET /user': { type: 'any' } } } } });
+  const o = join(dir, 'pkg-token'), asked: string[] = [];
+  let hold = true;
+  const site = http((req, res) => {
+    const path = (req.url ?? '/').split('?')[0]!;
+    if (/^\/(api|auth)\//.test(path)) {
+      asked.push(path);
+      res.setHeader('Content-Type', 'application/json');
+      if (path === '/auth/user') { if (req.headers.authorization !== 'Bearer t') { res.statusCode = 401; return res.end('{}'); } return void setTimeout(() => res.end('{"user":{"name":"Ada"}}'), 200); }
+      return res.end(JSON.stringify(path === '/api/items' ? { items: [{ id: 1, name: 'One' }] } : { tags: ['a'], notes: { text: 'x' } }));
+    }
+    try {
+      const body = readFileSync(join(o, path.endsWith('/') ? path + 'index.html' : path));
+      if (hold && /\/assets\/index-(?!ask|head|draw)[\w-]+\.js$/.test(path)) return;
+      res.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : 'text/html');
+      res.end(body);
+    } catch { res.statusCode = 404; res.end(); }
   });
-  expect(head).not.toContain('"dr"');
-  expect(head).not.toContain('inlineMode');
+  const port = await listen(site), browser = await chromium!.launch();
+  try {
+    for (const token of [null, 't']) {
+      const ctx = await browser.newContext(), tab = await ctx.newPage(), errors: string[] = [];
+      tab.on('pageerror', (e) => errors.push(String(e)));
+      if (token) await tab.addInitScript(() => localStorage.setItem('jwt', 't'));
+      const seen = () => tab.evaluate(() => (window as any).seen as string[]);
+      await tab.addInitScript(() => { (window as any).seen = []; new MutationObserver(() => { const w = document.querySelector('#who')?.textContent; if (w && (window as any).seen.at(-1) !== w) (window as any).seen.push(w); }).observe(document, { childList: true, subtree: true }); });
+      hold = true;
+      asked.length = 0;
+      await tab.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'commit' });
+      await tab.waitForFunction((w) => document.querySelector('#who')?.textContent === w, token ? 'Ada' : 'Sign in');
+      expect(await tab.textContent('#m')).toBe('1 block');
+      expect(asked.includes('/auth/user')).toBe(!!token);
+      // signed in, the prompt never shows: who is signed in is not known until the response
+      expect(await seen()).toEqual([token ? 'Ada' : 'Sign in']);
+      hold = false;
+      asked.length = 0;
+      await tab.goto(`http://127.0.0.1:${port}/`);
+      await tab.waitForFunction(() => (globalThis as any)[Symbol.for('sinter.prefetched')]?.m === 1 && document.querySelector('#h')?.textContent === '1');
+      await tab.waitForFunction((w) => document.querySelector('#who')?.textContent === w, token ? 'Ada' : 'Sign in');
+      expect(await tab.textContent('#m')).toBe('1 block');
+      expect(asked.filter((x) => x === '/auth/user')).toHaveLength(token ? 1 : 0);
+      expect(errors).toEqual([]);
+      await ctx.close();
+    }
+  } finally { await browser.close(); site.close(); }
 }, 60_000);
 
 test('a config with response middleware: no draw by default; firstPaint.draw: true draws', async () => {

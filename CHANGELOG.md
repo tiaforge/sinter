@@ -77,6 +77,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   RealWorld, cold on a slow phone's connection, the content of the home and profile pages shows about 100 to 140 ms
   sooner and the first paint comes about 40 to 50 ms sooner. Nothing to change, a strict CSP and Trusted Types included
   ([first paint](docs/first-paint.md#requests-start-early)).
+- The draw covers more pages: one where a helper of a package reads the drawn data (`md.parse(article.body)`; the
+  package's modules go into a chunk the draw and the page script share), and what reads a resource whose API has a
+  `token` (drawn from its response; signed out, as empty). On RealWorld's article page, cold on a slow phone's
+  connection, the content shows about 210 to 250 ms sooner, signed in or out
+  ([first paint](docs/first-paint.md#the-draw)).
 - The early script builds no `Intl` formatter for a date style on a page in one language (above). The first formatter
   a document builds costs the browser about 10 ms, about 40 ms on a CPU slowed 4×, and it was spent before the first
   paint: on the RealWorld example with embedded data, the script that runs before the first paint went from 67 to

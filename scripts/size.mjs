@@ -208,9 +208,12 @@ const entries = {
 // request moved from there into the page module (`EARLY_REQ`), which is not on the way to the first paint. The minimal
 // page with a token, which sends one, to 9.75 KB (9,966 B; its early file went from 1,831 to 1,636 B); the shared head
 // script's budget from 3.375 down to 2.75 KB (2,602 B)
+// Raised on 2026-12-21, when the article got a draw (its body is a package's helper, whose modules went into a chunk the
+// draw and the page module share): the draw file's 5.3 KB, for the article's content ~210-250 ms sooner. The article to
+// 63.5 KB (64,875 B)
 const BUDGET = {
   'multilingual de/status': 9.875 * 1024, 'multilingual de/status, html': 0.875 * 1024,
-  minimal: 8.375 * 1024, 'minimal, swaps': 10.375 * 1024, 'realworld article': 57.875 * 1024,
+  minimal: 8.375 * 1024, 'minimal, swaps': 10.375 * 1024, 'realworld article': 63.5 * 1024,
   'minimal, link': 9 * 1024, 'minimal, token': 9.75 * 1024, 'minimal, token, early': 1.875 * 1024, 'realworld early, shared': 2.75 * 1024,
 };
 let failed = false;

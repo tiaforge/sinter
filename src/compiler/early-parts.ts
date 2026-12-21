@@ -16,7 +16,7 @@ import type { EarlyParts, CompiledParts, PrefetchParts } from './types.js';
 import { inline } from './walk.js';
 import { requestUrl } from './url-code.js';
 import type { Compiler } from './compile.js';
-import { EARLY_FORMATTERS, isContentNsModule } from './markup-names.js';
+import { EARLY_FORMATTERS, isContentNsModule, isPackageModule } from './markup-names.js';
 import { startOf, strs } from './ir-pieces.js';
 
 /**
@@ -329,11 +329,12 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   // file knows); one whose every call of such a helper is one the server runs is (`$.$q`, compute.ts): its result is
   // in the page or the let is `undefined`, early as at mount
   const deps = (b: Binding) => { const d = strs(b.d); return cx.fns[b.f!]!.includes('$.$z(') ? d : d.filter((x) => !x.startsWith('$lz.')); };
-  // the draw calls no helper a package provides (a namespace or a re-export of one, `md.parse`): that would put the
-  // package in the page's early file, which blocks the parser; the page module renders those bindings
-  const bare = (m: string) => !isContentNsModule(m) && (/[\\/]node_modules[\\/]/.test(m) || (!/^[./\0]/.test(m) && !/^[A-Za-z]:/.test(m)));
+  // the draw calls a helper a package provides (a namespace or a re-export of one, `md.parse`) only where the build can
+  // share the package's modules with it (`drawPackages`): bundled in, they would make the draw file as late as the page
+  // module, which else renders those bindings
+  const bare = isPackageModule;
   const { from = {}, namespaces: nss } = cx.opts.helpers;
-  const pkg = drawn.size ? [...cx.opts.helpers.names.filter((n) => from[n] && bare(from[n]!.module)),
+  const pkg = drawn.size && !cx.opts.drawPackages ? [...cx.opts.helpers.names.filter((n) => from[n] && bare(from[n]!.module)),
     ...Object.entries(nss).flatMap(([ns, v]) => v.members.filter((m) => bare(v.from?.[m]?.module ?? v.module)).map((m) => nsLocal(ns, m)))] : [];
   // one such binding over drawn data, left to the page module, would move what the draw rendered after it when it fills at
   // mount (an article's body above its comments): then the page has no draw (`pkgLeft`)
@@ -616,11 +617,11 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   if ((url || readsUrl) && arrays.length) ir.urlArrays = arrays;
   // an app that sets no locale: the page's literal `<html lang>`, for the formatters and `$locale` (`$lang`)
   const lang = ownLang(cx);
-  if (usedDraw.size) ir.dr = Object.fromEntries([...usedDraw].map((n) => { const d = cx.resources.find((r) => r.name === n)!; return [n, { select: d.select ?? null, ...(d.key || d.ls ? { ls: 1 as const } : {}) }]; }));
+  if (usedDraw.size) ir.dr = Object.fromEntries([...usedDraw].map((n) => { const d = cx.resources.find((r) => r.name === n)!; const t = cx.needsToken.has(n) ? settingsOf(cx, n)?.t : undefined; return [n, { select: d.select ?? null, ...(d.key || d.ls ? { ls: 1 as const } : {}), ...(t ? { t: [t.s, t.k] as ['l' | 's', string] } : {}) }]; }));
   const out = { ir, fns, helpers, namespaces, ...(formatters.length ? { formatters } : {}), ...(Object.keys(renderers).length ? { renderers } : {}), ...(lang ? { lang } : {}) };
   if (draw) return pkgLeft ? { ...out, pkgLeft } : out;
   // the resources a draw can have the data of: the ones requested early whose state at mount is predictable, and preloaded ones
-  const can = predictable(cx), drawable = [...resNames, ...preRes.map(([n]) => n)].filter((n) => can.has(n) && !cx.needsToken.has(n));
+  const can = predictable(cx), drawable = [...resNames, ...preRes.map(([n]) => n)].filter((n) => can.has(n));
   return { ...out, resNames, preRes, drawable, ...(pkgLeft ? { pkgLeft } : {}) };
 }
 
