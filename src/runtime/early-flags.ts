@@ -12,3 +12,10 @@ export const EMBEDDED = true;
  * compiled away. Not a part a page uses: the build's own fact.
  */
 export const CONFIG = true;
+/**
+ * the two kinds of file the early runtime is built into: a head script renders as the parser goes (`OBSERVING`, early.ts
+ * `observe`) and draws nothing; a draw file runs once the parse has ended (`DRAWING`, early.ts `dw`) and observes nothing.
+ * Each is built without the other's code. The build's own facts, by file
+ */
+export const OBSERVING = true;
+export const DRAWING = true;

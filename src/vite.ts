@@ -523,13 +523,13 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    */
   const EARLY_FLAGS = (() => { for (const f of ['./runtime/early-flags.js', './runtime/early-flags.ts']) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; })();
   const earlyUsed = new Map<string, string[]>();
-  const earlyFlags = () => { const on = new Set([...earlyPages.keys()].flatMap((rel) => earlyUsed.get(rel) ?? EARLY_PARTS)); return EARLY_PARTS.map((p) => `export const ${p} = ${on.has(p)};`).join('\n') + `\nexport const CONFIG = ${!!appEarly};\n`; };
+  const earlyFlags = (draw: boolean) => { const on = new Set([...earlyPages.keys()].flatMap((rel) => earlyUsed.get(rel) ?? EARLY_PARTS)); return EARLY_PARTS.map((p) => `export const ${p} = ${on.has(p)};`).join('\n') + `\nexport const CONFIG = ${!!appEarly};\nexport const OBSERVING = ${!draw};\nexport const DRAWING = ${draw};\n`; };
   /**
    * `texts`: builds, the page's entries of the built-in messages in its language, as its dictionary holds them (packed):
    * the early script's modules get the texts in place of the calls (`inlineTexts`); `refs`: a message referenced
    * without a call becomes a function too (off on the second build of a script where one was left, `earlyScript`)
    */
-  type EarlyJob = { code: string; keys: Set<string>; rt: string[] | null; runtimeId: string | null; map?: SourceMap; own: string[]; texts?: { ns: string; entries: Record<string, unknown> } | null; refs?: boolean };
+  type EarlyJob = { code: string; keys: Set<string>; rt: string[] | null; runtimeId: string | null; map?: SourceMap; own: string[]; texts?: { ns: string; entries: Record<string, unknown> } | null; refs?: boolean; draw?: boolean };
   /** the nested build's config for an early script; its entry plugin reads what it builds from `job` (a session swaps it) */
   const earlyConfig = (job: EarlyJob, rolldown: boolean): InlineConfig => {
         /** the runtime as a page's early file sees it: the shared head script's exports from its global, `own` bundled in (PAGE_OWN) */
@@ -558,7 +558,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
               if (reached && imp && !job.keys.has(KEYS_CLEAN + imp)) { job.keys.add(KEYS_INEXACT); job.keys.add(KEYS_WHY + (uncleanWhy.get(imp) ?? `${relative(root, imp)}: a module the build does not read (a package's, sinter's own)`)); }
               return job.rt && res && job.runtimeId && res.id === job.runtimeId ? RT_ID : null;
             },
-            load: (id) => (id === REF_ID ? { code: 'export const r = (f) => f;\n', moduleSideEffects: false } : !dev && id === EARLY_FLAGS ? earlyFlags() : id === entryId ? (job.map ? { code: job.code, map: job.map } : job.code) : id === RT_ID ? runtimeStub(job.rt!, job.own) : null),
+            load: (id) => (id === REF_ID ? { code: 'export const r = (f) => f;\n', moduleSideEffects: false } : !dev && id === EARLY_FLAGS ? earlyFlags(!!job.draw) : id === entryId ? (job.map ? { code: job.code, map: job.map } : job.code) : id === RT_ID ? runtimeStub(job.rt!, job.own) : null),
             async transform(src, id) {
               // a content namespace the early modules call through its module: its ids (`ns \0 id`), written into the page,
               // and the formatter for one that is not plain text (`withFormatter`)
@@ -647,8 +647,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    * module's own (dev), carried into the script's (the entry then has a plain id: Rolldown drops a `\0` module's map).
    * `session`: a build's builder (`earlySession`), else a `vite build` of its own.
    */
-  const earlyScript = async (code: string, keys: Set<string>, rt: string[] | null, what: string, runtimeId: string | null = null, map?: SourceMap, own: string[] = [], session?: ((j: EarlyJob) => Promise<unknown>) | null, texts: EarlyJob['texts'] = null) => {
-        const r = resolved!, keys0 = new Set(keys), job: EarlyJob = { code, keys, rt, runtimeId, ...(map ? { map } : {}), own, texts, refs: true };
+  const earlyScript = async (code: string, keys: Set<string>, rt: string[] | null, what: string, runtimeId: string | null = null, map?: SourceMap, own: string[] = [], session?: ((j: EarlyJob) => Promise<unknown>) | null, texts: EarlyJob['texts'] = null, draw = false) => {
+        const r = resolved!, keys0 = new Set(keys), job: EarlyJob = { code, keys, draw, rt, runtimeId, ...(map ? { map } : {}), own, texts, refs: true };
         const vite = await appVite();
         type Out = { output: Array<{ type: string; fileName: string; code?: string; map?: SourceMap | null; modules?: Record<string, { renderedLength: number }> }> };
         const run = async () => { const out = session ? await session(job) : await vite.build(earlyConfig(job, 'rolldownVersion' in vite)); return ((Array.isArray(out) ? out[0] : out) as Out).output.filter((c) => c.type === 'chunk'); };
@@ -2409,7 +2409,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       const runtimeId = earlyPages.size ? (await this.resolve(EARLY_PKG, resolve(root, 'index.html')))?.id ?? null : null;
       // every early script of this build through one builder (`earlySession`)
       const session = earlyPages.size ? await earlySession(runtimeId) : null;
-      const bundleEarly = (code: string, keys: Set<string>, rt: string[] | null, what: string, own: string[] = [], texts: EarlyJob['texts'] = null) => earlyScript(code, keys, rt, what, runtimeId, undefined, own, session, texts);
+      const bundleEarly = (code: string, keys: Set<string>, rt: string[] | null, what: string, own: string[] = [], texts: EarlyJob['texts'] = null, draw = false) => earlyScript(code, keys, rt, what, runtimeId, undefined, own, session, texts, draw);
       /**
        * a page's entries of the built-in messages, as its dictionary holds them, for its early script (`EarlyJob.texts`),
        * and their print: pages whose early sources are the same text share a build only with the same texts
@@ -2496,7 +2496,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           let out = draws.get(code);
           if (out === undefined) {
             const rt = runtimeNames(code), keys = new Set(sharedKeys);
-            out = (await bundleEarly(code, keys, rt.filter((n) => n === 'drawn'), `the draw of ${rel}`, rt.filter((n) => n !== 'drawn'), pageTexts(rel)?.texts ?? null)).code;
+            out = (await bundleEarly(code, keys, rt.filter((n) => n === 'drawn'), `the draw of ${rel}`, rt.filter((n) => n !== 'drawn'), pageTexts(rel)?.texts ?? null, true)).code;
             for (const k of keys) earlyKeys.get(rel)?.add(k);
             draws.set(code, out);
           }

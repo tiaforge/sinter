@@ -7,7 +7,7 @@
 // one chunk, `runtime/security` and `url`, and hold copies of the rest), so what they
 // share goes through a global: `start` (early file) and `rendered` (page module, from the core) meet there.
 import { config, signInTarget } from './runtime/config.js';
-import { CONFIG, EMBEDDED } from './runtime/early-flags.js';
+import { CONFIG, DRAWING, EMBEDDED, OBSERVING } from './runtime/early-flags.js';
 import type { Env } from './runtime/env.js';
 import { meeting, prefetched, setPrefetched, type EarlyApi, type Prefetched } from './runtime/handoff.js';
 import { schemesOf, STYLE_BAD, urlAllowed } from './runtime/security.js';
@@ -213,8 +213,7 @@ export function observe(page: EarlyPage | null, req: EarlyRequests | null = null
  */
 let live: { pick: Map<number, Node>; all: boolean; done: boolean[]; i: number; held: number } | null = null;
 /** a content binding (text, a control's value, an anchor) waits for the parser to close its element, or to parse the anchor's end */
-const content = (el: Node, wr: unknown) => el.nodeType == 8 || wr === text || wr === model || !!(wr as { c?: 1 }).c;
-/** the bindings skipped for a missing dictionary, tried again when it arrives */
+const content = (el: Node, wr: unknown) => el.nodeType == 8 || !!(wr as { c?: 1 }).c;
 
 /** whether the parser has moved past `el`: it, or an ancestor, has a following node */
 const closed = (el: Node): boolean => {
@@ -426,7 +425,8 @@ export function dw(d: DrawPage, base: any, doc: Document, sent: Map<string, stri
     $r: { value: new Proxy(Object.create(null), { get: (_, n) => (got.has(n as string) ? got.get(n as string) : unknown()) }) },
     $meta: { value: new Proxy(Object.create(null), {
       get: (_, n) => (got.has(n as string)
-        ? { loading: false, error: null, loadedAt: new Date(), get total() { return unknown(); }, get live() { return unknown(); }, get page() { return unknown(); }, get pages() { return unknown(); }, get from() { return unknown(); }, get to() { return unknown(); }, get hasPrev() { return unknown(); }, get hasNext() { return unknown(); } }
+        // (what the page module adds from the response's other fields, a pager's pages or a total, is not known here)
+        ? new Proxy({ loading: false, error: null, loadedAt: new Date() } as Record<PropertyKey, unknown>, { get: (o, k) => (k in o ? o[k] : unknown()) })
         : unknown()),
     }) },
   });
@@ -536,7 +536,7 @@ export function pm(s: any, key: string, set: Fn): void {
 
 /** the roots by id (`data-sn` elements, anchors' start comments), in the order given */
 export function byId(doc: Document, ids: Array<number | undefined>): Array<Node | null> {
-  if (live) {
+  if (OBSERVING && live) {
     // observing: the roots seen so far. The last pass looks through the whole document when one is missing: a node
     // the parser moved to before the place the iterator had reached (an element it put in front of its table)
     const l = live.pick;
@@ -562,7 +562,7 @@ export function at(nodes: Node[], path: number[], tag: string): Node | null {
 export function w(el: Node | null, f: Fn, s: any, wr: (el: any, v: any, n: string) => unknown, n = ''): void {
   // observing: each binding once (the renderer calls `w` for the same bindings in the same order in every pass); a
   // content binding of an element the parser has not closed yet waits
-  const l = live, i = l ? l.i++ : 0;
+  const l = OBSERVING ? live : null, i = l ? l.i++ : 0;
   if (!el || (l && l.done[i])) return;
   if (l) {
     if (!l.all && content(el, wr) && !ready(el)) { l.held++; return; }
@@ -580,8 +580,8 @@ export function w(el: Node | null, f: Fn, s: any, wr: (el: any, v: any, n: strin
  * `x`: the template's id as the compiler writes it (negative: one inside `<svg>` or `<math>`, see `tplOf`).
  */
 function clones(t: HTMLTemplateElement, x: number, end: Comment, r: Branch | 0 | undefined, scopes: any[]): Node[][] {
-  const src = x < 0 ? t.content.firstChild! : t.content, all = document.createDocumentFragment(), l = live;
-  live = null;
+  const src = x < 0 ? t.content.firstChild! : t.content, all = document.createDocumentFragment(), l = OBSERVING ? live : null;
+  if (OBSERVING) live = null;
   const rows = scopes.map((s) => {
     const c = src.cloneNode(true), nodes = [...c.childNodes];
     if (r) { r(nodes, s); fixer?.(nodes); }
@@ -589,7 +589,7 @@ function clones(t: HTMLTemplateElement, x: number, end: Comment, r: Branch | 0 |
     if (x < 0) all.append(...c.childNodes); else all.append(c);
     return nodes;
   });
-  live = l;
+  if (OBSERVING) live = l;
   end.before(all);
   return rows;
 }
@@ -600,7 +600,7 @@ function branch(start: Comment, br: number, tid: number, r: Branch | 0 | undefin
   if (!end) return;
   // the draw: a branch rendered before stays when it is the one to show (its bindings render again over its nodes: data
   // that arrived since, rows inside it), else it goes first
-  if (drawing && redraw(start, br)) { if (r) r((start as any)[EARLY].nodes, s); return; }
+  if (DRAWING && drawing && redraw(start, br)) { if (r) r((start as any)[EARLY].nodes, s); return; }
   if (!t) return WAIT;
   (start as any)[EARLY] = { br, nodes: clones(t, tid, end, r, [s])[0]!, end } satisfies EarlyBranch;
 }
@@ -612,7 +612,7 @@ type Branch = (nodes: Node[], s: any) => void;
  * render the branch's bindings over its nodes.
  */
 export function iff(start: Comment, v: unknown, x: number, z: number | null, a: Branch | 0, b: Branch | 0, s: any): void | typeof WAIT {
-  if (drawing && !v && z == null) { redraw(start, 0); return; }
+  if (DRAWING && drawing && !v && z == null) { redraw(start, 0); return; }
   if (v || z != null) return branch(start, v ? 1 : 2, v ? x : z!, v ? a : b, Object.create(s));
 }
 
@@ -622,7 +622,7 @@ export function iff(start: Comment, v: unknown, x: number, z: number | null, a: 
  * `item[case]`, and left on the start for the runtime to adopt (`br`: the case + 1).
  */
 export function ch(start: Comment, v: [number, unknown] | null, ts: number[], items: string[], rs: Array<Branch | 0>, s: any): void | typeof WAIT {
-  if (!v || ts[v[0]] == null) { if (drawing) redraw(start, 0); return; }
+  if (!v || ts[v[0]] == null) { if (DRAWING && drawing) redraw(start, 0); return; }
   const k = v[0], sc = Object.create(s);
   // a case is a shared definition: its props also as `$pp`, as the page module's rows have them
   sc[items[k]!] = sc.$pp = v[1];
@@ -641,7 +641,7 @@ export interface EarlyRows { rows: Node[][]; end: Comment }
  */
 export function each(start: Comment, list: unknown, x: number, r: Branch | 0, item: string, index: string | null, s: any): void | typeof WAIT {
   // the draw: rows once (the early pass renders none over data it does not have)
-  if (drawing && (start as any)[EARLY_ROWS]) return;
+  if (DRAWING && drawing && (start as any)[EARLY_ROWS]) return;
   const end = endOf(start);
   if (!Array.isArray(list) || !list.length || !end) return;
   const t = tplOf(x);
@@ -673,7 +673,8 @@ const fix = (nodes: Node[]) => {
 };
 
 // the writers, as the runtime's first write
-export const text = (el: HTMLElement, v: any) => { el.textContent = '' + (v ?? ''); };
+/** (a content binding, `c`: `content`) */
+export const text = /* @__PURE__ */ Object.assign((el: HTMLElement, v: any) => { el.textContent = '' + (v ?? ''); }, { c: 1 as const });
 /** `<template data-sn-text>` (a content binding, `c`): the text node after `el` (the start of its anchor, or the node before it in a row), in place of its empty comment */
 export const slot = /* @__PURE__ */ Object.assign((el: ChildNode, v: any) => {
   fixer = fix;
@@ -712,13 +713,14 @@ export const style = (el: HTMLElement, v: any, n: string) => {
   if (v == null || v === false) el.style.removeProperty(n);
   else if (!STYLE_BAD.test(v)) el.style.setProperty(n, v);
 };
-export const model = (el: HTMLInputElement & HTMLSelectElement, v: any, n: string) => {
+/** (a content binding, `c`: a select's options, a control's value) */
+export const model = /* @__PURE__ */ Object.assign((el: HTMLInputElement & HTMLSelectElement, v: any, n: string) => {
   const has = (x: string) => Array.isArray(v) && v.map(String).includes(x);
   if (n == 'checkbox') el.checked = Array.isArray(v) ? has(el.value) : !!v;
   else if (n == 'radio') el.checked = v != null && '' + v == el.value;
   else if (n == 'multi') for (const opt of el.options) opt.selected = has(opt.value);
   else if (el.value != (v ?? '')) el.value = v ?? '';
-};
+}, { c: 1 as const });
 
 /**
  * Web fonts after the window's `load` (docs/first-paint.md#fonts-after-the-load): the build moved the page's

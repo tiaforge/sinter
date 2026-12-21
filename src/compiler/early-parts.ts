@@ -455,9 +455,15 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
    * `closedAsWritten`, a request whose `when` is closed): a page with nothing else early keeps an early file, empty (below)
    */
   let left = false;
+  /**
+   * Whether a binding reads what the draw brings: its own function, or one in a template it shows. The early pass wrote
+   * every other binding of the page's top level, over the same scope: the draw would write the same again
+   */
+  const readsDrawn = (b: Binding, seen = new Set<number>()): boolean => strs(b.d).some((d) => drawn.has(/^\$(?:r|meta)\.([^.]+)/.exec(d)?.[1] ?? ''))
+    || [b.x, b.z, ...(b.c ?? [])].some((x) => x !== undefined && !seen.has(x) && (seen.add(x), cx.templates[x]!.nodes.some((nd) => nd.b.some((y) => readsDrawn(y, seen)))));
   const list = (defs: NodeDef[]): NodeDef[] => {
     // a dialog's bindings wait until it opens (as in the runtime): nothing of a closed dialog is painted
-    const bs = defs.map((nd) => (nd.dl || cx.lateNodes.has(nd) ? [] : nd.b.filter(eligible).filter((b) => !closedAtMount(b)).filter((b) => !(closedByState(b) || closedAsWritten(b)) || !(left = true))));
+    const bs = defs.map((nd) => (nd.dl || cx.lateNodes.has(nd) ? [] : nd.b.filter((b) => !draw || defs !== cx.roots || readsDrawn(b)).filter(eligible).filter((b) => !closedAtMount(b)).filter((b) => !(closedByState(b) || closedAsWritten(b)) || !(left = true))));
     // (reported once: by the early parts, not again by the draw's)
     if (!draw) for (const nd of defs) if (!nd.dl && !cx.lateNodes.has(nd)) for (const b of nd.b) unrendered(b);
     const keep = new Map<number, number>();
