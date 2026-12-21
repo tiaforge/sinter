@@ -176,7 +176,7 @@ when one of its `<sn-event>` elements names it in `resource`):
 | `'connecting'` | Until the stream first opens, and while a page restored from the back/forward cache reconnects. |
 | `'open'` | The stream is connected. |
 | `'retrying'` | The stream failed; sinter is probing the session and backing off. It is `'open'` again after a reconnect, and the resource is reloaded once. |
-| `null` | No `<sn-event>` feeds this resource. |
+| `null` | No `<sn-event>` feeds this resource. A fed resource is `null` too until the page's stream code has run: with the rest file, after the first render. Treat it as "not connected yet". |
 
 When several streams feed a resource, `live` is the worst of their states, so an indicator never says
 "open" while one of them is down.
@@ -231,8 +231,8 @@ reads `'connecting'` until it is shown. A custom transport sets it through `onSt
   restored after logout is redirected to login.
 - **Reloads coalesce.** Several `refresh` messages for one resource in the same task cause one
   request.
-- **Swaps keep a stream open.** With [swaps](navigation.md#swaps) on, a stream whose URL the next
-  page also declares (the same resolved `src`, the same transport) stays connected: the next page's
+- **Swaps keep a stream open.** With [swaps](navigation.md#swaps) on, an `EventSource` stream whose URL the
+  next page also declares (the same resolved `src`) stays connected: the next page's
   `<sn-event>`s take it over, and events that arrive during the swap are delivered to the next page once,
   in order, after it has mounted and its `sn-page` listeners have run. Other streams close. With
   `EventSource`, an event whose name the old page did not listen to is not delivered during the swap;
@@ -241,7 +241,8 @@ reads `'connecting'` until it is shown. A custom transport sets it through `onSt
   that HTML was fetched. A `refresh` that arrived before the next page mounted does not ask again for a
   resource whose first load is still in flight. At most 1000 events are held: past that, the oldest are
   not delivered (`then` handlers and `app.on` listeners get the newest 1000) and every resource the
-  stream feeds is reloaded. Apps without swaps carry none of this.
+  stream feeds is reloaded. A stream over a transport from `configure({ transport })` (WebSocket, SignalR, your own)
+  is not kept: it closes with the page, and the next page connects again. Apps without swaps carry none of this.
 - **Streams aren't shared across tabs.** Each tab opens its own connection.
 
 ### Paginated resources

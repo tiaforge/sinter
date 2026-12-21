@@ -38,6 +38,10 @@ export * as fmt from './format.js';
 - Exported names become functions. Type-only exports are skipped.
 - `export * as ns from './module.js'` makes a namespace. The compiler reads its members, so `fmt.pirce(...)` is `SN206` with a suggestion. Members must be named literally: `fmt[key]` is refused. Only the members a page uses reach its scripts: the draw script and the page's code import each helper from the module that declares it, not through the helpers module.
 - A `data-sn-let` (or a prop) is its expression, evaluated at every read, a helper call included ([spec.md](spec.md#derived-names)): a parse that three bindings read runs three times. Keep an expensive helper's results with `memo()` (below).
+- A helper in a binding runs more than once as the page loads. The first render evaluates each binding twice: once
+  to paint and once to wire it up. The [draw script](first-paint.md#what-runs-before-the-first-paint) evaluates it
+  before that, so a binding drawn in the first frame calls its helper three times for the same value. Keep helpers
+  pure, and expensive ones in `memo()`. A helper that counts its calls or changes something sees each call.
 - A helper module that reaches a package of `lazy` loads only when a let first needs it ([lazy.md](lazy.md#helpers-that-wait)).
 - The helpers module also runs in Node: the build, the dev server, `sinter check` and the language server
   load it before compiling, through Vite with your config (aliases and plugins apply), and a call over

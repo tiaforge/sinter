@@ -34,21 +34,20 @@ export default defineConfig({
       // links and navigate() swap the next page in: the e2e suite's settings tests keep reading the page
       // after saving (docs/navigation.md#swaps)
       swap: true,
-      // with embedded data (SINTER_EMBED), the article's body renders in the early script, its parser in the article's
-      // early file (30.7 kB gzip with the shared script), its body through <md-view>'s early renderer, and the page module takes that instance (docs/first-paint.md#own-copies): its LCP is its
-      // first paint, 1,359 ms on Lighthouse mobile through sinter-axum,
-      // against 2,127 ms with the body rendered at mount (README.md). Without embedded data nothing of it is early
-      // (on the next back end the article's draw script holds the parser instead, through <md-view>'s early renderer:
-      // 27.2 kB gzip + the 0.7 kB head file, over the default 10 kB; the budget covers both back ends)
+      // with embedded data (SINTER_EMBED), the article's body is in its first frame: the draw script runs <md-view>'s
+      // early renderer over the parsed markdown, and the first render keeps what it built (docs/components.md#early-renderers).
+      // That puts md.parse in the article's draw script: about 27 kB gzip plus the 0.7 kB head file, over the default 10 kB
+      // budget (docs/first-paint.md#size). Without embedded data the body renders at mount
       firstPaint: { budget: 40 * 1024 },
       embed: !!process.env.SINTER_EMBED,
       // SINTER_COMPUTE=1 with SINTER_EMBED=1: the server runs md.parse for the article (docs/compute.md). The markdown
-      // package loads lazily, so the parser leaves the article's early file; the server writes the tree into the page,
-      // and the early renderer paints the body from it. Without a server layer that runs it, the body renders at mount
+      // package loads lazily, so the parser leaves the article's draw script; the server writes the tree into the page,
+      // and the early renderer draws the body from it. Without a server layer that runs it, the body renders at mount
       ...(process.env.SINTER_COMPUTE ? { lazy: ['@tiaforge-ui/sinter-markdown'], compute: ['md.parse'] } : {}),
       strict: true,
-      // no fonts.preload: the fonts load after the page, the text painted meanwhile in fitted fallbacks, CLS 0.000
-      // (docs/first-paint.md#fonts-after-the-load); preloading Source Sans Pro made the first paint 110-180 ms later
+      // no font preloads, on purpose: the fonts load after the page, the text painted meanwhile in fallbacks fitted to
+      // their metrics (docs/first-paint.md#fonts-after-the-load); preloading Source Sans Pro made the first paint 80-90 ms
+      // later on every page (release gate, 2026-12-20). The tag page keeps a small shift as the fonts arrive (CLS 0.024), which is accepted
     }),
   ],
   // sinter-markdown is linked from packages/ (file:): its imports of sinter resolve to the app's

@@ -490,8 +490,9 @@ export class DocFast extends DocFastComponent {
 
 - **Only where it is drawn.** The page's [draw script](first-paint.md#what-runs-before-the-first-paint) runs it
   where it draws the use (in the page, or in a branch or row it draws), with the props the first render will pass.
-  In a branch or a row the root may not be in the document yet, so the renderer must not measure the root or look
-  up from it. While a resource the props read is still loading it is not run, and a use whose props the build knows
+  In a branch or a row the root is not in the document yet: the draw inserts the branch or row after its renderers
+  ran, and a use that is the row's top element has no parent at all. So the renderer must not measure the root or
+  look up from it. While a resource the props read is still loading it is not run, and a use whose props the build knows
   will wait for data does not bundle it. The module is in the draw scripts of the pages that draw a use, and in no
   other file: other pages do not carry it.
 - **It does not block the parse.** The draw script is `async`: the page's static HTML can paint before it, and the

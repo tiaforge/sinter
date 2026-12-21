@@ -96,9 +96,10 @@ The **draw script** draws, with the page's own templates, anything that needs a 
   whose props the draw knows: what the script would build at mount, built before the runtime, on the pages that use
   it so
 
-It runs as soon as it arrives (preparation only), and draws once the document is parsed. Nothing hides the page
-while it loads: when the stylesheets and the HTML arrive before it, the browser may paint the HTML's static frame
-(its CSS branches already decided, its lists' space already held) and the drawn content follows. A response to an
+It runs as soon as it arrives (preparation only), and draws once the document is parsed. The drawing is never
+postponed, and nothing hides the page while it loads: when the stylesheets and the HTML arrive before it, the browser
+may paint the HTML's static frame first (its CSS branches already decided, its lists' space already held, the parts
+the draw fills still empty) and the drawn content follows. A response to an
 early request that comes after the drawing draws the page again, as long as the runtime has not taken over. The draw
 sets up no binding and sends no request. A click or a submit on an element with a handler before the runtime runs is
 recorded and replayed once the page has mounted, and what a visitor typed stays; a plain link or control works as
@@ -205,6 +206,13 @@ resource has loaded is held as a hidden placeholder of its size until then.
 
 The rules are a `<style>` after the head file, or, on a page whose own policy refuses an inline `<style>`
 ([security](security.md#content-security-policy)), a stylesheet file.
+
+A top-level `data-sn-if` whose condition reads only `$url` and state saved with `data-sn-persist` works the same way
+on a repeat visit, through the draw script instead of the head file (the condition may call your helpers). When the
+visitor has a saved value, the draw script sets the fact as soon as it runs, before it draws. A cached draw script
+runs before the half-parsed page can paint, so a frame painted before the drawing already shows the branch the
+visitor left (Caley's mail: the search field over the remembered view). On a first visit nothing is saved, and the
+branch appears when the draw runs. A page has at most three such facts; the token and `$url` ones come first.
 
 ### Templates at the end of the body
 

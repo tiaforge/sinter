@@ -1200,6 +1200,8 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
    Where the first frame knows such a resource is loading (`firstFrame`'s `waits`: its URL known at build time, no
    token or pager), the use is left to the runtime at build time: no `cr`, the renderer not bundled (2026-12-20; no
    page of RealWorld, with or without `SINTER_EMBED`, Caley or weather changed: each build byte-identical).
+   In a branch or row the draw draws, `cr` runs on the clone before it is inserted: the root is not connected (a use
+   that is the template's top node has no parent; checked 2026-12-21), as docs/components.md says.
    One that filled the root sets `snE = 1` on it (a drawing again, 11, sets it again from 0). **Runtime side**
    (components.ts): the instance made on that root has `early` true and the mark goes; its script keeps what is there
    (md-view: `connected()` builds nothing). A script that loads lazily: a prop another value (`Object.is`) before it
@@ -1399,9 +1401,10 @@ are the whole interface; nothing else of the draw module is seen by the runtime.
   every caller was (`$meta.loading` stays false); an `each` resource (res-each.ts `ez`: its sources, a source's load,
   an item's URL) reloads only the sources the payloads name.
 - `$meta.<resource>.live` (`connecting`, `open`, `retrying`): the worst state of the connections feeding it, set by
-  sync.ts. Undefined until the rest module ran (main sets `connecting` as the resource is made): accepted (coordinator,
-  phase 3), so the first render's code costs nothing on pages with streams; markup that reads it before then sees
-  undefined, as "not connected yet".
+  sync.ts. `null` (res.ts's initial status; the draw's too, where it reads it) until the rest module ran and `sync()`'s
+  microtask set `connecting` (main sets `connecting` as the resource is made): accepted (coordinator, phase 3), so the
+  first render's code costs nothing on pages with streams; markup that reads it before then sees `null`, as "not
+  connected yet" (checked 2026-12-21 with `split: 'late'`: `null` before `rest()`, `connecting` after).
 - App code's listeners: `instance(root).on(name, fn)` (api-on.ts, imported with the app module that calls it) keeps them on the page (`pg.sl`, from the first render on:
   a component script's `connected()`), and calls `pg.sn(name)` (sync.ts: subscribed at once on an open connection);
   every connect subscribes the mapped names, the listened ones and `heartbeat`.

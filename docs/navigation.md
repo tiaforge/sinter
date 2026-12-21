@@ -310,7 +310,7 @@ link), and its rendered rows and branches are handed over as the same nodes, not
 selection, a scroll position or playing media inside a row stay. A branch the next page shows on the other side is
 replaced, and rows past the next page's items are removed. What the old page's code held for
 it starts again: its `data-sn-state` from its initial value (unless persisted), its resources, and its streams unless the next
-page declares the same URL ([sync.md](sync.md#connection-rules)).
+page declares the same URL and the stream uses the default `EventSource` ([sync.md](sync.md#connection-rules)).
 Write such an element once, in the layout or a component every page uses: the build checks that every
 page that keeps it writes it in that one place (`SN346`), and that it holds no `<slot>` (each page would fill
 it with its own content). Constants a page passes it, and components in it, stay bindings, so the next
