@@ -12,7 +12,7 @@ vi.mock('../../src/swap-run.js', () => ({
 }));
 
 interface Run { ctl: AbortController; pre?: () => Promise<void>; handler: () => Promise<void> }
-const done: string[] = [];
+const done: string[] = [], refused: string[] = [];
 class FakeNavigation extends EventTarget {
   currentEntry = { key: 'k0', index: 0 };
   cur: Run | null = null;
@@ -35,7 +35,7 @@ class FakeNavigation extends EventTarget {
     if (run) {
       this.cur = run;
       void (async () => {
-        try { await run.pre?.(); } catch { return; }
+        try { await run.pre?.(); } catch (x) { refused.push((x as Error).message); return; }
         if (run.ctl.signal.aborted) return;
         this.cur = null;
         done.push(e.destination.url);
@@ -94,4 +94,21 @@ test('another navigation while the page is fetched: the swap is aborted, the new
   expect(signals[n - 1]!.aborted).toBe(true);
   expect(signals).toHaveLength(n + 1);
   expect(signals[n]!.aborted).toBe(false);
+});
+
+test('a page that cannot be swapped in: the navigation is refused in a later task, then the page is loaded, once', async () => {
+  const { leave } = await import('../../src/swap.js'), to = new URL('/next?c', location.href).href;
+  g.navigation!.navigate(to);
+  await tick();
+  leave.t = 0;
+  prepared.at(-1)!(false);
+  // (Firefox reports a handler that rejects as the navigation starts as an uncaught error)
+  for (let k = 0; k < 20; k++) await Promise.resolve();
+  expect(refused).toEqual([]);
+  const n = prepared.length;
+  for (let k = 0; k < 5; k++) await tick();
+  expect(refused).toEqual(['sinter: loaded instead']);
+  // the load is the browser's: nothing is prepared for it, and nothing is requested ahead meanwhile
+  expect(prepared).toHaveLength(n);
+  expect(leave.t).toBeGreaterThan(0);
 });

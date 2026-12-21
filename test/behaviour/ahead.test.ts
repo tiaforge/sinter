@@ -10,7 +10,7 @@ import { type App, type Feature, mount } from '../../src/runtime/app.js';
 import { defaultEnv } from '../../src/runtime/env.js';
 import { prefetched } from '../../src/runtime/handoff.js';
 import { $hq, $hv } from '../../src/runtime/url.js';
-import type { SwapState } from '../../src/swap.js';
+import { type SwapState, leave } from '../../src/swap.js';
 import { give, intent, prepare as prepareSwap } from '../../src/swap-run.js';
 
 const ORIGIN = location.origin;
@@ -226,6 +226,25 @@ test('nothing is fetched ahead for a page out of the list, one that opts out, a 
   press(s, 'a', 'touch');
   await new Promise((r) => setTimeout(r, HOVER + 20));
   expect(got).toEqual(['/a/one']);
+});
+
+test('a link that loads its page was followed: what is on its way stops, and nothing more is requested ahead', async () => {
+  const got: string[] = [], on: AbortSignal[] = [], s = state();
+  vi.stubGlobal('fetch', (u: string | URL, o: RequestInit) => { got.push(new URL(u, ORIGIN).pathname); on.push(o.signal!); return new Promise((_, no) => o.signal!.addEventListener('abort', () => no(o.signal!.reason))); });
+  try {
+    press(s, 'a');
+    expect([got, on[0]!.aborted]).toEqual([['/a/one'], false]);
+    leave.t = Date.now();
+    leave.stop();
+    await settle();
+    expect([on[0]!.aborted, s.doc]).toEqual([true, undefined]);
+    press(s, 'a');
+    expect(got).toHaveLength(1);
+    // the load did not come (a download, a refused one)
+    leave.t -= 1000;
+    press(s, 'a');
+    expect(got).toEqual(['/a/one', '/a/one']);
+  } finally { leave.t = 0; }
 });
 
 test('a page in another language: its files are fetched ahead, its HTML never, and the swap leaves it to a load', async () => {

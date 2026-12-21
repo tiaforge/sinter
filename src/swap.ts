@@ -98,6 +98,10 @@ function state(list: SwapPage[], ahead: boolean): SwapState {
   return s;
 }
 
+/** when a navigation the browser makes last started (a load), and what stops the requests for a next page then (swap-run.ts) */
+export const leave = { t: 0, stop() {} };
+const load = () => { leave.t = Date.now(); leave.stop(); };
+
 /** how long after `load` the rest of the swap is loaded */
 const IDLE = 1000;
 
@@ -116,13 +120,14 @@ export function swap(list: SwapPage[], ahead: 0 | 1 = 1): Feature {
       c.add((i: Intent) => {
         if (i.source != 'event') return;
         const e = i.event as NavigateLike, u = new URL(i.to);
-        if (u.origin != location.origin) return;
+        if (u.origin != location.origin) return load();
         // the load after a swap that could not: the browser's, once
-        if (s.skip == u.href) { s.skip = null; return; }
+        if (s.skip == u.href) { s.skip = null; return load(); }
         // a link the page takes out; a traversal within the page shown (its `$url` entries)
-        if (i.trigger?.matches('[data-sn-swap=off]') || (i.kind == 'traverse' && u.pathname == s.shown)) return;
+        if (i.kind == 'traverse' && u.pathname == s.shown) return;
+        if (i.trigger?.matches('[data-sn-swap=off]')) return load();
         // only to a page the build lists: any other URL is the browser's, requested once
-        if (!pageAt(s.list, u.pathname)) return;
+        if (!pageAt(s.list, u.pathname)) return load();
         // the navigation again (a load, or the swap taking on what it fetched): with the link that started it, which
         // the page's `pageswap` morphs from (transition.ts); `location.assign()` would hand on none
         const go = (to: string) => {
@@ -156,7 +161,11 @@ export function swap(list: SwapPage[], ahead: 0 | 1 = 1): Feature {
               }
             }));
             // a load instead, once: before the URL committed, of the URL; after, a reload (its guards were asked)
-            const fail = () => {
+            const fail = async () => {
+              // (a task later: with the page there before the click, the answer comes at once, and Firefox reports a
+              // handler that rejects that early as an uncaught error)
+              await new Promise((r) => setTimeout(r));
+              if (e.signal.aborted) return;
               s.skip = u.href;
               setTimeout(() => {
                 if (location.href == u.href) return location.reload();
@@ -177,10 +186,10 @@ export function swap(list: SwapPage[], ahead: 0 | 1 = 1): Feature {
               // for a traversal (one that cannot swap must not become a new entry), nor for a navigation that cannot
               // be canceled (the browser's own Back without activation)
               // (an aborted navigation's: the one that takes it on loads instead, if one does)
-              ...(i.kind != 'traverse' && e.cancelable ? { async precommitHandler() { if ((await ready()) === false && !e.signal.aborted) fail(); } } : {}),
+              ...(i.kind != 'traverse' && e.cancelable ? { async precommitHandler() { if ((await ready()) === false && !e.signal.aborted) await fail(); } } : {}),
               async handler() {
                 const commit = await ready();
-                if (commit === false && !e.signal.aborted) fail();
+                if (commit === false && !e.signal.aborted) await fail();
                 if (commit) await commit();
               },
             });

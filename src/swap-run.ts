@@ -5,7 +5,7 @@
 import type { App, Intent } from './runtime/app.js';
 import { instance } from './runtime/app.js';
 import { vtTypes } from './vt-types.js';
-import { KEPT, type Prepared, type SwapPage, type SwapState, back, entry, free, pageAt, track } from './swap.js';
+import { KEPT, type Prepared, type SwapPage, type SwapState, back, entry, free, leave, pageAt, track } from './swap.js';
 import { AGE, aim, streams as registry } from './ahead.js';
 import { readEntry } from './back.js';
 import { type Prefetched, hand } from './runtime/handoff.js';
@@ -361,22 +361,33 @@ export function give(app: App | undefined, to: string) {
 const html = (u: string, signal: AbortSignal) => fetch(u, { headers: { accept: 'text/html' }, signal, credentials: 'same-origin' }).then(async (r): Promise<[Response, string]> => [r, await r.text()]);
 
 /**
+ * A link that loads its page was followed a moment ago (`leave`, swap.ts): nothing more is requested ahead, and what is
+ * on its way stops. WebKit reports a request that starts as the load does as an error ("due to access control checks").
+ */
+const leaving = () => Date.now() - leave.t < 1000;
+let gone = new AbortController(), doc: AbortController | undefined;
+leave.stop = () => { gone.abort(); doc?.abort(); gone = new AbortController(); };
+
+/**
  * The files each page of the list needs beside its HTML, as the build wrote them (`pageFiles`, swap-build.ts), named by the
- * page the document loaded; read once, with this module. None (dev; it did not load): the page's HTML names them.
+ * page the document loaded; read with this module, once (again after a load that did not come). None (dev; it did not
+ * load): the page's HTML names them.
  */
 type List = { at: string; f: string[]; p: number[][]; l?: string[] };
 let known: List | undefined;
-const list: Promise<List | undefined> = (async () => {
+let got: Promise<List | undefined> | undefined;
+const list = () => (got ??= leaving() ? undefined : (async () => {
   const at = document.querySelector<HTMLLinkElement>('link[data-sn-pages]')?.href;
-  return (known = at ? { at, ...await (await fetch(at, { priority: 'low' } as RequestInit)).json() } : undefined);
-})().catch(() => undefined);
+  return (known = at ? { at, ...await (await fetch(at, { priority: 'low', signal: gone.signal } as RequestInit)).json() } : undefined);
+})().catch(() => { if (leaving()) got = undefined; return undefined; }));
+void list();
 /** `page` is in another language than the one shown (`fixed`): it is loaded, so its HTML is not fetched for a swap */
 const elsewhere = (s: SwapState, page: SwapPage | undefined) => { const l = known?.l?.[s.list.indexOf(page!)]; return l != null && l != (document.documentElement.getAttribute('lang') ?? '').toLowerCase(); };
 const asked = new Set<string>();
 
 /** Requests the files of `page` (module preloads: fetched and parsed, not run; stylesheets), each once per document. */
 async function files(s: SwapState, page: SwapPage | undefined) {
-  const l = await list, nonce = document.querySelector<HTMLMetaElement>('meta[name=csp-nonce]')?.content;
+  const l = await list(), nonce = document.querySelector<HTMLMetaElement>('meta[name=csp-nonce]')?.content;
   for (const i of l?.p[s.list.indexOf(page!)] ?? []) {
     const href = new URL(l!.f[i]!, l!.at).href, css = /\.css$/.test(href);
     if (asked.has(href) || (css && [...document.styleSheets].some((x) => x.href == href))) continue;
@@ -399,6 +410,7 @@ export function intent(s: SwapState, e: Event) {
 }
 
 function go(s: SwapState, a: Element) {
+  if (leaving()) return;
   const net = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   // (a swap under way has the connection; a page with nothing to run loads the next one)
   if (net?.saveData || /2g/.test(net?.effectiveType ?? '') || s.bare || !free(s)) return;
@@ -415,7 +427,7 @@ function go(s: SwapState, a: Element) {
   if (s.doc?.u == u.href && Date.now() - s.doc.t < AGE && s.doc.w == writes()) return;
   s.doc?.c.abort();
   aim(u.href);
-  const c = new AbortController(), p = html(u.href, c.signal), d = (s.doc = { u: u.href, t: Date.now(), w: writes(), c, p });
+  const c = (doc = new AbortController()), p = html(u.href, c.signal), d = (s.doc = { u: u.href, t: Date.now(), w: writes(), c, p });
   // (failed: the swap asks again)
   p.catch(() => { if (s.doc === d) s.doc = undefined; });
 }

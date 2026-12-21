@@ -101,14 +101,17 @@ for (const name of browsers) {
         path: `${at}b/`, marker: 1, title: t.b, heading: `${t.hello} B`, toA: t.toA, notes: 'kept', color: 'rgb(0, 128, 0)', violations: [], injected: { style: false, script: false }, lang: locale,
       });
       // (for the step after Back, set before it: the pointer still rests where the link to B comes back, which some browsers
-      // report as a hover, and the swap fetches B then, before the click)
+      // report as a hover, and the swap fetches B then)
       await fetch(base + '/control/nometa');
       await page.goBack();
       await page.waitForFunction(([a, p]) => location.pathname === p && document.title === a, [t.a, at], { timeout: 10000 }).catch(() => {});
       const a = await read();
       check(`${locale}: Back swaps A in, B's style gone`, { ...a, violations: a.violations.filter((v) => !/^(style-src-elem|script-src-elem)\b/.test(v)) }, { path: at, marker: 1, title: t.a, heading: `${t.hello} A`, notes: 'kept', violations: [] });
       check(`${locale}: one page load`, { loads }, { loads: [at] });
-      // the next answer for B names no nonce of its own: nothing in it is trusted, it is loaded (the script blocked)
+      // the next answer for B names no nonce of its own: nothing in it is trusted, it is loaded (the script blocked).
+      // Rested on first: the swap has B before the click, so it gives up at once, and must do so without an error
+      await page.hover('#to-b');
+      await page.waitForTimeout(300);
       await page.click('#to-b');
       await page.waitForFunction(([b, p]) => location.pathname === p && document.title === b, [t.b, `${at}b/`], { timeout: 10000 }).catch(() => {});
       const nm = await read();
