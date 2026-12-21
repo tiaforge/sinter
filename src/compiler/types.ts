@@ -348,6 +348,11 @@ export interface CompileResult {
   html: string;
   /** the parts of the core its page module uses (`coreParts`, src/core-parts.ts); absent for a static page */
   core?: string[];
+  /**
+   * builds: the page's request module (early.ts `ask`), where its early requests can leave from a script of their own; `early`
+   * then holds none of them
+   */
+  earlyAsk?: string;
   /** the parts of the early runtime its early file uses (`earlyRuntimeParts`, src/runtime/early-flags.ts); absent without an early file */
   earlyRuntime?: string[];
   /** the page loads query-links: its Speculation Rules leave out its own URLs with another query */

@@ -203,9 +203,10 @@ test('early requests, paginated: the first page, with the query parameters the p
   expect(html).toContain('<link rel="preload" as="fetch" crossorigin="" href="/api/lit?a=1&amp;limit=10&amp;direction=first">');
   expect(html.match(/rel="preload"/g)).toHaveLength(2);
   // the parameters are added as the runtime adds them; only a page with such a request imports that
-  expect(early).toContain("import { start, $hq, sp, withParams, requests } from '@tiaforge-ui/sinter/runtime/early';");
-  // a template with a query or a fragment of its own: the parameters merged into it (`withParams`)
-  expect(early).toContain('q(() => withParams("/api/mail" + $hq([["box", f[0](n[0])]]), { "limit": "50", "dir": "forward" }));');
+  expect(early).toContain("import { start, $hq, $rq, sp, withParams, requests } from '@tiaforge-ui/sinter/runtime/early';");
+  // a query of whole values: with the parameters, one list
+  expect(early).toContain('q(() => $rq("/api/mail", [["box", f[0](n[0])], ["limit", "50"], ["dir", "forward"]]));');
+  // a template with a fragment (or a query that is no list of values): the parameters merged into it (`withParams`)
   expect(early).toContain('q(() => withParams("/api/more" + $hq([["box", f[0](n[0])]]) + "#x", { "limit": "5", "direction": "first" }));');
   expect(early!.endsWith('start(page, requests());\n')).toBe(true);
 });

@@ -31,6 +31,6 @@ export function firstParams(cfg: Cfg): Record<string, string> {
 
 /** a `model` (paginate) parameter as a page: a whole number from 1 (`"3"`, `3`), anything else page 1 */
 export function toPage(v: unknown): number {
-  const n = typeof v == 'number' ? Math.floor(v) : Number.parseInt(String(v ?? ''), 10);
-  return Number.isFinite(n) && n >= 1 ? n : 1;
+  const n = parseInt(v as string, 10);
+  return n >= 1 ? n : 1;
 }

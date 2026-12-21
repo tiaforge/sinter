@@ -312,7 +312,7 @@ const runtimeNames = (code: string) => /import \{([^}]*)\} from '@tiaforge-ui\/s
  * URL template of another shape, a component's early renderer): when not every page imports one, it is
  * bundled into the early files of the pages that do, and the shared head script, which every page loads, holds none of it.
  */
-const PAGE_OWN = new Set(['$so', 'away', 'awayVia', 'lists', 'withParams', 'toPage', '$hq', '$href', 'cr', 'fonts', 'cz']);
+const PAGE_OWN = new Set(['requests', '$so', 'away', 'awayVia', 'lists', 'withParams', '$rq', '$tk', 'toPage', '$hq', '$href', 'cr', 'fonts', 'cz']);
 /** every part of the early runtime a build may turn off (src/runtime/early-flags.ts), which a page's compile names when its early file uses it */
 const EARLY_PARTS = ['EMBEDDED'];
 /**
@@ -770,6 +770,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const headFiles = new Map<string, string>();
   /** build: the pages with an early module, and each one's bundled early script */
   const earlyPages = new Map<string, string>();
+  /** build: the pages whose requests leave from a script of their own (early.ts `ask`): each one's module, its built script, its file */
+  const askPages = new Map<string, string>(), askFiles = new Map<string, string>(), askBuilt = new Map<string, string>();
   /** build: the pages with a draw (docs/first-paint.md#the-draw): each one's draw module, then its file (an `async` script) */
   const drawPages = new Map<string, string>(), drawFiles = new Map<string, string>(), drawBuilt = new Map<string, string>();
   /**
@@ -2446,11 +2448,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         }));
         // the shared script: every export a page imports, but an export of PAGE_OWN only when every page imports it
         const imported = [...pages.values()].map(runtimeNames);
-        // a draw file takes only `drawn` from the shared script (the hook to the early requests and the parse's end); the
-        // rest of the runtime it calls (`dw`, the renderer's parts, its own drawing state) is bundled into it, so the
-        // blocking scripts carry none of it
-        const drawNames = [...drawPages.keys()].some((rel) => pages.has(rel)) ? ['drawn'] : [];
-        const names = [...new Set([...imported.flat().filter((n) => !PAGE_OWN.has(n) || imported.every((x) => x.includes(n))), ...drawNames])].sort();
+        const names = [...new Set(imported.flat().filter((n) => !PAGE_OWN.has(n) || imported.every((x) => x.includes(n))))].sort();
         const sharedKeys = new Set<string>();
         // (the shared script is one for every page: it gets the texts only when every page has the same)
         const allPrints = new Set([...pages.keys()].map((rel) => pageTexts(rel)?.print ?? ''));
@@ -2487,7 +2485,14 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           // (each page its own record: the shared modules' keys are filled into it below)
           earlyFiles.set(rel, { ...b.out });
         }
-        // each page's draw file: the shared script's runtime, its own helpers and formatters (pages whose draw source is
+        // each page's request script, whole: it runs before the shared one (pages with the same requests share one build)
+        askBuilt.clear();
+        const asks = new Map<string, string>(), sources = [...new Set([...askPages].filter(([rel]) => pages.has(rel)).map(([, code]) => code))];
+        const askOf = async (src: string, what: string) => { const keys = new Set<string>(); return { ...await bundleEarly(src, keys, null, `the requests of ${what}`), keys }; };
+        if (shapesOn()) (await shareOpaque(sources.map((src) => ({ src, extra: '', what: 'a page' })), (src, _, what) => askOf(src, what), (x) => gzipSync(x).length, Object.keys(r.define ?? {}))).forEach((o, i) => asks.set(sources[i]!, o.code));
+        else for (const src of sources) asks.set(src, (await askOf(src, 'a page')).code);
+        for (const [rel, code] of askPages) if (pages.has(rel)) askBuilt.set(rel, asks.get(code)!);
+        // each page's draw file, with all of the runtime it calls: it may run before the shared script (pages whose draw source is
         // the same text share one build)
         drawBuilt.clear();
         const draws = new Map<string, string>();
@@ -2495,8 +2500,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           if (!pages.has(rel)) continue;
           let out = draws.get(code);
           if (out === undefined) {
-            const rt = runtimeNames(code), keys = new Set(sharedKeys);
-            out = (await bundleEarly(code, keys, rt.filter((n) => n === 'drawn'), `the draw of ${rel}`, rt.filter((n) => n !== 'drawn'), pageTexts(rel)?.texts ?? null, true)).code;
+            const keys = new Set(sharedKeys);
+            out = (await bundleEarly(code, keys, null, `the draw of ${rel}`, [], pageTexts(rel)?.texts ?? null, true)).code;
             for (const k of keys) earlyKeys.get(rel)?.add(k);
             draws.set(code, out);
           }
@@ -2543,12 +2548,14 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           this.emitFile({ type: 'asset', fileName, source });
           headFiles.set(rel, fileName);
         }
-        drawFiles.clear();
-        for (const [rel, source] of drawBuilt) {
-          const name = rel.replace(/(^|\/)index\.html$/, '').replace(/\.html$/, '').replace(/\//g, '-') || 'index';
-          const fileName = `${r.build.assetsDir}/${name}-draw-${hash(source)}.js`;
-          this.emitFile({ type: 'asset', fileName, source });
-          drawFiles.set(rel, fileName);
+        for (const [kind, built, files] of [['ask', askBuilt, askFiles], ['draw', drawBuilt, drawFiles]] as const) {
+          files.clear();
+          for (const [rel, source] of built) {
+            const name = rel.replace(/(^|\/)index\.html$/, '').replace(/\.html$/, '').replace(/\//g, '-') || 'index';
+            const fileName = `${r.build.assetsDir}/${name}-${kind}-${hash(source)}.js`;
+            this.emitFile({ type: 'asset', fileName, source });
+            files.set(rel, fileName);
+          }
         }
       };
       // a content namespace app code imports: the entries a page's modules call (its bundle's and its early file's), in
@@ -2629,8 +2636,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         await everyPage(pagesDone, compiled, 'the core');
         const share = topLevelAwait(resolved?.build.target) && [...earlyPages.values()].some((code) => [...earlyImports(code).keys()].some((spec) => { const f = specFile(spec); return !!f && helperFiles.has(f); }));
         // an API with a token: the core's calls into the token module (src/token.ts); any API: the request layer's lookup of
-        // its settings (`APIS`); a page with a draw: the page module's take of the data the draw read (`DRAW`)
-        return flagsModule(coreUsed, share, !!options.swap, !!proj().apis?.list.some((a) => a.token), !!proj().apis?.list.length, drawPages.size > 0);
+        // its settings (`APIS`); a page with a draw: the page module's take of the data the draw read (`DRAW`);
+        // one whose early file sends requests: its take of their responses (`EARLY_REQ`)
+        return flagsModule(coreUsed, share, !!options.swap, !!proj().apis?.list.some((a) => a.token), !!proj().apis?.list.length, drawPages.size > 0, [...earlyPages.values()].some((code) => runtimeNames(code).includes('requests')));
       }
       // a helper module the early files share: the stub, which takes their instance (shared-build.ts)
       if (!dev && helperFiles.size && !id.startsWith('\0') && !/[?#]/.test(id) && isAbsolute(id)) {
@@ -2780,6 +2788,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // the page's early file from this compile (with the stylesheets), which wrote the page: its ids are the page's
         if (!dev && firstPaint) { if (out.early) { earlyPages.set(rel, out.early); if (out.earlyRuntime) earlyUsed.set(rel, out.earlyRuntime); else earlyUsed.delete(rel); } else earlyPages.delete(rel); }
         if (!dev && firstPaint && out.early && out.earlyDraw) drawPages.set(rel, out.earlyDraw); else drawPages.delete(rel);
+        if (!dev && firstPaint && out.early && out.earlyAsk) askPages.set(rel, out.earlyAsk); else askPages.delete(rel);
         if (!dev) for (const o of out.unlistedOrigins ?? []) unlisted.add(o);
         // the build says which paginated lists hold no space before their data, and why
         if (!dev) for (const u of out.waits ?? []) resolved?.logger.info(`sinter: ${relOf(u.file)}:${u.line}: what follows <${u.what}> stays hidden while this list's first rows load: its width follows its content (${u.widths}), so they would move it; data-sn-wait="off" on it keeps it shown (docs/first-paint.md#a-box-whose-width-follows-the-list)`);
@@ -2946,6 +2955,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // priority, so the render-blocking stylesheets and head scripts do not share the connection with them (HTTP/2
         // servers send by priority)
         const low = early ? ' fetchpriority="low"' : '';
+        // on a page with a draw, the entry too: the draw shows the content first, and the two would share the connection
+        // (first here, while the tag is as Vite wrote it: the dictionary's link below goes after it)
+        const dfile = early ? drawFiles.get(rel) : undefined;
+        if (dfile && ctx.chunk) html = html.replace(new RegExp(`<script type="module"(?=[^>]*\\ssrc="${(base + ctx.chunk.fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}")`), '<script type="module" fetchpriority="low"');
         if (low) html = html.replace(/<link rel="modulepreload" crossorigin href=/g, `<link rel="modulepreload" crossorigin${low} href=`);
         // the dictionary file, which the entry chunk imports first: asked for with the page (the entry would name it only
         // once it is parsed), right after the entry and so before its other modules, after the stylesheets (above); as
@@ -2962,12 +2975,16 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         if (!early && !own && !inline) return html;
         // a page in one language: the messages its app modules call, before any script that reads them
         const tags: string[] = inline ? [inline] : [];
+        // the page's requests, first (`ask`, early.ts): it asks for the draw file too
+        const afile = early ? askFiles.get(rel) : undefined;
+        const draw = dfile ? `<script async fetchpriority="high" src="${attr(base + dfile)}"></script>` : '';
+        if (afile) tags.push(...(draw ? [`<template data-sn-draw>${draw}</template>`] : []), `<script src="${attr(base + afile)}"></script>`);
         // the shared head script, then the page's: classic scripts, run in order
         if (early && sharedHead) tags.push(`<script src="${attr(base + sharedHead.fileName)}"></script>`);
         if (own) tags.push(`<script src="${attr(base + own)}"></script>`);
-        // the draw: after the head scripts, which it needs; at the default priority (a high one has it run before the first paint)
-        const dfile = early ? drawFiles.get(rel) : undefined;
-        if (dfile) tags.push(`<script async src="${attr(base + dfile)}"></script>`);
+        // the draw of a page without one: after the head scripts, which it needs. At a high priority: Chrome gives an `async` script a low one and
+        // holds those back until the head's blocking files are there, a round trip later
+        if (draw && !afile) tags.push(draw);
         if (early) report(rel, { fileName: own!, ...early }, null, ctx.bundle ? () => pageModules(ctx.bundle!, rel) : null);
         // first in the head, before the stylesheets (a classic script waits for the stylesheets before it) and the page
         // module (which the hold script changes as the parser inserts it): the early requests leave at once. After the
@@ -3449,12 +3466,12 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   function report(rel: string, early: { fileName: string; code: string; modules: Record<string, { renderedLength: number }> } | null, langs: Record<string, { code: string }> | null, reach: (() => Set<string>) | null = null) {
     const kb = (n: number) => `${(n / 1000).toFixed(1)} kB`;
     // the shared head script is on the first paint's path too: it counts toward the budget
-    const own = early ? gzipSize(early.code) : 0, common = early && sharedHead ? gzipSize(sharedHead.code) : 0, gz = own + common;
+    const own = early ? gzipSize(early.code) : 0, common = early && sharedHead ? gzipSize(sharedHead.code) : 0, ask = early && askFiles.has(rel) ? gzipSize(askBuilt.get(rel)!) : 0, gz = own + common + ask;
     const logger = resolved?.logger;
     // under the budget: an info line, written only when it is printed
     if ((!early || gz <= budget) && !infoShown()) return;
     const files = langs ? `, messages ${Object.entries(langs).map(([l, f]) => `${l} ${kb(gzipSize(f.code))}`).join(', ')} gzip` : '';
-    const line = `sinter: early script of ${rel}: ${early ? `${early.fileName} ${kb(own)} gzip${common ? ` + ${sharedHead!.fileName} ${kb(common)} gzip (shared)` : ''}` : 'none'}${files}${early && reach ? twice(rel, early.modules, reach()) : ''}`;
+    const line = `sinter: early script of ${rel}: ${early ? `${early.fileName} ${kb(own)} gzip${common ? ` + ${sharedHead!.fileName} ${kb(common)} gzip (shared)` : ''}${ask ? ` + ${askFiles.get(rel)!} ${kb(ask)} gzip (its requests)` : ''}` : 'none'}${files}${early && reach ? twice(rel, early.modules, reach()) : ''}`;
     if (!early || gz <= budget) { logger?.info(line); return; }
     const top = Object.entries({ ...sharedHead?.modules, ...early.modules }).sort((a, b) => b[1].renderedLength - a[1].renderedLength).slice(0, 5)
       .map(([id, m]) => `${id.includes(PREFIX) ? `the early bindings of ${rel}` : relative(root, id.replace(/^\0/, '')).split(sep).join('/')} ${kb(m.renderedLength)}`);

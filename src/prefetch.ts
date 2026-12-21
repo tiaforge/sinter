@@ -14,7 +14,7 @@ import type { lists } from './runtime/lists.js';
 
 export { lists } from './runtime/lists.js';
 /** what the prefetch module's URL functions call (compile.ts `requestUrl`), each imported only where one does */
-export { $hq, $hv, $href, withParams } from './runtime/url.js';
+export { $hq, $hv, $href, $rq, withParams } from './runtime/url.js';
 export { toPage } from './runtime/pages.js';
 
 /** One page of the app, as the build describes it. */

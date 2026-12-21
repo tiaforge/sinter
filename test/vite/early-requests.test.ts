@@ -69,14 +69,14 @@ test('a listed origin is preloaded and requested early; early="off" and an unlis
   expect(html).toContain(`<link rel="preload" as="fetch" crossorigin="" href="${apiOrigin}/tags">`);
   expect(html).not.toContain(`href="${apiOrigin}/me"`);
   expect(html).not.toContain('other.example/x"');
-  const early = /<script src="\/assets\/(index-head-[\w-]+\.js)"><\/script>/.exec(html)![1]!;
+  // the page's request script, before the scripts that render
+  const early = /<script src="\/assets\/(index-ask-[\w-]+\.js)"><\/script>/.exec(html)![1]!;
+  expect(html.indexOf(early)).toBeLessThan(html.indexOf('/assets/sinter-head-'));
   const code = readFileSync(join(out, 'assets', early), 'utf8');
-  expect(code).toContain(`"${apiOrigin}/items" + $hq([["q", f[0](b)]])`);
+  expect(code).toContain(`"${apiOrigin}/items" + $hq([["q", $.$url.q]])`);
   // a paginated resource: its first page
-  expect(code).toContain(`"${apiOrigin}/pages" + $hq([["q", f[0](b)]])`);
-  expect(code).toMatch(/\{\s*"limit": "2",\s*"direction": "down"\s*\}/);
-  // (not requested: the draw may still read its cached entry, as at mount)
-  expect(code).not.toMatch(/q\(\(\) => "https:\/\/other\.example/);
+  expect(code).toMatch(new RegExp(`\\$rq\\("${apiOrigin}/pages", \\[\\s*\\["q", \\$\\.\\$url\\.q\\],\\s*\\["limit", "2"\\],\\s*\\["direction", "down"\\]\\s*\\]\\)`));
+  expect(code).not.toContain('other.example');
   // the build names the origin it could have requested early
   expect(logs.find((l) => l.includes('https://other.example'))).toMatch(/requested when the page module runs; list the origin in sinter\(\{ origins/);
   // the page module adds the build's origins to the runtime's allowlist, after the app's config module

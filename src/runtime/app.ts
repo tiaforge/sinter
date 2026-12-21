@@ -5,7 +5,7 @@ import type { ActionDef, Binding, Fn, IR, NodeDef, PathRef, ResourceDef, Templat
 import { decode, level as reachLevel, passes, type Reach } from '../paths.js';
 import { config, SinterError, type Middleware } from './config.js';
 import { envOf, type Env } from './env.js';
-import { prefetched } from './handoff.js';
+import { prefetched, sweepEarly } from './handoff.js';
 import { createRequestLayer, isAbort, readBody, toError, tokens, type RequestLayer, type SendInit } from './request.js';
 import { schemesOf, STYLE_BAD, urlAllowed } from './security.js';
 /** Two objects with the same keys, each the same value (Object.is). */
@@ -1026,7 +1026,7 @@ export function mount(root: Document | Element, o: MountOptions): App {
   for (const l of loaders) l.start();
   // what the early file requested and no resource took (its URL changed, or a middleware changed the
   // request): the loads above reached the end of the chain already, unless a middleware waits first
-  if (prefetched()) env.setTimeout(() => prefetched()?.sweep(), 0);
+  if (F.EARLY_REQ && prefetched()) env.setTimeout(sweepEarly, 0);
   flushing = true;
   try { walk(rootRbs, 2); syncSelects(); for (const h of app.afterFlush) h([]); } finally { flushing = false; }
   if (dirty.length) { scheduled = true; env.queueMicrotask(app.flush); }

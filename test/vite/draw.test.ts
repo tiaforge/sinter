@@ -47,9 +47,16 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-test('the build: a draw file for the early-requested and preloaded resources, async after the head scripts; with draw: false, none', () => {
+test('the build: a draw file for the early-requested and preloaded resources, which the request script asks for; with draw: false, none', () => {
   const { html, head, draw } = filesOf(out);
-  expect(html).toMatch(/<script src="\/assets\/index-head-[\w-]+\.js"><\/script>\s*<script async src="\/assets\/index-draw-[\w-]+\.js"><\/script>/);
+  // first the requests, then what renders; the page module after what the draw needs
+  expect(html).toMatch(/<template data-sn-draw><script async fetchpriority="high" src="\/assets\/index-draw-[\w-]+\.js"><\/script><\/template>\s*<script src="\/assets\/index-ask-[\w-]+\.js"><\/script>\s*<script src="\/assets\/sinter-head-[\w-]+\.js"><\/script>\s*<script src="\/assets\/index-head-[\w-]+\.js"><\/script>/);
+  expect(html).toMatch(/<script type="module" fetchpriority="low" crossorigin src="\/assets\/index-/);
+  const { ask } = filesOf(out);
+  expect(ask).toContain('/api/items');
+  // (it names the URL's start where it looks for cached rows)
+  expect(head).not.toContain('$rq(');
+  expect(head).not.toContain('fetch(');
   expect(draw).toMatch(/"dr":\s*\{\s*"items":/);
   expect(draw).toMatch(/"tags":\s*\{\s*"select": "tags"\s*\}/);
   // an app helper, drawn; a package's, not; the blocking head carries none of the draw
@@ -57,6 +64,8 @@ test('the build: a draw file for the early-requested and preloaded resources, as
   expect(draw).not.toContain('inlineMode');
   expect(head).not.toContain('"dr"');
   expect(filesOf(off).draw).toBe('');
+  expect(filesOf(off).html).not.toMatch(/data-sn-draw|<script type="module" fetchpriority/);
+  expect(filesOf(off).ask).toContain('/api/items');
 });
 
 test('in every engine: the draw renders the data before the page module; the page module keeps its nodes and sends no request again', async () => {
@@ -139,7 +148,7 @@ test('in every engine: the draw renders the data before the page module; the pag
 function filesOf(d: string) {
   const html = readFileSync(join(d, 'index.html'), 'utf8');
   const f = (re: RegExp) => { const m = re.exec(html); return m ? readFileSync(join(d, m[1]!), 'utf8') : ''; };
-  return { html, head: f(/<script src="\/(assets\/index-head-[\w-]+\.js)"><\/script>/), draw: f(/<script async src="\/(assets\/index-draw-[\w-]+\.js)"><\/script>/) };
+  return { html, head: f(/<script src="\/(assets\/index-head-[\w-]+\.js)"><\/script>/), ask: f(/<script src="\/(assets\/index-ask-[\w-]+\.js)"/), draw: f(/<template data-sn-draw><script async fetchpriority="high" src="\/(assets\/index-draw-[\w-]+\.js)"/) };
 }
 
 /** a page's head and draw files, built from a copy of the app (`edit` changes the copy) */

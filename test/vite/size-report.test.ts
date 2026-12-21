@@ -40,10 +40,10 @@ async function site(out: string, config: { logLevel?: 'warn' | 'info'; customLog
   await build({ root, ...config, resolve: { alias }, plugins: [sinter()], build: { outDir: join(tmp, out), emptyOutDir: true, rollupOptions: { input: Object.fromEntries(names.map((n) => [n, join(root, `${n}.html`)])) } } });
 }
 
-test('at logLevel warn, only the budget is measured: the one early file the three pages share and the shared head script', async () => {
+test('at logLevel warn, only the budget is measured: the one early file and request script the three pages share and the shared head script', async () => {
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   try { await site('warn', { logLevel: 'warn' }); } finally { log.mockRestore(); }
-  expect(gz.n).toBe(2);
+  expect(gz.n).toBe(3);
 });
 
 test('at the default level the lines are printed with the written files\' sizes, each script gzipped once', async () => {
@@ -56,16 +56,16 @@ test('at the default level the lines are printed with the written files\' sizes,
   const calls = gz.n;
   for (const n of ['a', 'b', 'c']) {
     const html = readFileSync(join(out, n, 'index.html'), 'utf8');
-    const shared = /<script src="\/(assets\/sinter-head-[\w-]+\.js)">/.exec(html)![1]!, own = /<script src="\/(assets\/[abc]-head-[\w-]+\.js)">/.exec(html)![1]!;
-    expect(lines).toContain(`sinter: early script of ${n}.html: ${own} ${kb(own)} gzip + ${shared} ${kb(shared)} gzip (shared)`);
-    const page = /<script type="module" crossorigin src="\/(assets\/[\w-]+\.js)" async>/.exec(html)![1]!;
+    const shared = /<script src="\/(assets\/sinter-head-[\w-]+\.js)">/.exec(html)![1]!, own = /<script src="\/(assets\/[abc]-head-[\w-]+\.js)">/.exec(html)![1]!, ask = /<script src="\/(assets\/[abc]-ask-[\w-]+\.js)">/.exec(html)![1]!;
+    expect(lines).toContain(`sinter: early script of ${n}.html: ${own} ${kb(own)} gzip + ${shared} ${kb(shared)} gzip (shared) + ${ask} ${kb(ask)} gzip (its requests)`);
+    const page = /<script type="module" fetchpriority="low" crossorigin src="\/(assets\/[\w-]+\.js)" async>/.exec(html)![1]!;
     expect(lines.find((l) => l.startsWith(`sinter: ${n}.html: JavaScript ${kb(page)} gzip`))).toBeTruthy();
   }
   expect(lines).toContain('sinter: plain.html: no JavaScript');
-  // the three pages' scripts are the same texts (the size of a text is kept for the build): the early file, the shared
-  // head script, the page module (one text under three names) and the two chunks it imports (the shared `vendor` one,
+  // the three pages' scripts are the same texts (the size of a text is kept for the build): the early file, the
+  // request script, the shared head script, the page module (one text under three names) and the two chunks it imports (the shared `vendor` one,
   // sinter's core, and the one with the rest the pages share, the prefetch table), each gzipped once
-  expect(calls).toBe(5);
+  expect(calls).toBe(6);
 });
 
 test('a custom logger gets the lines at any log level', async () => {

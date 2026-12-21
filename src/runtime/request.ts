@@ -4,7 +4,7 @@
 import { apiFor, clearCached, clearPrefetched, config, PREFETCH_MARK, SinterError, type ApiSettings, type Middleware } from './config.js';
 import type { Env } from './env.js';
 import type { App, ResourceLoader } from './app.js';
-import { prefetched } from './handoff.js';
+import { takeEarly } from './handoff.js';
 import * as F from './flags.js';
 
 export const TIMEOUT = 30_000;
@@ -87,7 +87,7 @@ export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer 
       if (ahead) { const h = new Headers(out.headers); h.delete(PREFETCH_MARK); out = new Request(out, { headers: h }); }
       // the response the early file already requested for exactly this request, else a fetch; a
       // failed early request fails this one (a retry policy's next try fetches: it is taken once)
-      const early = ahead ? undefined : prefetched()?.take(req, c.signal);
+      const early = ahead || !F.EARLY_REQ ? undefined : takeEarly(req, c.signal);
       if (early === null) layer.resent?.(req.url);
       const res = await (early || env.fetch(new Request(out, { signal: c.signal })));
       // the session is gone: cached data must not outlive it, whatever the app does next

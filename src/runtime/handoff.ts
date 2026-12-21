@@ -2,24 +2,24 @@
 // of what it imports), so the two go through globals. Nothing else is in here: the early file
 // imports it without the rest of the environment.
 
+/** A request the early file sent: its response, what aborts it, and what it was sent with (credentials, headers) */
+export interface Started { res: Promise<Response>; c: AbortController; cr: RequestCredentials; h: Headers }
 /**
- * Responses the early file requested before the page module ran, handed to the request layer
- * once each.
+ * What the early file asked for before the page module ran, handed to the request layer once each. Plain data: the early
+ * file only fills it (it is small, and first on the page's connection); what takes from it is the page module's
+ * (`takeEarly`, `sweepEarly`).
  */
 export interface Prefetched {
-  /** starts the request for a URL (once); `lo`: with low priority; `a`: its API's credentials, static headers and token */
-  add(url: string, lo?: 1, a?: EarlyApi, r?: 1): void;
-  /**
-   * the response started for this request, if it is the request the early file sent (method, URL, credentials, headers);
-   * null when one was sent for its URL and this request differs (a middleware changed it), undefined when none was
-   */
-  take(request: Request, signal: AbortSignal): Promise<Response> | null | undefined;
-  /** aborts and forgets what no resource took */
-  sweep(): void;
-  /** the response started for a URL, not taken: the draw reads a copy of it (early.ts `dw`) */
-  peek?(url: string): Promise<Response> | undefined;
+  /** the requests sent and not taken, by URL */
+  s: Map<string, Started>;
+  /** the URLs of the requests a draw reads, by resource name (early.ts `send`) */
+  n?: Map<string, string>;
   /** the data the draw read, by URL (early.ts `dw`), for the page module to mount with */
   d?: Record<string, unknown>;
+  /** the parse has ended: the early page's base scope and document, for the draw */
+  b?: [base: any, doc: Document];
+  /** the draw, when its file ran before that */
+  q?: (base: any, doc: Document) => void;
   /** set when the page module mounts: the draw renders nothing from then on */
   m?: 1;
 }
@@ -31,7 +31,28 @@ export interface Prefetched {
 export interface EarlyApi { c?: RequestCredentials; h?: Record<string, string>; t?: { s: 'l' | 's'; k: string; h: string; p: string } }
 const PREFETCHED = Symbol.for('sinter.prefetched');
 export const prefetched = (): Prefetched | undefined => (globalThis as any)[PREFETCHED];
-export const setPrefetched = (p: Prefetched) => { (globalThis as any)[PREFETCHED] = p; };
+/** the hand-off, made by the first to fill it */
+export const handoff = (): Prefetched => ((globalThis as any)[PREFETCHED] ??= { s: new Map() });
+/**
+ * the response started for this request, if it is the request the early file sent (method, URL, credentials, headers);
+ * null when one was sent for its URL and this request differs (a middleware changed it), undefined when none was
+ */
+export function takeEarly(req: Request, signal: AbortSignal): Promise<Response> | null | undefined {
+  const s = prefetched()?.s, e = s?.get(req.url), h = [...req.headers];
+  if (!e) return undefined;
+  // a middleware that changed the request (a header, credentials) gets a request of its own
+  if (req.method != 'GET' || req.credentials != e.cr || h.length != [...e.h].length || h.some(([k, v]) => e.h.get(k) !== v)) return null;
+  s!.delete(req.url);
+  const abort = () => e.c.abort(signal.reason);
+  signal.aborted ? abort() : signal.addEventListener('abort', abort, { once: true });
+  return e.res;
+}
+/** aborts and forgets what no resource took */
+export function sweepEarly(): void {
+  const s = prefetched()?.s;
+  s?.forEach((e) => e.c.abort());
+  s?.clear();
+}
 
 /** Whether the early file started, and when it has rendered. */
 export interface Meeting { started: boolean; done: Promise<void>; finish(): void }

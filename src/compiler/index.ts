@@ -32,7 +32,8 @@ export const RUNTIME = `${PACKAGE}/runtime`;
 const LAZY_PREFIX = '/@sinter/lazy/';
 /** the built-in messages: a helper namespace with this module is sinter's `m` */
 import { nsLocal } from './expr.js';
-import { NAME_START } from './code-text.js';
+import { memberNames, NAME_START, namesIn } from './code-text.js';
+import { EARLY_FORMATTERS } from './markup-names.js';
 export const MESSAGES = `${PACKAGE}/messages`;
 /**
  * The module a content namespace (`namespace()` in the content module, docs/proposals/messages.md §1) is registered
@@ -205,7 +206,9 @@ function lazyScripts(parts: CompiledParts, options: CompileOptions): string {
 }
 
 function setEarly(out: CompileResult, early: EarlyParts | null, options: CompileOptions, pageFns?: readonly string[]) {
-  const lines = earlyLines(early, options, pageFns);
+  const ask = askLines(early, options);
+  if (ask) out.earlyAsk = ask; else delete out.earlyAsk;
+  const lines = earlyLines(ask ? withoutRequests(early!) : early, options, pageFns);
   out.early = lines && lines.text();
   const draw = drawLines(early, options, pageFns)?.text();
   if (draw) out.earlyDraw = draw; else delete out.earlyDraw;
@@ -322,22 +325,84 @@ function importLines(lines: MappedLines, x: Imports, options: Pick<CompileOption
 const calledByName = (fns: readonly string[]): string[] => ['$k', '$so', '$href', '$hq', '$hv'].filter((n) => { const re = new RegExp(`${NAME_START}\\${n}\\(`); return fns.some((x) => re.test(x)); });
 
 /**
- * The page's draw module (docs/first-paint.md#the-draw): an `async` script after the head scripts, whose renderer the
- * early runtime runs (`drawn`, early.ts) once the parse has ended and an early request's response is there. Null without one.
+ * The page's request module (early.ts `ask`): its early requests and its guard, over a table of the functions they call
+ * alone. Builds only, and only where those read nothing but the URL, the clock and constants (no state, no helper, no
+ * locale), in an app without an early module (which may set the environment first); null otherwise, and the requests
+ * leave from the page's head script as before.
+ */
+function askLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'early' | 'observe'>): string | null {
+  if (!early?.ir.res?.length || !options.observe || options.early?.module) return null;
+  const { ir } = early, used = new Set<string>(), uses = new Set(['ask']), str = JSON.stringify;
+  // each function's expression, in place of its call: the script's one scope is `$`
+  const at = (i: number) => { const x = early.fns[i]!; used.add(x); return x.startsWith('($) => (') ? x.slice('($) => '.length) : `(${x})($)`; };
+  const tokens = new Map<string, string>(), sets = new Map<number, { h: string; t: string | null; c: RequestCredentials | undefined }>(), head: string[] = [];
+  const tokenOf = (t: { s: 'l' | 's'; k: string }) => {
+    const k = str([t.s, t.k]);
+    if (!tokens.has(k)) { uses.add('$tk'); tokens.set(k, `t${tokens.size}`); head.push(`const ${tokens.get(k)} = $tk(${str(t.s)}, ${str(t.k)});`); }
+    return tokens.get(k)!;
+  };
+  // an API's settings as its requests' headers: its own, `Accept` where it sets none, its token (its own header of that
+  // name wins), as the request layer sends them
+  const settings = (a: number | undefined) => {
+    const i = a ?? -1;
+    if (!sets.has(i)) {
+      const x = a === undefined ? {} : ir.as![a]!, own = Object.entries(x.h ?? {}), has = (n: string) => own.some(([k]) => k.toLowerCase() === n.toLowerCase());
+      const t = x.t ? tokenOf(x.t) : null;
+      head.push(`const h${sets.size} = { ${[...(has('accept') ? [] : [['Accept', 'application/json'] as const]), ...own].map(([k, v]) => `${str(k)}: ${str(v)}`).join(', ')} };`);
+      if (t && !has(x.t!.h)) head.push(`if (${t} != null) h${sets.size}[${str(x.t!.h)}] = ${str(x.t!.p)} + ${t};`);
+      sets.set(i, { h: `h${sets.size}`, t, c: x.c });
+    }
+    return sets.get(i)!;
+  };
+  const si = ir.si, guard = si ? `if (${tokenOf(si.t)} == null${si.f != null ? ` && ${at(si.f)}` : ''}) return true;` : '';
+  const lines = ir.res!.map((r) => {
+    const vals: string[] = [], x = settings(r.a);
+    for (const p of r.src) if (typeof p === 'number') vals[p] = at(p);
+    let u = requestUrl(r.src, vals, r.q, r.sp ? { ...r.sp, code: at(r.sp.f) } : undefined, uses);
+    if (r.when != null) u = `${at(r.when)} && ${u}`;
+    const args = [`() => ${u}`, x.h, r.n != null ? str(r.n) : '0', r.lo ? '1' : '0', x.c ? str(x.c) : ''];
+    while (args.at(-1) === '' || args.at(-1) === '0') args.pop();
+    return `${r.r && x.t ? `if (${x.t} != null) ` : ''}q(${args.map((y) => y || '0').join(', ')});`;
+  });
+  const code = [...used].join('\n'), given = [...options.helpers.names, ...EARLY_FORMATTERS, ...memberNames(options.helpers.namespaces)];
+  // (what its scope has: `$url` and `$now`; a function that calls another of the table is an early binding's)
+  if (/\$\.\$(?!url\b|now\b)/.test(code) || new RegExp(String.raw`${NAME_START}(?:f\[|\$c[wq]\()`).test(code) || given.some(namesIn(code, given))) return null;
+  for (const n of [...calledByName([...used]), ...(ir.urlArrays ? ['lists'] : [])]) uses.add(n);
+  const args = ['', ir.path ? str(ir.path) : 'undefined', ir.urlArrays ? `lists, ${str(ir.urlArrays)}` : ''].filter((x, i) => !i || x);
+  if (args.at(-1) === 'undefined') args.pop();
+  return `import { ${[...uses].sort().join(', ')} } from '${RUNTIME}/early';
+
+ask((q, $) => {
+  ${[...head, guard, ...lines].filter(Boolean).join('\n  ')}
+}${args.join(', ')});
+`;
+}
+
+/** the early parts of a page whose requests leave from a script of their own (`askLines`): no requests, and `0` for a function only those call */
+function withoutRequests(early: EarlyParts): EarlyParts {
+  const { res: _r, as: _a, ...ir } = early.ir, r = earlyRender(ir, early.fns), live = new Set<number>();
+  const mark = (code: string) => { for (const m of code.matchAll(/\bf\[(\d+)\]/g)) if (!live.has(+m[1]!)) { live.add(+m[1]!); mark(early.fns[+m[1]!]!); } };
+  mark(r.scopes + r.render + (ir.si?.f != null ? `f[${ir.si.f}]` : ''));
+  return { ...early, ir, fns: early.fns.map((x, i) => (live.has(i) ? x : '0')) };
+}
+
+/**
+ * The page's draw module (docs/first-paint.md#the-draw): an `async` script, whose renderer the
+ * early runtime runs (`dw`, early.ts) once the parse has ended and an early request's response is there. Null without one.
  */
 function drawLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'locale' | 'contentNs'>, pageFns: readonly string[] = []): MappedLines | null {
   const x = early?.draw;
   if (!x) return null;
   const d = earlyRender(x.ir as EarlyIR, x.fns);
   const lines = new MappedLines();
-  lines.push(`import { ${[...new Set(['drawn', 'dw', ...d.uses, ...calledByName(x.fns), ...(x.ir.cp ? ['cz'] : [])])].sort().join(', ')} } from '${RUNTIME}/early';`);
+  lines.push(`import { ${[...new Set(['dw', ...d.uses, ...calledByName(x.fns), ...(x.ir.cp ? ['cz'] : [])])].sort().join(', ')} } from '${RUNTIME}/early';`);
   importLines(lines, x, options, options.locale?.name ?? early.lang, [...early.fns, ...x.fns, ...pageFns]);
   lines.push('');
   // helpers the server runs, called by the draw: their results in the page (early.ts `cz`)
   if (x.ir.cp) lines.push(`const [$cw, $cq] = cz(${JSON.stringify(x.ir.cp)});`);
-  lines.push('drawn(() => {', '  const f = [');
+  lines.push('dw(() => {', '  const f = [');
   x.fns.forEach((fn) => lines.fn('    ', fn, ',', undefined));
-  lines.push('  ];', `  return { ir: ${JSON.stringify({ dr: x.ir.dr })}, scopes: ${d.scopes}, render: ${d.render} };`, '}, dw);');
+  lines.push('  ];', `  return { ir: ${JSON.stringify({ dr: x.ir.dr })}, scopes: ${d.scopes}, render: ${d.render} };`, '});');
   return lines;
 }
 

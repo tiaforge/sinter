@@ -72,6 +72,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Performance
 
+- A page's early requests leave from a small script of their own, first in the head (`<page>-ask-<hash>.js`, about
+  1 kB), and it asks for the page's draw file; the page script of a page with a draw loads at low priority. On
+  RealWorld, cold on a slow phone's connection, the content of the home and profile pages shows about 100 to 140 ms
+  sooner and the first paint comes about 40 to 50 ms sooner. Nothing to change, a strict CSP and Trusted Types included
+  ([first paint](docs/first-paint.md#requests-start-early)).
 - The early script builds no `Intl` formatter for a date style on a page in one language (above). The first formatter
   a document builds costs the browser about 10 ms, about 40 ms on a CPU slowed 4×, and it was spent before the first
   paint: on the RealWorld example with embedded data, the script that runs before the first paint went from 67 to

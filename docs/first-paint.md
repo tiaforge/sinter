@@ -81,7 +81,9 @@ the first paint:
   that use it so
 
 Each page gets two small classic scripts first in the head, before the stylesheets: one shared by
-every page (so it is cached across pages) and one with the page's own bindings. The shared one holds only the
+every page (so it is cached across pages) and one with the page's own bindings. A page whose
+[early requests](#requests-start-early) read only the URL, the clock and constants has a third before
+them, its request script. The shared one holds only the
 parts of the early runtime the site's pages use (no reader of embedded data on a site without any, no request
 machinery on a site without early requests). Nothing hides the
 page while they run. They render each element as the browser parses it, before it can be painted,
@@ -335,6 +337,9 @@ Without embedded data, a resource's request still leaves before the page script 
 - **Early request.** A resource whose URL reads only things the early script knows (state without
   data, persisted values, `$now`, `$url`, helpers) is requested as soon as the early script runs,
   if its `when` holds.
+  When all of a page's early requests read only `$url`, `$now` and constants (and the app has no
+  `src/sinter.early.ts`), a build gives them a script of their own, first in the head
+  (`<page>-ask-<hash>.js`, about 1 kB gzip): they leave before the scripts that render have arrived.
 - **Preconnect.** Every origin a literal `src` of a resource or stream names gets
   `<link rel="preconnect" crossorigin>`.
 
@@ -415,9 +420,12 @@ fetched with low priority, so it does not compete with what the visitor sees.
 ### The draw
 
 A page's draw file renders what reads an early request's data, as soon as the response is there,
-without waiting for the page script. It is an `async` script after the head scripts
-(`<page>-draw-<hash>.js`), so the first paint does not wait for it: the blocking head scripts carry
-only a hook it calls, and the draw runs once the page is parsed. Builds only: `vite dev` has no draw.
+without waiting for the page script. It is an `async` script of its own (`<page>-draw-<hash>.js`), so
+the first paint does not wait for it, and it runs once the page is parsed. The page's request script
+asks for it, after the requests (its tag is in a `<template data-sn-draw>`, which the request script
+puts in the page: no script writes a URL, so a strict CSP and Trusted Types need nothing for it); on
+a page without a request script the tag is in the head. The page script of a page with a draw has
+`fetchpriority="low"`: what it would show first is drawn already. Builds only: `vite dev` has no draw.
 A resource is drawn when it is preloaded or requested
 early and its URL is known before the page script runs; not `call`, `each`, a resource with a
 body, or one whose API needs a token. What the draw renders:

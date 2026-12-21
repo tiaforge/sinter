@@ -13,10 +13,11 @@ the compiled version.
 ## What it does
 
 A second early pass compiles the bindings over the data of the resources the early file requests (or preloads) into a
-page's draw file: an `async` script after the head scripts. When a response arrives before the page module mounts, it
+page's draw file: an `async` script. When a response arrives before the page module mounts, it
 renders the rows and the branches over that data, on the anchors the early script leaves, and hands the data to the page
-module, which takes it at mount as embedded data (no second request) and keeps the nodes. The blocking head scripts get
-only the `drawn` hook (+127 B gzip on RealWorld); each draw file bundles the rest of the early renderer it calls.
+module, which takes it at mount as embedded data (no second request) and keeps the nodes. The file bundles all of the
+early renderer it calls and meets the head scripts on the handoff object (`Prefetched`, src/runtime/handoff.ts), so it
+may arrive before them.
 
 Not drawn: a helper a package provides (it would put the package in the draw file); a page where such a helper reads
 drawn data gets no draw (what it fills at mount would move what the draw rendered after it).

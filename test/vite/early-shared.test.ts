@@ -163,16 +163,17 @@ describe('the early runtime\'s stateless exports a page alone uses', () => {
     }));
   }, 120_000);
 
-  test('are in that page\'s early file, not in the head script every page loads', () => {
+  test('are in that page\'s request script, not in the head script every page loads', () => {
     const shared = b.assets.find((f) => f.startsWith('sinter-head-'))!;
     const table = /sinter\.early\.rt`?\)?\]\s*=\s*\{([^}]*)\}/.exec(b.read(shared))![1]!;
-    expect(table).toContain('requests');
+    expect(table).not.toContain('requests');
     expect(table).not.toContain('withParams');
     // index's early file has its own, and takes the rest from the head script's global
-    const own = b.heads('index.html').find((f) => f.startsWith('index-head-'))!;
-    expect(b.read(own)).toContain('URLSearchParams');
-    expect(b.read(own)).toContain('sinter.early.rt');
-    expect(b.read(b.heads('other/index.html').find((f) => f.startsWith('other-head-'))!)).not.toContain('URLSearchParams');
+    expect(b.read(b.heads('index.html').find((f) => f.startsWith('index-head-'))!)).toContain('sinter.early.rt');
+    const ask = (p: string) => b.read(b.assets.find((f) => f.startsWith(`${p}-ask-`))!);
+    expect(ask('index')).toContain('URLSearchParams');
+    expect(ask('other')).not.toContain('URLSearchParams');
+    for (const p of ['index', 'other']) expect(ask(p)).not.toContain('sinter.early.rt');
   });
 
   test.skipIf(!chromium)('in a browser: the early request of the first page is the one the page module takes', async () => {

@@ -73,6 +73,17 @@ export function withParams(url: string, params: Record<string, string> | null): 
   return `${base}?${q}${hash ? '#' + hash : ''}`;
 }
 
+/**
+ * A paginated request's URL: `path` and its query's parameters in order (a list's value repeated, null left out), as
+ * `withParams` writes them after `$hq`, for a template whose query has whole values alone (compiler/url-code.ts
+ * `requestUrl`): the early file, whose size decides when the request leaves, then needs neither.
+ */
+export const $rq = (path: string, parts: Array<[string, unknown]>): string => {
+  const q = new URLSearchParams();
+  for (const [k, v] of parts) for (const x of Array.isArray(v) ? v : [v]) if (x != null) q.append(k, x);
+  return path + '?' + q;
+};
+
 /** A path's non-empty segments: `/a//b/` is `a`, `b`, as a page's `data-sn-path` patterns match it everywhere. */
 export const segments = (path: string) => path.split('/').filter(Boolean);
 /** Whether a pattern's segments (`/article/:slug`) match a path's: as many, the literal ones equal (`:name` is any one segment). */
@@ -83,15 +94,12 @@ export function readUrl(href: string, patterns: string[] = []): Record<string, s
   const out = Object.create(null), u = new URL(href);
   for (const [k, v] of u.searchParams) if (!BAD_KEY.test(k)) out[k] = v;
   // (the rule of `segsMatch`, written out: the early file reads `$url` and takes none of the rest)
-  const segs = u.pathname.split('/').filter(Boolean);
-  for (const p of patterns) {
-    const want = p.split('/').filter(Boolean);
-    if (want.length != segs.length || want.some((w, i) => w[0] != ':' && w != segs[i])) continue;
-    want.forEach((w, i) => {
-      if (w[0] != ':') return;
-      try { out[w.slice(1)] = decodeURIComponent(segs[i]!); } catch { out[w.slice(1)] = segs[i]; }
-    });
-    break;
-  }
+  const split = (p: string) => p.split('/').filter(Boolean), segs = split(u.pathname);
+  patterns.map(split).find((want) => want.length == segs.length && want.every((w, i) => w[0] == ':' || w == segs[i]))?.forEach((w, i) => {
+    if (w[0] != ':') return;
+    let v = segs[i]!;
+    try { v = decodeURIComponent(v); } catch { /* as written */ }
+    out[w.slice(1)] = v;
+  });
   return out;
 }
