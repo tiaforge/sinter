@@ -2638,7 +2638,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // an API with a token: the core's calls into the token module (src/token.ts); any API: the request layer's lookup of
         // its settings (`APIS`); a page with a draw: the page module's take of the data the draw read (`DRAW`);
         // one whose early file sends requests: its take of their responses (`EARLY_REQ`)
-        return flagsModule(coreUsed, share, !!options.swap, !!proj().apis?.list.some((a) => a.token), !!proj().apis?.list.length, drawPages.size > 0, [...earlyPages.values()].some((code) => runtimeNames(code).includes('requests')));
+        return flagsModule(coreUsed, share, !!options.swap, !!proj().apis?.list.some((a) => a.token), !!proj().apis?.list.length, drawPages.size > 0, askPages.size > 0 || [...earlyPages.values()].some((code) => runtimeNames(code).includes('requests')));
       }
       // a helper module the early files share: the stub, which takes their instance (shared-build.ts)
       if (!dev && helperFiles.size && !id.startsWith('\0') && !/[?#]/.test(id) && isAbsolute(id)) {
