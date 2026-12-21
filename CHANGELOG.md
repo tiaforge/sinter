@@ -118,6 +118,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Changed
 
+- **A page's own module script that calls messages** (`<script type="module" src>` in its HTML) gets the entries
+  it calls inline in the page's head, in the page's language, with no separate dictionary file (before this fix, the
+  new back end wrote a file nothing loaded, so the page showed the messages' keys, and a short dictionary failed the
+  build) ([messages](docs/messages.md#where-the-texts-are)).
 - **What paints the first frame.** The head file runs before the stylesheets load: it decides the CSS branches (a
   `data-sn-if` over a stored token or a `$url` parameter has every variant in the HTML, and the head file picks one
   before the body is parsed), sends the visitor to sign in on a guarded page, and starts the early requests. The draw

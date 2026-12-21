@@ -79,6 +79,11 @@ are compiled into the page's scripts, per page and language: each of the draw sc
 rest file holds the messages its own code calls, and nothing else. There is no dictionary file, no dictionary in the
 page and no messages module at run time.
 
+A module script of the page's own (`<script type="module" src="/src/widget.ts">` in its HTML) is bundled as written:
+it imports the messages module, which reads its texts from the page. A build writes the entries that script calls, in
+the page's language and nothing else, into the page's head (`<script type="application/json" data-sn-ns="m">`),
+before any script. The page has no dictionary file to load.
+
 A build writes each message as the text it has in the page's language (its chain's, `de-AT` → `de` → the base
 language). What is written is what the messages module would give at run time, to the character: `m.nav_mail()`
 becomes `"Mail"` (a message without placeholders, or called without arguments, is its text); a call with parameters

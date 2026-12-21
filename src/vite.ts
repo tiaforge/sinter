@@ -206,8 +206,8 @@ export interface SinterOptions extends ProjectOptions {
  */
 type SinterApi = { options: SinterOptions; source(file: string): string; pageOptions?: PluginApi['pageOptions'] };
 /** the plugins' names (an HTML hook of any other plugin keeps every page in Vite's HTML step) */
-const SINTER_PLUGINS = new Set(['sinter', 'sinter:early', 'sinter:css-images', 'sinter:fonts', 'sinter:font-check', 'sinter:pages', 'sinter:compile-hints', 'sinter:html-in', 'sinter:html-out']);
-type SinterPlugins = [Plugin & { api: SinterApi }, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, ...Plugin[]];
+const SINTER_PLUGINS = new Set(['sinter', 'sinter:early', 'sinter:css-images', 'sinter:fonts', 'sinter:font-check', 'sinter:pages', 'sinter:html-in', 'sinter:html-out']);
+type SinterPlugins = [Plugin & { api: SinterApi }, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, ...Plugin[]];
 
 /** dev: the pages under the root (not in node_modules, the output, `public/`, hidden folders, or the components' and layouts' folders) */
 function htmlPages(root: string, config: ResolvedConfig | null): string[] {
@@ -288,12 +288,6 @@ sink.on = send;
 `;
 /** this package, as apps and libraries import it */
 const SELF = '@tiaforge-ui/sinter';
-/**
- * A page's dictionary (the entries of the built-in messages its modules call) goes into a file of its own when it is at
- * least this long as JSON; a shorter one stays in the page, whole: under it a view saves less than about 0.4 kB gzip,
- * which is not worth a request of its own on the first visit (docs/messages.md#the-pages-dictionary).
- */
-const DICT_FILE_MIN = 1024;
 /** the page's image rules (a CSS module the page module imports) */
 const IMG_CSS = `${PREFIX}img-css/`;
 /** builds: a page's reserved-space rules (docs/first-paint.md#reserved-space), imported by its module */
@@ -344,7 +338,7 @@ ${pages.map(page).join('\n')}
 
 export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // the Vite server sinter starts to load the helpers module in Node (helpers-node.ts): nothing of sinter runs in it
-  if (loadingHelpers()) return [{ name: 'sinter', api: { options, source: (f: string) => f } }, { name: 'sinter:post' }, { name: 'sinter:css-images' }, { name: 'sinter:fonts' }, { name: 'sinter:font-check' }, { name: 'sinter:pages' }, { name: 'sinter:compile-hints' }, { name: 'sinter' }, { name: 'sinter:html-in' }, { name: 'sinter:html-out' }];
+  if (loadingHelpers()) return [{ name: 'sinter', api: { options, source: (f: string) => f } }, { name: 'sinter:post' }, { name: 'sinter:css-images' }, { name: 'sinter:fonts' }, { name: 'sinter:font-check' }, { name: 'sinter:pages' }, { name: 'sinter' }, { name: 'sinter:html-in' }, { name: 'sinter:html-out' }];
   // options renamed (docs/proposals/vocabulary.md): what to write instead
   const was = options as { speculation?: unknown; earlyBudget?: unknown; fonts?: { inline?: unknown; preload?: unknown } };
   if (was.speculation !== undefined) throw new Error(`sinter({ speculation }) is renamed to \`prefetch: { html: ${htmlOf(was.speculation)} }\`, beside the next page's data (\`prefetch: { data }\`)`);
@@ -581,11 +575,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const realOf = (f: string) => { try { return realpathSync(f); } catch { return f; } };
   /** the entries of the content namespaces a page's app modules call (its own are compiled in), written into its head */
   const pageMessages = new Map<string, string>();
-  /**
-   * builds: each page's dictionary file (docs/messages.md#the-pages-dictionary), made as its entry chunk is rendered
-   * (`renderChunk`, which writes the import of it first in the chunk): its name, its text, and the entries it holds
-   */
-  const dictFiles = new Map<string, { fileName: string; source: string; ns: string; keys: Set<string> }>();
   let images: Images | null = null;
   // a template or origin that cannot work fails before Vite starts
   const remoteConfig = options.images && options.images.remote ? resolveRemote(options.images.remote) : null;
@@ -2006,7 +1995,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       speculationHashes.clear();
       unlisted.clear();
       pageMessages.clear();
-      dictFiles.clear();
       nsResolved = null;
       described.clear(); entriesDescribed.clear(); axisListsKept = null; axisIndexKept = null;
       lateParts.clear(); auditedDescriptions.clear();
@@ -2057,60 +2045,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       // before them, was overwritten by it, and doubled the build's compile time.
     },
 
-    /**
-     * builds: a page's dictionary file. The entries of the built-in messages that the modules of the page's chunks call
-     * (the chunks its entry imports, and those they load later), in the page's language, go into a module of their own,
-     * which the entry chunk imports before anything else: an ES module evaluates its imports in the order written, so
-     * the file has run before any module of the page that could call a message. Made here, where the chunks a page's
-     * entry reaches are known and no name has its hash yet. The entry's hash is told of the file's name, which has the
-     * hash of its text (`augmentChunkHash`): a page whose texts change gets a new entry chunk, never a cached one that
-     * imports a file that is gone. The import itself is written into the finished chunk (the last `generateBundle`:
-     * after the minifier, so the chunk's source map moves by one line and nothing else). Not for a dictionary under
-     * DICT_FILE_MIN, a page with nothing to run, a namespace of another module, or dev (all of it stays in the page).
-     */
-    renderChunk(_code, chunk, output, meta) {
-      const facade = chunk.isEntry ? chunk.facadeModuleId?.replace(/[?#].*$/, '') : null;
-      const rel = facade ? relOf(facade) : null;
-      // (an `import` is written: ES modules only, which a page's script is)
-      if (dev || !rel || !moduleNs.size || !runtimeOf.get(rel)?.length || output.format !== 'es') return null;
-      const at = pageNs.get(rel) ?? contentNsAt(pageLang(resolve(root, rel)));
-      const ns = Object.keys(at).find((k) => at[k]!.module === MESSAGES_MODULE);
-      if (!ns) return null;
-      const keys = new Set<string>(), seen = new Set<string>(), todo = [chunk.fileName];
-      const chunks = { ...meta.chunks, [chunk.fileName]: chunk };
-      while (todo.length) {
-        const c = chunks[todo.pop()!];
-        if (!c || seen.has(c.fileName)) continue;
-        seen.add(c.fileName);
-        for (const id of c.moduleIds) for (const k of moduleNs.get(nsKey(id))?.get(ns) ?? []) keys.add(k);
-        todo.push(...c.imports, ...c.dynamicImports);
-      }
-      const json = JSON.stringify(packed(at[ns]!.format ?? '', Object.fromEntries([...keys].sort().map((k) => [k, at[ns]!.entries[k] ?? null])))).replace(/</g, '\\u003c');
-      if (json.length < DICT_FILE_MIN) return null;
-      // its entries, as the page's dictionary element holds its own: before the messages module has started, left in
-      // `next`, which its `ready()` (src/messages.ts) takes with the element, under the language it finds for the element
-      // (so the page's language is read once, at the first message, as before); after, under the language it found.
-      // Nothing here reads the document. The module itself is as it was: every early file that calls a message has a copy
-      const source = `{const s=globalThis[Symbol.for("sinter.i18n")]??={locale:"",base:"",locales:[],dicts:{}};Object.assign(s.locale?s.dicts[s.locale]??={}:s.next??={},${json})}\n`;
-      // named after its language and its text: pages with the same dictionary (a blog's posts) share one file
-      const lang = pageLang(resolve(root, rel))?.replace(/[^\w-]/g, '');
-      const dir = posix.dirname(chunk.fileName);
-      const fileName = posix.join(dir, `${lang ? `${lang}-` : ''}${ns.replace(/[^\w-]/g, '')}-${createHash('sha256').update(source).digest('base64url').slice(0, 8)}.js`);
-      dictFiles.set(rel, { fileName, source, ns, keys });
-      return null;
-    },
-
-    /** a page's entry chunk is named after its dictionary file too (`renderChunk` made it): another text, another name */
-    augmentChunkHash(chunk) {
-      const facade = chunk.isEntry ? chunk.facadeModuleId?.replace(/[?#].*$/, '') : null;
-      const rel = facade ? relOf(facade) : null;
-      return (rel && dictFiles.get(rel)?.fileName) || undefined;
-    },
-
     async generateBundle(_, bundle) {
       const r = resolved!;
       guardLazy(this);
-      for (const f of new Map([...dictFiles.values()].map((x) => [x.fileName, x])).values()) this.emitFile({ type: 'asset', fileName: f.fileName, source: f.source });
       // the placeholders a server fills (data-sn-resource), next to the pages: what a middleware reads to know each page's requests
       if (embedPages.size) {
         const b = resolved?.base ?? '/', root_ = b.startsWith('/') ? b.replace(/\/?$/, '/') : '/';
@@ -2186,10 +2123,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         if (!want.size) continue;
         const at = pageNs.get(rel) ?? contentNsAt(pageLang(resolve(root, rel)));
         const lang = pageLang(resolve(root, rel));
-        // with a dictionary file (`renderChunk`), the head keeps none of its namespace's entries: the file holds every entry
-        // the page's chunks call, and runs first
-        const file = dictFiles.get(rel), inHead = (ns: string) => !file || ns !== file.ns;
-        const tags = [...want].map(([ns, keys]) => `<script type="application/json" data-sn-ns="${attr(ns)}"${lang ? ` lang="${attr(lang)}"` : ''}>${JSON.stringify(packed(at[ns]?.format ?? '', Object.fromEntries([...keys].sort().filter(() => inHead(ns)).map((k) => [k, at[ns]?.entries[k] ?? null])))).replace(/</g, '\\u003c')}</script>`);
+        const tags = [...want].map(([ns, keys]) => `<script type="application/json" data-sn-ns="${attr(ns)}"${lang ? ` lang="${attr(lang)}"` : ''}>${JSON.stringify(packed(at[ns]?.format ?? '', Object.fromEntries([...keys].sort().map((k) => [k, at[ns]?.entries[k] ?? null])))).replace(/</g, '\\u003c')}</script>`);
         pageMessages.set(rel, tags.join(''));
       }
     },
@@ -2499,11 +2433,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // `data-sn-preload`: the lazy packages' chunks, fetched with the page
         const pre = preloadOf.get(rel);
         if (pre && ctx.bundle) html = withPreloads(html, rel, pre, ctx.bundle, base);
-        // the dictionary file, which the entry chunk imports first: asked for with the page (the entry would name it only
-        // once it is parsed), right after the entry and so before its other modules, after the stylesheets (above); as
-        // the entry is asked for (`crossorigin`, a nonce)
-        const dict = dictFiles.get(rel);
-        if (dict && ctx.chunk) html = html.replace(new RegExp(`<script type="module"[^>]*\\ssrc="${(base + ctx.chunk.fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*></script>`), (t) => `${t}\n  <link rel="modulepreload"${/\scrossorigin\b/.test(t) ? ' crossorigin' : ''}${/\snonce="[^"]*"/.exec(t)?.[0] ?? ''} href="${attr(base + dict.fileName)}">`);
         // a dictionary tag with nothing left in it says only the page's language, which `<html lang>` says when it is the same
         const htmlLang = /<html\b[^>]*?\slang="([^"]*)"/i.exec(html)?.[1];
         const inline = pageMessages.get(rel)?.replace(/<script type="application\/json" data-sn-ns="[^"]*"(?: lang="([^"]*)")?>\{\}<\/script>/g, (t, l?: string) => (l === undefined || l === htmlLang ? '' : t));
@@ -2512,12 +2441,13 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         const mark = `<!--${headMark}-->`, found = html.indexOf(mark), at = found < 0 ? -1 : found + /^\s*/.exec(html.slice(found + mark.length))![0].length;
         if (found >= 0) html = html.slice(0, found) + html.slice(found + mark.length);
         if (!inline) return html;
-        // a page in one language: the messages its app modules call, before any script that reads them
-        const tags: string[] = [inline];
-        // first in the head, before the stylesheets and the page module. The compiler says where (`headMark`,
-        // `injectScript`): the plugin searches no markup, whose text (embedded data) may hold anything
-        if (at < 0) throw new Error(`sinter: ${rel}: the comment \`<!--sn-head-…-->\` that marks where the head scripts go is gone from the page's head (\`${mark}\` here): another plugin's HTML step removed it. Keep that comment (an HTML minifier: let it keep comments that start with \`sn-head-\`); sinter replaces it with the head scripts, so it never reaches the output (docs/minify.md)`);
-        return html.slice(0, at) + tags.join('\n  ') + '\n  ' + html.slice(at);
+        // a page in one language: the messages its app modules call (a module script of the page's own, which the
+        // messages module reads them for), before any script. At the compiler's comment (`headMark`) where it is still
+        // there; the next back end's HTML step takes it out (next/build/html.ts `withScripts`), so else after `<head>`
+        // and its leading `<meta>`s (the charset first), as that step places its own head tags
+        if (at >= 0) return html.slice(0, at) + inline + '\n  ' + html.slice(at);
+        const head = /<head\b[^>]*>(?:\s*<meta\b[^>]*>)*/i.exec(html);
+        return head ? html.slice(0, head.index + head[0].length) + inline + html.slice(head.index + head[0].length) : inline + html;
       },
     },
   };
@@ -3328,37 +3258,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       this.emitFile({ type: 'asset', fileName: '_redirects', source: redirectsFile(routes, own) });
     },
   };
-  // a page's dictionary file first in its entry chunk, its source map a line further down (`compileHints` itself: the
-  // pages' scripts, next/build/plugin.ts). Last of all (`order: 'post'`): Vite writes `const __vite__mapDeps=…` first in
-  // a chunk with dynamic imports, in its own `generateBundle`
-  const compileHints: Plugin = {
-    name: 'sinter:compile-hints',
-    enforce: 'post',
-    apply: 'build',
-    generateBundle: {
-      order: 'post',
-      handler(_, bundle) {
-        /** a line put first in a finished chunk: its source map, and the map's own file, move down by that line */
-        const first = (c: Extract<(typeof bundle)[string], { type: 'chunk' }>, line: string) => {
-          c.code = line + c.code;
-          if (c.map) c.map.mappings = ';' + c.map.mappings;
-          const m = bundle[c.fileName + '.map'];
-          if (m?.type === 'asset' && typeof m.source === 'string') { const j = JSON.parse(m.source) as { mappings: string }; j.mappings = ';' + j.mappings; m.source = JSON.stringify(j); }
-          // (`sourcemap: 'inline'`: the map is in the code already, a data URL in its last comment)
-          c.code = c.code.replace(/(\/\/# sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,)([A-Za-z0-9+/=]+)(\s*)$/, (_, head: string, b64: string, tail: string) => {
-            try { const j = JSON.parse(Buffer.from(b64, 'base64').toString('utf8')) as { mappings: string }; j.mappings = ';' + j.mappings; return head + Buffer.from(JSON.stringify(j)).toString('base64') + tail; } catch { return head + b64 + tail; }
-          });
-        };
-        // a page's dictionary file (the main plugin's `renderChunk`): the first import of the page's entry chunk, so it
-        // runs before every other module of the page
-        for (const [rel, f] of dictFiles) {
-          const c = entryChunk(bundle, rel) as Extract<(typeof bundle)[string], { type: 'chunk' }> | undefined;
-          const line = `import${JSON.stringify('./' + posix.relative(posix.dirname(c?.fileName ?? ''), f.fileName))};\n`;
-          if (c?.type === 'chunk' && !c.code.startsWith(line)) first(c, line);
-        }
-      },
-    },
-  };
   // the cross-check's answer, waited for last (after Vite's HTML step): a plugin named as the main one, so a difference
   // fails the build with the same message as at `buildEnd`
   const crossLate: Plugin = {
@@ -3413,7 +3312,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       htmlCount.kept = htmlCount.through = 0;
     },
   };
-  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate, next.plugin, ...next.post];
+  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, crossLate, next.plugin, ...next.post];
 }
 
 /**
