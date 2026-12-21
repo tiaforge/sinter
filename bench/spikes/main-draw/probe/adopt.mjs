@@ -1,0 +1,12 @@
+import { launch } from '../../../gate/measure.mjs';
+import { staticServer, mockApi } from '../../../gate/serve.mjs';
+const [,, dir, path] = process.argv;
+const m = await mockApi({}); const br = await launch(m.flags); const s = await staticServer(dir);
+const ctx = await br.newContext({ ignoreHTTPSErrors: true }); const pg = await ctx.newPage();
+const cdp = await ctx.newCDPSession(pg); await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+await cdp.send('Network.enable'); await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 150, downloadThroughput: 1.6e6/8, uploadThroughput: .75e6/8 });
+await ctx.addInitScript(() => { window.__rm = 0; window.__add = []; new MutationObserver((rs) => rs.forEach((r) => { r.removedNodes.forEach((n) => { if (n.classList?.contains('article-preview') || n.classList?.contains('tag-pill')) window.__rm++, (window.__rl ??= []).push(n.className + '@' + Math.round(performance.now())); }); r.addedNodes.forEach((n) => { if (n.nodeType == 11 || n.classList?.contains('article-preview') || n.classList?.contains('tag-pill')) window.__add.push(Math.round(performance.now())); }); })).observe(document, { childList: true, subtree: true }); });
+pg.on('pageerror', (e) => console.log('pageerror:', e.message)); pg.on('console', (x) => x.type() == 'error' && console.log('console:', x.text()));
+await pg.goto(s.base + path, { waitUntil: 'load' }); await pg.waitForTimeout(2500);
+console.log(await pg.evaluate(() => ({ removed: window.__rm, added: window.__add.length, first: window.__add[0], rows: document.querySelectorAll('.article-preview h1').length, rl: window.__rl })));
+await br.close(); m.close(); process.exit(0);

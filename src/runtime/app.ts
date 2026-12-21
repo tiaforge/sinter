@@ -1021,6 +1021,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
     tick();
     cleanups.push(() => env.clearTimeout(t));
   }
+  // SPIKE (draw on main): the page module has mounted: a draw script arriving later draws nothing
+  (globalThis as any).sn$M = 1;
   for (const l of loaders) l.start();
   // what the early file requested and no resource took (its URL changed, or a middleware changed the
   // request): the loads above reached the end of the chain already, unless a middleware waits first
@@ -1942,6 +1944,11 @@ export function mount(root: Document | Element, o: MountOptions): App {
           // empty: the server that fills it did not (no data, an error, its time ran out), so the page requests it
           if (el.localName == 'script' && el.parentElement?.localName == 'head') { if (el.textContent!.trim()) try { data = { v: JSON.parse(el.textContent!) }; } catch { warn(5, def.name); } }
           else warn(4, def.name);
+        }
+        // SPIKE (draw on main): the draw script parsed this request's early response already: data at mount, as embedded
+        if (!data && !def.call && !def.each && def.body == null) {
+          const D = (globalThis as any).sn$J, u = D && resolve();
+          if (u != null && D) { l.pager?.reset(0); const k = new URL(request(u), location.href).href; if (Object.hasOwn(D, k)) { data = { v: D[k] }; delete D[k]; } }
         }
         url = data ? resolve() : null;
         if (url == null) {

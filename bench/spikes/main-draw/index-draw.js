@@ -1,0 +1,24 @@
+(()=>{const D=self.sn$D;if(!D)return;
+const d=document,E=Symbol.for('sinter.early'),R=Symbol.for('sinter.early.rows');
+const T=i=>d.getElementById('sn-t-'+i).content;
+const isS=n=>n.nodeType==8&&/^sn(?: \d+)?$/.test(n.data);
+const endOf=s=>{let k=0;for(let n=s.nextSibling;n;n=n.nextSibling)if(n.nodeType==8){if(n.data=='/sn'){if(!k--)return n}else if(isS(n))k++}return null};
+const anchors=()=>{const m={},it=d.createNodeIterator(d.body,128);for(let n;n=it.nextNode();)if(/^sn \d+$/.test(n.data))m[n.data.slice(3)]=n;return m};
+const drop=s=>{const b=s&&s[E];if(!b)return 0;b.nodes.forEach(n=>n.remove());delete s[E];return 1};
+const rows=(s,t,items,fill)=>{const e=endOf(s),f=d.createDocumentFragment(),out=items.map((v,i)=>{const c=t.cloneNode(!0),ns=[...c.childNodes];fill(ns,v,i);f.append(c);return ns});e.before(f);s[R]={rows:out,end:e}};
+const M=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const date=v=>{const x=new Date(v);return isNaN(x)?'':M[x.getMonth()]+' '+x.getDate()+', '+x.getFullYear()};
+const P=s=>'/'+encodeURIComponent(s);
+const FA=12,FB=13,TG=14,art=(ns,a)=>{const r=ns[0],fav=r.querySelector('.favorite'),st=[...fav.childNodes].find(isS),e=endOf(st),c=T(a.favorited?FA:FB).cloneNode(!0),bn=[...c.childNodes];
+ const b=c.querySelector('button');b.id='favorite-'+a.slug;b.querySelector('.counter').textContent=a.favoritesCount;e.before(c);st[E]={br:a.favorited?1:2,nodes:bn,end:e};
+ const as=r.querySelectorAll('.article-meta > a, .info a.author');as.forEach(x=>x.href='/profile'+P(a.author.username));
+ const img=r.querySelector('.article-meta > a > img');img.src=a.author.image||'/default-avatar.svg';img.alt=a.author.username;
+ r.querySelector('.info .author').textContent=a.author.username;r.querySelector('.date').textContent=date(a.createdAt);
+ const l=r.querySelector('.preview-link');l.href='/article'+P(a.slug);const h=l.querySelector('h1');h.setAttribute('data-sn-vt','article-'+a.slug);h.textContent=a.title;l.querySelector('p').textContent=a.description;
+ const ts=[...l.querySelector('.tag-list').childNodes].find(isS);if(a.tagList.length)rows(ts,T(TG),a.tagList,(n,t)=>{n[0].textContent=t})};
+const ready=new Promise(r=>d.readyState=='loading'?d.addEventListener('DOMContentLoaded',r,{once:!0}):r());
+const go=(re,f)=>{const u=Object.keys(D).find(k=>re.test(k));if(u)Promise.all([D[u],ready]).then(([j])=>{if(self.sn$M)return;if(j)(self.sn$J??={})[u]=j;try{j&&f(j,anchors())}catch(e){setTimeout(()=>{throw e})}})};
+go(/\/api\/articles\?/,(j,A)=>{const s=A[15],l=j.articles;if(!s||s[R]||!A[14]||!A[14][E]||!Array.isArray(l)||!l.length)return;drop(A[14]);drop(A[16]);rows(s,T(11),l,art)});
+{const L=d.querySelector('link[rel=preload][as=fetch][href$="/api/tags"]');if(L&&!Object.keys(D).some(k=>/\/api\/tags$/.test(k)))D[L.href]=fetch(L.href).then(r=>r.ok?r.json():null).catch(()=>null)}
+go(/\/api\/tags$/,(j,A)=>{const s=A[21],l=j.tags;if(!s||s[R]||!A[19]||!A[19][E]||!Array.isArray(l)||!l.length)return;drop(A[19]);rows(s,T(23),l,(n,t)=>{const a=n[1];a.href='/tag'+P(t);a.textContent=t})});
+})();

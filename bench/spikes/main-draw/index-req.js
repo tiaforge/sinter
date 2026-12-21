@@ -1,0 +1,1 @@
+(()=>{try{const q=new URLSearchParams(location.search);if(localStorage.getItem('jwtToken')||location.pathname!='/'||[...q.keys()].length)return;const A='https://api.realworld.show/api/',E=self.sn$E={},f=u=>{E[u]=fetch(new Request(u,{headers:{Accept:'application/json'},credentials:'same-origin'}));E[u].catch(()=>{})};f(A+'articles?offset=0&limit=10')}catch{}})();

@@ -1,0 +1,33 @@
+(()=>{const D=self.sn$D;if(!D)return;
+const d=document,E=Symbol.for('sinter.early'),R=Symbol.for('sinter.early.rows');
+const T=i=>d.getElementById('sn-t-'+i).content;
+const isS=n=>n.nodeType==8&&/^sn(?: \d+)?$/.test(n.data);
+const endOf=s=>{let k=0;for(let n=s.nextSibling;n;n=n.nextSibling)if(n.nodeType==8){if(n.data=='/sn'){if(!k--)return n}else if(isS(n))k++}return null};
+const anchors=()=>{const m={},it=d.createNodeIterator(d.body,128);for(let n;n=it.nextNode();)if(/^sn \d+$/.test(n.data))m[n.data.slice(3)]=n;return m};
+const drop=s=>{const b=s&&s[E];if(!b)return 0;b.nodes.forEach(n=>n.remove());delete s[E];return 1};
+const rows=(s,t,items,fill)=>{const e=endOf(s),f=d.createDocumentFragment(),out=items.map((v,i)=>{const c=t.cloneNode(!0),ns=[...c.childNodes];fill(ns,v,i);f.append(c);return ns});e.before(f);s[R]={rows:out,end:e}};
+const M=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const date=v=>{const x=new Date(v);return isNaN(x)?'':M[x.getMonth()]+' '+x.getDate()+', '+x.getFullYear()};
+const P=s=>'/'+encodeURIComponent(s);
+const FA=17,FB=18,TG=19,art=(ns,a)=>{const r=ns[0],fav=r.querySelector('.favorite'),st=[...fav.childNodes].find(isS),e=endOf(st),c=T(a.favorited?FA:FB).cloneNode(!0),bn=[...c.childNodes];
+ const b=c.querySelector('button');b.id='favorite-'+a.slug;b.querySelector('.counter').textContent=a.favoritesCount;e.before(c);st[E]={br:a.favorited?1:2,nodes:bn,end:e};
+ const as=r.querySelectorAll('.article-meta > a, .info a.author');as.forEach(x=>x.href='/profile'+P(a.author.username));
+ const img=r.querySelector('.article-meta > a > img');img.src=a.author.image||'/default-avatar.svg';img.alt=a.author.username;
+ r.querySelector('.info .author').textContent=a.author.username;r.querySelector('.date').textContent=date(a.createdAt);
+ const l=r.querySelector('.preview-link');l.href='/article'+P(a.slug);const h=l.querySelector('h1');h.setAttribute('data-sn-vt','article-'+a.slug);h.textContent=a.title;l.querySelector('p').textContent=a.description;
+ const ts=[...l.querySelector('.tag-list').childNodes].find(isS);if(a.tagList.length)rows(ts,T(TG),a.tagList,(n,t)=>{n[0].textContent=t})};
+const ready=new Promise(r=>d.readyState=='loading'?d.addEventListener('DOMContentLoaded',r,{once:!0}):r());
+const go=(re,f)=>{const u=Object.keys(D).find(k=>re.test(k));if(u)Promise.all([D[u],ready]).then(([j])=>{if(j)(self.sn$J??={})[u]=j;try{j&&f(j,anchors())}catch(e){setTimeout(()=>{throw e})}})};
+
+const PU=Object.keys(D).find(k=>/\/api\/profiles\//.test(k)),AU=Object.keys(D).find(k=>/\/api\/articles\?/.test(k));
+if(PU&&AU&&!localStorage.getItem('jwtToken'))Promise.all([D[PU],D[AU],ready]).then(([p,j])=>{if(!p||!j||self.sn$M)return;(self.sn$J??={})[PU]=p;(self.sn$J??={})[AU]=j;try{
+ const A=anchors(),s=A[10],pr=p.profile,l=j.articles;if(!s||s[E]||!pr||!Array.isArray(l))return;
+ const e=endOf(s),c=T(9).cloneNode(!0),ns=[...c.childNodes],u=ns[0],tab=(new URL(location.href)).pathname.split('/')[3];
+ const im=u.querySelector('img');im.src=pr.image||'/default-avatar.svg';u.querySelector('h4').textContent=pr.username;u.querySelector('p').textContent=pr.bio??'';
+ const col=u.querySelector('.col-md-10'),a1=[...col.childNodes].find(isS),e1=endOf(a1),c1=T(11).cloneNode(!0),n1=[...c1.childNodes],a2=[...c1.childNodes].find(isS),e2=endOf(a2),c2=T(pr.following?12:13).cloneNode(!0),n2=[...c2.childNodes];
+ c2.querySelector('span').textContent=(pr.following?'Unfollow ':'Follow ')+pr.username;e2.before(c2);a2[E]={br:pr.following?1:2,nodes:n2,end:e2};e1.before(c1);a1[E]={br:2,nodes:n1,end:e1};
+ const tl=ns[1].querySelectorAll('.articles-toggle a');tl[0].href='/profile'+P(pr.username);tl[1].href='/profile'+P(pr.username)+'/favorites';tl[tab=='favorites'?1:0].classList.add('active');
+ const box=ns[1].querySelector('.col-md-10'),an=[...box.childNodes].filter(isS);
+ e.before(c);s[E]={br:1,nodes:ns,end:e};
+ if(l.length)rows(an[2],T(16),l,art)}catch(x){setTimeout(()=>{throw x})}});
+})();
