@@ -18,6 +18,10 @@ export interface Prefetched {
   sweep(): void;
   /** the response started for a URL, not taken: the draw reads a copy of it (early.ts `dw`) */
   peek?(url: string): Promise<Response> | undefined;
+  /** the data the draw read, by URL (early.ts `dw`), for the page module to mount with */
+  d?: Record<string, unknown>;
+  /** set when the page module mounts: the draw renders nothing from then on */
+  m?: 1;
 }
 /**
  * What the early file sends a resource's request with: its API's credentials and static headers, and its token

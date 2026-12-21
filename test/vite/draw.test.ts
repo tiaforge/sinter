@@ -102,7 +102,7 @@ test('in every engine: the draw renders the data before the page module; the pag
         await tab.goto(`http://127.0.0.1:${port}/?q=x`);
         await tab.waitForFunction(() => document.querySelectorAll('#l li').length === 2);
         await tab.evaluate(() => { (document.querySelector('#l li') as any).drawn = true; });
-        await tab.waitForFunction(() => (globalThis as any)[Symbol.for('sinter.mounted')] === true);
+        await tab.waitForFunction(() => (globalThis as any)[Symbol.for('sinter.prefetched')]?.m === 1);
         await tab.waitForTimeout(200);
         expect(await tab.evaluate(() => (document.querySelector('#l li') as any)?.drawn), engine.name).toBe(true);
         expect(await tab.$$eval('#l li', (x) => x.map((l) => l.textContent)), engine.name).toEqual(['One', 'Two']);

@@ -410,8 +410,6 @@ export function drawn(d: () => DrawPage, run: typeof dw): void {
   if (drawing0) run(d(), drawing0.base, drawing0.doc, sent);
   else queued = [d, run];
 }
-/** where the draw hands the data it read to the page module (by URL), and where the page module says it has mounted */
-export const DRAWN = Symbol.for('sinter.drawn'), MOUNTED = Symbol.for('sinter.mounted');
 
 /**
  * The draw (docs/first-paint.md#the-draw): when the response of an early request the page's draw reads arrives, before
@@ -421,7 +419,8 @@ export const DRAWN = Symbol.for('sinter.drawn'), MOUNTED = Symbol.for('sinter.mo
  * page module. Each row list renders once; a branch the early pass rendered stays when it is the one to show.
  */
 export function dw(d: DrawPage, base: any, doc: Document, sent: Map<string, string>): void {
-  const g = globalThis as any, got = new Map<string, unknown>(), dr = d.ir.dr ?? {};
+  // the handoff: where the draw hands the page module the data it read (`d`), and where the page module says it has mounted (`m`)
+  const P = prefetched(), got = new Map<string, unknown>(), dr = d.ir.dr ?? {};
   const unknown = () => { throw Error('sinter: not available early'); };
   const scope = Object.create(base, {
     $r: { value: new Proxy(Object.create(null), { get: (_, n) => (got.has(n as string) ? got.get(n as string) : unknown()) }) },
@@ -432,16 +431,16 @@ export function dw(d: DrawPage, base: any, doc: Document, sent: Map<string, stri
     }) },
   });
   const run = () => {
-    if (g[MOUNTED]) return;
+    if (P?.m) return;
     drawing = true;
     try { d.render(doc, d.scopes(scope), scope); } catch (e) { fail(e); } finally { drawing = false; }
   };
   for (const [n, x] of Object.entries(dr)) {
-    const u = sent.get(n), res = u != null ? prefetched()?.peek?.(u) : undefined;
+    const u = sent.get(n), res = u != null ? P?.peek?.(u) : undefined;
     if (!res) continue;
-    res.then((r) => (r.ok && !g[MOUNTED] ? r.clone().json() : undefined)).then((j) => {
-      if (j === undefined || g[MOUNTED]) return;
-      (g[DRAWN] ??= Object.create(null))[u!] = j;
+    res.then((r) => (r.ok && !P!.m ? r.clone().json() : undefined)).then((j) => {
+      if (j === undefined || P!.m) return;
+      (P!.d ??= Object.create(null))[u!] = j;
       let v = j;
       for (const k of x.select ? x.select.split('.') : []) v = v?.[k];
       got.set(n, v ?? (x.ls ? [] : v));

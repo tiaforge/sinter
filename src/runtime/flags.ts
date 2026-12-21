@@ -56,6 +56,11 @@ export const TOKEN = true;
  * API (its credentials and static headers) only then. A build decides it from its `apis`.
  */
 export const APIS = true;
+/**
+ * Not a part of the core: a page of the build has a draw (docs/first-paint.md#the-draw). The page module takes the data
+ * the draw read, at mount, only then. A build decides it from the pages it drew.
+ */
+export const DRAW = true;
 /** `<template data-sn-text>`: text runs (their writer) */
 export const TEXTRUN = true;
 /** `data-sn-show` (its writer) */
