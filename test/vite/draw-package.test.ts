@@ -31,7 +31,7 @@ beforeAll(async () => {
     <ol><template data-sn-for="n in notes"><li data-sn-text="n + ' ' + md.parse(n).children.length"></li></template></ol>
   </section></template></main>
   <footer data-sn-text="item.tag + '!'"></footer></body>\n</html>\n`);
-  await build({ root, logLevel: 'silent', plugins: [sinter({ libraries: ['@tiaforge-ui/sinter-markdown']})], resolve: { alias, dedupe: ['@tiaforge-ui/sinter'] }, build: { outDir: out, emptyOutDir: true, minify: false } });
+  await build({ root, logLevel: 'silent', plugins: [sinter({ libraries: ['@tiaforge-ui/sinter-markdown'], prefetch: { html: false } })], resolve: { alias, dedupe: ['@tiaforge-ui/sinter'] }, build: { outDir: out, emptyOutDir: true, minify: false } });
 }, 60_000);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -40,7 +40,8 @@ async function serve(hold: RegExp) {
   const asked: string[] = [];
   let open = () => {};
   const gate = new Promise<void>((r) => { open = r; });
-  const policy = "default-src 'none'; script-src 'self' 'inline-speculation-rules'; style-src 'self'; connect-src 'self'; img-src data:; require-trusted-types-for 'script'";
+  // (no Speculation Rules: WebKit knows no `'inline-speculation-rules'` and reports them)
+  const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; require-trusted-types-for 'script'";
   const site: Server = http(async (req, res) => {
     const path = (req.url ?? '/').split('?')[0]!;
     asked.push(path);
