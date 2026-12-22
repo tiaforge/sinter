@@ -370,12 +370,14 @@ const SYSTEM_FIT: Record<'sans-serif' | 'serif', Array<{ local: string[]; avg: n
  * The same for Android, whose system fonts are Roboto and Noto Serif (metrics from their files). A family of its own
  * (`androidFamily`), named after the first: `size-adjust` holds for a whole face, whichever `local()` it finds, so
  * one face cannot be fitted to Arial and to Roboto. Where a name finds no font, the face does not apply and the next
- * font in the list is used.
+ * font in the list is used. Newer Androids ship Roboto as one variable font, named `Roboto` alone: a face of it takes
+ * the weight its `font-weight` says (seen in Chrome 159's WebView), so the bold faces end with that name, after the
+ * bold file's of older ones. Its italic has no name of its own there: such text waits in the generic font.
  */
 const ANDROID_FIT: typeof SYSTEM_FIT = {
   'sans-serif': [
     { local: ['Roboto', 'Roboto Regular', 'Roboto-Regular'], avg: 0.44102 },
-    { local: ['Roboto Bold', 'Roboto-Bold'], avg: 0.44694 },
+    { local: ['Roboto Bold', 'Roboto-Bold', 'Roboto', 'Roboto-Regular'], avg: 0.44694 },
     { local: ['Roboto Italic', 'Roboto-Italic'], avg: 0.42869 },
     { local: ['Roboto Bold Italic', 'Roboto-BoldItalic'], avg: 0.43441 },
   ],
@@ -386,6 +388,9 @@ const ANDROID_FIT: typeof SYSTEM_FIT = {
     { local: ['Noto Serif Bold Italic', 'NotoSerif-BoldItalic'], avg: 0.51047 },
   ],
 };
+
+/** Roboto's light weight (below 350, upright), narrower than its regular: the light file, or the variable font at that weight */
+const ANDROID_LIGHT = { local: ['Roboto Light', 'Roboto-Light', 'Roboto', 'Roboto-Regular'], avg: 0.43387 };
 
 /** the family of a web font's fitted fallback faces */
 export const fallbackFamily = (family: string) => `${family} Fallback`;
@@ -446,7 +451,7 @@ export async function fallbackFaces(faces: string[], css: string, listed: (famil
     const w = /^\d+$/.test(weight) ? Number(weight) : /^bold$/i.test(weight) ? 700 : 400;
     const at = (w >= 600 ? 1 : 0) + (style.startsWith('normal') ? 0 : 2);
     families.add(family);
-    for (const [name, sys] of [[fallbackFamily(family), SYSTEM_FIT[g][at]!], [androidFamily(family), ANDROID_FIT[g][at]!]] as const) {
+    for (const [name, sys] of [[fallbackFamily(family), SYSTEM_FIT[g][at]!], [androidFamily(family), g == 'sans-serif' && !at && w < 350 ? ANDROID_LIGHT : ANDROID_FIT[g][at]!]] as const) {
       const adjust = m.avg / sys.avg;
       out.push(`@font-face{font-family:${JSON.stringify(name)};font-style:${style};font-weight:${weight};src:${sys.local.map((l) => `local(${JSON.stringify(l)})`).join(',')};size-adjust:${pct(adjust)};ascent-override:${pct(m.ascent / adjust)};descent-override:${pct(m.descent / adjust)};line-gap-override:${pct(m.lineGap / adjust)}}`);
     }

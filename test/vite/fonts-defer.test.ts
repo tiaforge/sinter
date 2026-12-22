@@ -184,7 +184,7 @@ test('a text font without font-display, self-hosted, is deferred as swap with a 
   expect(sheet).toMatch(/@font-face\{font-family:"Text Sans Fallback";font-style:normal;font-weight:700;src:local\("Arial Bold"\)/);
   // the same fitted to Android's font, in a family of its own (0.4 em against Roboto's 0.44102)
   expect(sheet).toMatch(/@font-face\{font-family:"Text Sans Fallback Android";font-style:normal;font-weight:400;src:local\("Roboto"\),local\("Roboto Regular"\),local\("Roboto-Regular"\);size-adjust:90\.7%;ascent-override:99\.23%;/);
-  expect(sheet).toMatch(/@font-face\{font-family:"Text Sans Fallback Android";font-style:normal;font-weight:700;src:local\("Roboto Bold"\)/);
+  expect(sheet).toMatch(/@font-face\{font-family:"Text Sans Fallback Android";font-style:normal;font-weight:700;src:local\("Roboto Bold"\),local\("Roboto-Bold"\),local\("Roboto"\),local\("Roboto-Regular"\);/);
   // named after the web font in the lists that name it: a declaration, the shorthand, a custom property
   expect(sheet).toMatch(/font:\s*700 2rem\/1\.2 ["']?Text Sans["']?,\s*"Text Sans Fallback",\s*"Text Sans Fallback Android",\s*sans-serif/i);
   expect(sheet).toMatch(/--ui:\s*Text Sans,\s*"Text Sans Fallback",\s*"Text Sans Fallback Android",\s*sans-serif/);
@@ -242,7 +242,7 @@ test('fallbackFaces: a fitted face for each weight of the family that stays in t
   const seen: string[] = [];
   const out = await fallbackFaces([face('Source Sans Pro', 700)], css, () => true, async (url) => { seen.push(url); return { ascent: 0.984, descent: 0.273, lineGap: 0, avg: 0.43958 * 0.9 }; });
   const rules = out.css.match(/@font-face\{[^}]*\}/g)!;
-  expect(rules.map((r) => /font-weight:(\d+);src:local\("([^"]+)"/.exec(r)!.slice(1).join(' '))).toEqual(['700 Arial Bold', '700 Roboto Bold', '300 Arial', '300 Roboto', '400 Arial', '400 Roboto']);
+  expect(rules.map((r) => /font-weight:(\d+);src:local\("([^"]+)"/.exec(r)!.slice(1).join(' '))).toEqual(['700 Arial Bold', '700 Roboto Bold', '300 Arial', '300 Roboto Light', '400 Arial', '400 Roboto']);
   expect(out.families).toEqual(['Source Sans Pro']);
   expect(seen).toEqual(['https://x/SourceSansPro-700.woff2', 'https://x/SourceSansPro-300.woff2', 'https://x/sourcesanspro-400.woff2']);
 });
