@@ -477,6 +477,29 @@ which might change a response the page takes (the build says so). If yours hands
 on as it is, and only changes errors, as RealWorld's do, turn the draw on with
 `sinter({ firstPaint: { draw: true } })`.
 
+## Taps before the page is ready
+
+The first paint comes before the page's script, so a visitor may tap a button, type into a field or send a
+form that nothing handles yet. In a build, a page with handlers for `click`, `submit`, `input` or `change`
+(a `data-sn-model` too) keeps those events in its head script, and the page script handles them, in order, as
+it mounts:
+
+- A tap on a button runs its handler or action, once per tap. What was typed, checked or chosen stays in its
+  control and goes into its model.
+- A form, a link or a submit button that has a handler or an action waits for it: the build marks it
+  `data-sn-held`, and the browser neither sends the form nor follows the link before the handler ran. If the
+  handler does not prevent the default, the browser goes on then.
+- Everything else goes on at once, as without a script: a plain link, a form sinter does not handle, a click
+  with a modifier key, a link with `target` or `download`.
+
+Keys are not kept: a `data-sn-on-keydown` handler hears those pressed once the page is ready. If the page
+script fails to load, the browser gets its events back, and the last link that waited is followed.
+
+The code is 0.3 kB (gzip) of the shared head script; a page without one gets a head script of its own for it
+(`sinter-taps-….js`). `sinter({ firstPaint: false })` turns it off, and the dev server does without it. A form
+sent where no script runs at all is a `POST`, so its fields are not in the URL
+([triggers](actions.md#triggers)).
+
 ## Google Fonts
 
 A page's `<link rel="stylesheet" href="https://fonts.googleapis.com/css...">` is downloaded at
@@ -779,7 +802,7 @@ Put only what needs data inside the template. The complete version is in
 
 | To | Do |
 | --- | --- |
-| Turn off the early script and reserved space for the app | `sinter({ firstPaint: false })`: bindings that need no data wait for the page script; build-time constants are still written into the HTML, and pages with nothing to run still ship no JavaScript |
+| Turn off the early script and reserved space for the app | `sinter({ firstPaint: false })`: bindings that need no data wait for the page script, and [a tap before it](#taps-before-the-page-is-ready) is not kept; build-time constants are still written into the HTML, and pages with nothing to run still ship no JavaScript |
 | Keep one resource out of preload and early request | `<sn-resource early="off">` |
 | Render early requests' data only from the page script | `sinter({ firstPaint: { draw: false } })`, see [the draw](#the-draw) |
 | Draw although the config has request middleware | `sinter({ firstPaint: { draw: true } })`, when it hands 2xx JSON responses on as they are |

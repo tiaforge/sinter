@@ -7,7 +7,7 @@ import { CORE_PARTS, coreParts } from '../src/core-parts.js';
 import type { IR } from '../src/ir.js';
 
 /** not parts: decided by the build from its `apis`, its `swap` option and its early files; always on here */
-export const TOKEN = true, SWAP = true, SHARED = true, DRAW = true, EARLY_REQ = true;
+export const TOKEN = true, SWAP = true, SHARED = true, DRAW = true, EARLY_REQ = true, TAPS = true;
 /** not a part: decided by the build from its `apis`; on here, unless a test's core is `without('APIS')` */
 export let APIS = true;
 

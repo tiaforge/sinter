@@ -28,7 +28,7 @@ import { METHODS, IDENT, TRIGGER_TIME, BAD_PARAM, ANCHOR_COMMENT, UNSAFE_ELEMENT
 import { keptBase, KEPT_IDS, usesEl, hashText, binding, nestedSchema } from './ir-pieces.js';
 import { pascalName, useDepth, callerEmit } from './component-uses.js';
 import { mergeText } from './node-marks.js';
-import { apiTarget, metaBindable, forTemplate, selection, attrBinding, hrefBinding, objectBinding, model, action, prevents, taken } from './bindings.js';
+import { apiTarget, metaBindable, forTemplate, selection, attrBinding, hrefBinding, objectBinding, model, action, prevents, taken, waits } from './bindings.js';
 import { markAxisLink, resource, sync, fileUses } from './declarations.js';
 import { collecting } from './prerender.js';
 import { aliasSites } from './aliases.js';
@@ -795,6 +795,7 @@ export function bindings(cx: Compiler, el: P5Element, node: NodeDef, scope: Scop
     const ms = duration(get(`debounce-${event}`) ?? '', 'ms') ?? 0;
     if (ms > 0) cx.features.add('debounce');
     if (r.ok) node.b.push(devBinding(cx, { k: 'on', n: kf ? kf[1]! : event, f: cx.fn(r.code), w: r.writes, ...filter, ...(ms > 0 ? { ms } : {}) }));
+    if (r.ok) waits(cx, el, event);
     if (r.ok && !(ms > 0) && prevents(r)) taken(cx, el, event);
   }
 
