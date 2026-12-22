@@ -1,0 +1,14 @@
+[
+  { "month": "Jan", "visits": 4200, "signups": 310 },
+  { "month": "Feb", "visits": 4650, "signups": 342 },
+  { "month": "Mar", "visits": 5900, "signups": 455 },
+  { "month": "Apr", "visits": 5400, "signups": 430 },
+  { "month": "May", "visits": 6800, "signups": 610 },
+  { "month": "Jun", "visits": 7350, "signups": 702 },
+  { "month": "Jul", "visits": 6900, "signups": 655 },
+  { "month": "Aug", "visits": 7100, "signups": 690 },
+  { "month": "Sep", "visits": 8800, "signups": 915 },
+  { "month": "Oct", "visits": 9650, "signups": 1040 },
+  { "month": "Nov", "visits": 11200, "signups": 1295 },
+  { "month": "Dec", "visits": 10400, "signups": 1180 }
+]

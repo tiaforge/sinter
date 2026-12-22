@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>sinter live</title>
+  <style>:root { color-scheme: light dark; font-family: system-ui, sans-serif } main { max-width: 44rem; margin: 2rem auto; display: grid; gap: 2rem }</style>
+</head>
+<body data-sn-state="{ rows: series(100, 0) }">
+  <main>
+    <template data-sn-for="n in [12, 100, 1000, 10000]"><button data-sn-on-click="rows = series(n, seed())" data-sn-text="n"></button></template>
+    <chart-plot data-sn-with="{ plot: charts.line(rows, { x: 't', y: 'v' }), label: 'Live' }"></chart-plot>
+  </main>
+</body>
+</html>

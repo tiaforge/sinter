@@ -1,0 +1,13 @@
+<!-- The same charts through Chart.js, as docs/islands.md shows it: only the parts they use are registered. -->
+<template data-sn-props="{ rows: readonly object[]; x: string; y: string[]; kind: 'line' | 'bar'; label: string }">
+  <figure>
+    <figcaption data-sn-text="label"></figcaption>
+    <div class="box"><canvas data-sn-ref="canvas" role="img" data-sn-attr="{ 'aria-label': label }"></canvas></div>
+  </figure>
+</template>
+
+<style>
+  figure { margin: 0; font-size: 0.875rem; }
+  figcaption { font-weight: 600; }
+  .box { position: relative; block-size: 17rem; }
+</style>

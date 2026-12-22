@@ -1,0 +1,63 @@
+<!--
+  chart-plot: what `charts.line(…)` or `charts.bar(…)` laid out.
+  <chart-plot data-sn-with="{ plot: charts.line(visits, { x: 'month', y: 'visits' }), label: 'Visits per month' }"></chart-plot>
+
+  The drawing. x and y are percentages of the <svg>, which SVG resolves itself, so the chart follows its
+  box with no script and its text keeps its size. A <path> takes no percentages: the lines are in an inner
+  <svg> stretched over the plot, their stroke kept at 2px (non-scaling-stroke). Tooltips are :hover.
+-->
+<template data-sn-props="{ plot: Plot; label: string }">
+  <figure class="chart" data-sn-let="{ p: plot }">
+    <figcaption data-sn-text="label"></figcaption>
+    <template data-sn-if="p.series.length > 1">
+      <ul class="legend"><template data-sn-for="(s, k) in p.series"><li><i data-sn-attr="{ 'data-series': k }"></i><span data-sn-text="s.label"></span></li></template></ul>
+    </template>
+    <svg class="plot" role="img" data-sn-attr="{ 'aria-label': label }">
+      <template data-sn-for="t in p.yTicks"><g><line class="grid" x1="0" x2="100%" data-sn-attr="{ y1: t.at + '%', y2: t.at + '%' }"></line><text class="y" x="-8" dy="4" data-sn-attr="{ y: t.at + '%' }" data-sn-text="t.text"></text></g></template>
+      <template data-sn-for="t in p.xTicks"><text class="x" y="100%" dy="18" data-sn-attr="{ x: t.at + '%' }" data-sn-text="t.text"></text></template>
+      <template data-sn-if="p.kind === 'bar'"><g><template data-sn-for="(s, k) in p.series"><g data-sn-attr="{ 'data-series': k }"><template data-sn-for="b in s.bars"><rect class="bar" rx="2" data-sn-attr="{ x: b.x + '%', y: b.y + '%', width: b.w + '%', height: b.h + '%' }"></rect></template></g></template></g></template>
+      <template data-sn-else><svg class="lines" viewBox="0 0 100 100" preserveAspectRatio="none"><template data-sn-for="(s, k) in p.series"><path vector-effect="non-scaling-stroke" data-sn-attr="{ d: s.path, 'data-series': k }"></path></template></svg></template>
+      <template data-sn-for="b in p.bands"><g class="band"><rect class="hit" y="0" height="100%" data-sn-attr="{ x: b.x + '%', width: b.w + '%' }"></rect><g class="tip"><template data-sn-if="p.kind === 'line'"><g><line class="cross" y1="0" y2="100%" data-sn-attr="{ x1: b.at + '%', x2: b.at + '%' }"></line><template data-sn-for="m in b.marks"><circle r="4" data-sn-attr="{ cx: b.at + '%', cy: (m.y ?? 0) + '%', 'data-series': m.series, visibility: m.y === null ? 'hidden' : null }"></circle></template></g></template><svg class="box" data-sn-attr="{ x: b.at + '%' }"><rect class="card" y="0" rx="4" data-sn-attr="{ x: b.tip.x, width: b.tip.w, height: b.tip.h }"></rect><text class="title" y="20" data-sn-attr="{ x: b.tip.x + 10 }" data-sn-text="b.title"></text><template data-sn-for="m in b.marks"><g><rect class="key" width="10" height="3" data-sn-attr="{ x: b.tip.x + 10, y: m.row - 5, 'data-series': m.series }"></rect><text class="value" data-sn-attr="{ x: b.tip.x + 26, y: m.row }" data-sn-text="m.text"></text><text class="name" text-anchor="end" data-sn-attr="{ x: b.tip.x + b.tip.w - 10, y: m.row }" data-sn-text="m.label"></text></g></template></svg></g></g></template>
+    </svg>
+    <template data-sn-if="p.hover">
+      <details><summary>Show as table</summary>
+        <table>
+          <thead><tr><td></td><template data-sn-for="s in p.series"><th data-sn-text="s.label"></th></template></tr></thead>
+          <tbody><template data-sn-for="b in p.bands"><tr><th scope="row" data-sn-text="b.title"></th><template data-sn-for="m in b.marks"><td data-sn-text="m.text"></td></template></tr></template></tbody>
+        </table>
+      </details>
+    </template>
+  </figure>
+</template>
+
+<style>
+  /* An app themes a chart with --chart-1 … --chart-4, --chart-surface and its own `color`. */
+  .chart { margin: 0; font-size: 0.875rem; }
+  figcaption { font-weight: 600; }
+  .legend { display: flex; flex-wrap: wrap; gap: 0 1rem; margin: 0.25rem 0 0; padding: 0; list-style: none; }
+  .legend li { display: flex; align-items: center; gap: 0.4rem; }
+  .legend i { inline-size: 0.625rem; block-size: 0.625rem; border-radius: 2px; background: var(--series); }
+  .plot { display: block; overflow: visible; inline-size: calc(100% - 4.5rem); block-size: var(--chart-height, 14rem); margin: 0.875rem 1rem 1.75rem 3.5rem; font-size: 0.75rem; }
+  text { fill: currentColor; }
+  .y, .x, .name { opacity: 0.7; }
+  .y { text-anchor: end; }
+  .x { text-anchor: middle; }
+  .grid { stroke: currentColor; opacity: 0.14; }
+  .lines { overflow: visible; }
+  .lines path { fill: none; stroke: var(--series); stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; }
+  .bar, .key { fill: var(--series); }
+  .hit { fill: transparent; }
+  .tip { visibility: hidden; pointer-events: none; }
+  .band:hover .tip { visibility: visible; }
+  .cross { stroke: currentColor; opacity: 0.4; }
+  circle { fill: var(--series); stroke: var(--chart-surface, Canvas); stroke-width: 2px; }
+  .box { overflow: visible; }
+  .card { fill: var(--chart-surface, Canvas); stroke: color-mix(in srgb, currentColor 25%, transparent); }
+  .title, .value { font-weight: 600; }
+  [data-series="0"] { --series: var(--chart-1, light-dark(#257de0, #338ced)); }
+  [data-series="1"] { --series: var(--chart-2, light-dark(#f47230, #e76624)); }
+  [data-series="2"] { --series: var(--chart-3, light-dark(#00b894, #00a888)); }
+  [data-series="3"] { --series: var(--chart-4, light-dark(#f2a600, #d28e05)); }
+  summary { cursor: pointer; }
+  td, th { padding: 0.125rem 1rem 0.125rem 0; text-align: start; font-variant-numeric: tabular-nums; }
+</style>

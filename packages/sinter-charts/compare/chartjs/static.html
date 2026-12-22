@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>chartjs static</title>
+  <style>:root { color-scheme: light dark; font-family: system-ui, sans-serif } main { max-width: 44rem; margin: 2rem auto; display: grid; gap: 2rem }</style>
+</head>
+<body>
+  <sn-resource name="visits" src="file:./visits.json" type="Month[]"></sn-resource>
+  <main>
+    <canvas-chart data-sn-with="{ rows: visits, x: 'month', y: ['visits', 'signups'], kind: 'line', label: 'Visits and sign-ups per month' }"></canvas-chart>
+    <canvas-chart data-sn-with="{ rows: visits, x: 'month', y: ['signups'], kind: 'bar', label: 'Sign-ups per month' }"></canvas-chart>
+  </main>
+</body>
+</html>
