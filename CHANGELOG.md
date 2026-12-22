@@ -76,6 +76,14 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Performance
 
+- `sinter({ firstPaint: { inline: true } })`: the stylesheets and scripts a page's first paint waits for, and its draw, go
+  into the HTML, so the first paint and the page's API requests need one round trip and not two. On RealWorld, cold on
+  a slow phone's connection, the first paint comes about 170 to 210 ms sooner and the content about 130 to 180 ms sooner. Off by
+  default: it needs a Content Security Policy that allows inline scripts and styles
+  ([first paint](docs/first-paint.md#inlined)).
+- A page whose [draw](docs/first-paint.md#the-draw) calls a package's helper shows what needs no package as soon as the
+  data is there: on RealWorld's article page the title and author come about 160 ms before the body, which waits for the
+  markdown parser. Nothing to change.
 - A page's early requests leave from a small script of their own, first in the head (`<page>-ask-<hash>.js`, about
   1 kB), and it asks for the page's draw file; the page script of a page with a draw loads at low priority. On
   RealWorld, cold on a slow phone's connection, the content of the home and profile pages shows about 100 to 140 ms

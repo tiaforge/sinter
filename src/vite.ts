@@ -1994,7 +1994,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(remoteConfig ? { remoteImages: dev ? devRemote(remoteConfig, resolved?.base ?? '/') : remoteConfig } : {}),
       ...(firstPaint ? { early: { module: p.early, src: earlySrc } } : {}),
       ...(firstPaint ? { observe: true } : {}),
-      ...(drawOff(p) ? { draw: false } : drawPkgs.on ? { drawPackages: true } : {}),
+      ...(drawOff(p) ? { draw: false } : { ...(drawPkgs.on ? { drawPackages: true } : {}), ...(inlineOption && !relativeBase(resolved!.base) ? { drawPreloaded: true } : {}) }),
       ...(dev ? {} : { headMark }),
       ...(options.embed && !dev ? { embed: true } : {}),
       ...(options.embed && options.compute?.length && !dev ? { compute: options.compute } : {}),

@@ -360,6 +360,10 @@ whose `GET` has an effect opts out.
 - Another origin's module scripts on the next page (an analytics beacon your CDN injects) run after the swap,
   once per document, with their `integrity` checked, as on a load. The swap does not wait for them, and one that
   does not load (blocked by an extension) does not stop it: only the app's own modules do.
+- With `sinter({ firstPaint: { inline: true } })` a swap takes the build's copy of the next page without the inlined
+  files (`assets/<page>-<hash>.txt`), not its URL: what your server or CDN writes into a page as it answers, and a
+  redirect or a check of who asks, are then not part of it. With `embed: true` there are no copies, and a swap takes the
+  page itself ([first paint](first-paint.md#inlined)).
 - Every page runs under the first page's response headers, its Content-Security-Policy included: one
   policy for the app. With a nonce policy, put each response's nonce in `<meta name="csp-nonce"
   content="…">` too: the swap trusts what the server gave the next page's nonce (its styles, its module

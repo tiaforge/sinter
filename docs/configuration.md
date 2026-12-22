@@ -82,6 +82,8 @@ What the build writes for the site as a whole: page URLs, languages, and pages w
 | --- | --- | --- |
 | `firstPaint` | `true` | write build-time values into the HTML and render what needs no data as the page loads. `false` waits for the page module ([docs/first-paint.md](first-paint.md)) |
 | `firstPaint.budget` | `10000` | an early script above this many gzipped bytes is a build warning: `firstPaint: { budget: 20000 }` |
+| `firstPaint.draw` | on, unless the config has `request` middleware | builds: render what reads an early request's data when its response arrives, before the page script. `true` draws with middleware too, `false` never ([docs/first-paint.md](first-paint.md#the-draw)) |
+| `firstPaint.inline` | `false` | builds: the stylesheets and scripts the first paint waits for go into the HTML, which saves a round trip. Needs a Content Security Policy that allows inline scripts and styles ([docs/first-paint.md](first-paint.md#inlined)) |
 | `minifyHtml` | `true` | builds: remove your comments, and the white space your stylesheets show to render nothing, from every page's HTML. Dev never minifies ([docs/minify.md](minify.md)) |
 | `embed` | `false` | for a server that writes each page's data into the HTML: pages get placeholders instead of early requests, and the build writes `sinter-embed.json` listing them. `vite dev` is unaffected |
 | `compute` | `[]` | with `embed`: helpers of lazy packages the server runs for a waiting let (`['md.parse']`): the page gets a placeholder for the result, and the build writes `sinter-compute.mjs` for the server. With the result in the page the let is in the first frame and the call loads nothing; without, it waits as before ([docs/compute.md](compute.md)) |

@@ -442,7 +442,11 @@ the nodes the draw rendered. A response that is not 2xx, or one that arrives aft
 mounted, is not drawn. Your own helpers are drawn, and bundled into the draw file. A helper a package
 provides (`md.parse`, a re-export from `node_modules`) is drawn too: the modules it needs go into a
 chunk of their own, which the draw (once the first frame has painted) and the page script both import, so
-they are fetched and run once.
+they are fetched and run once. The draw does not wait for it with everything: what needs no package is
+rendered as soon as the data is there (an article's title and author), and the rest when the package is. In
+between, what follows a binding that waits, in the branch the draw rendered, is there but `visibility: hidden`: it
+keeps its place, and nothing the reader sees moves when the binding is written. A list whose rows call the package
+is rendered when the package is there.
 That cannot be when your config splits chunks itself (`build.rollupOptions.output`), or when the package's
 code imports parts of sinter's runtime; the page then has no draw, since what the helper renders
 at mount would move what the draw rendered after it (an article's body above its comments).
@@ -454,6 +458,38 @@ there is no draw when the config module has a `request` middleware other than `o
 which might change a response the page takes (the build says so). If yours hands a 2xx JSON response
 on as it is, and only changes errors, as RealWorld's do, turn the draw on with
 `sinter({ firstPaint: { draw: true } })`.
+
+### Inlined
+
+`sinter({ firstPaint: { inline: true } })` (builds, off by default) writes what a page's first paint waits for into its
+HTML: its stylesheets, the request script, the head scripts, and the draw at the end of the body. The first
+paint and the page's API requests then need the HTML alone, where they need a second round trip for those files
+otherwise. On RealWorld, cold on a slow phone's connection (150 ms round trips), the first paint comes about 170 to 210 ms
+sooner and the API's content 130 to 180 ms sooner.
+
+What it costs, and what to check first:
+
+- **A Content Security Policy** has to allow inline scripts and styles. A page with a policy in a `<meta>`
+  keeps its files; the build cannot see one your server sends as a header, so leave the option off with
+  `script-src 'self'` or `style-src 'self'` there ([security](security.md#csp-and-trusted-types)). A `nonce` on
+  a tag is kept on what replaces it.
+- **A page is larger** by what it takes in (6 to 13 kB gzip on RealWorld), on every load of it: a visitor who loads
+  a second page gets the stylesheet again, where a file would be in the cache. With
+  [swaps](navigation.md#swaps) a second page is not loaded: a swap takes a copy of the next page without the inlined files,
+  which the build writes beside the scripts (`assets/<page>-<hash>.txt`).
+- **What your server does with a page's URL does not reach a swap** then: what it writes into the HTML as it answers, a
+  redirect, a check of who asks. A copy is as public as your scripts are. With `embed: true` there are no
+  copies, and a swap asks for the page itself.
+
+All of a page's files go in or none, since one left is the same round trip: a page keeps its files when its head has a
+stylesheet or a blocking script that is not the build's (Google Fonts from their server, an analytics tag without
+`async`), or when they are over 32 kB gzip together. The build says so for each page. With a relative `base` nothing is
+inlined.
+
+The files the page script needs are asked for when they do not delay what the visitor sees: a page whose draw waits for
+a package asks for that package first, and for the page script's imports when the data arrives; a page with no
+draw asks for them at once. A page whose only early data is what its HTML preloads (`src="/api/items"`, with nothing in it
+from the URL) has a [draw](#the-draw) when it is inlined, and none as files, which would cost it more than the draw gains.
 
 ## Google Fonts
 
@@ -760,6 +796,7 @@ Put only what needs data inside the template. The complete version is in
 | Turn off the early script and reserved space for the app | `sinter({ firstPaint: false })`: bindings that need no data wait for the page script; build-time constants are still written into the HTML, and pages with nothing to run still ship no JavaScript |
 | Keep one resource out of preload and early request | `<sn-resource early="off">` |
 | Render early requests' data only from the page script | `sinter({ firstPaint: { draw: false } })`, see [the draw](#the-draw) |
+| Put what the first paint waits for into the HTML | `sinter({ firstPaint: { inline: true } })`, see [inlined](#inlined) |
 | Draw although the config has request middleware | `sinter({ firstPaint: { draw: true } })`, when it hands 2xx JSON responses on as they are |
 | Skip Google Fonts bundling | `sinter({ fonts: false })` |
 | Leave out next-page data and Speculation Rules | `sinter({ prefetch: false })` or `<html data-sn-prefetch="off">`, see [navigation.md](navigation.md) |

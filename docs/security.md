@@ -123,7 +123,10 @@ Trusted Types yet.
 What the build adds to the page and how it fits a strict policy:
 
 - **Scripts and fonts are files.** Page scripts, the early scripts and bundled Google Fonts CSS are
-  separate files, so `script-src 'self'` and `style-src 'self'` are enough.
+  separate files, so `script-src 'self'` and `style-src 'self'` are enough. Not with
+  `sinter({ firstPaint: { inline: true } })`, off by default: it writes the first paint's scripts and styles into the
+  HTML, which needs a policy that allows inline ones. A page with a policy in a `<meta>` keeps its files; leave the
+  option off when your server sends a policy ([first paint](first-paint.md#inlined)).
 - **Speculation Rules** are an inline `<script type="speculationrules">`. A CSP in a `<meta>` gets
   their hash added by the build; a CSP sent as a response header needs
   `'inline-speculation-rules'` in `script-src`, or deliver the rules as a file with

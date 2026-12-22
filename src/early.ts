@@ -437,7 +437,7 @@ export function dw(page: () => DrawPage, load?: () => Promise<unknown>): void {
   // the handoff: the requests, where the head script says the parse has ended (`b`), where the draw hands the page module
   // the data it read (`d`), and where the page module says it has mounted (`m`)
   const P = prefetched();
-  if (WAITING && P && load) { P.u = uncover; later(() => load().then(() => { uncover(); P.r?.(); }, uncover)); }
+  if (WAITING && P && load) { P.u = uncover; later(() => load().then(() => { uncover(); P.r?.(); }, () => { uncover(); covered = null; })); }
   if (P?.b) draw(page(), P, ...P.b); else if (P) P.q = (base, doc) => draw(page(), P, base, doc);
 }
 function draw(d: DrawPage, P: Prefetched, base: any, doc: Document): void {
@@ -477,7 +477,7 @@ function draw(d: DrawPage, P: Prefetched, base: any, doc: Document): void {
 }
 
 /**
- * A draw that calls a package's helpers renders twice (docs/first-paint.md#drawn-with-a-package): as soon as the data is there, and
+ * A draw that calls a package's helpers renders twice (docs/first-paint.md#the-draw): as soon as the data is there, and
  * again once the package is. Until then `miss` stands for each of its helpers: the binding that calls one is left, and what
  * comes after it in a branch or a row rendered now is covered (it keeps its place, unseen), so that nothing the visitor sees moves when
  * the binding is written. `lacks`: a helper was called for the value being read; `gap`: where the pass met the first such
@@ -485,18 +485,18 @@ function draw(d: DrawPage, P: Prefetched, base: any, doc: Document): void {
  */
 let lacks = false, gap: Node | null = null, deep = 0;
 export const miss = (): never => { lacks = true; throw Error('sinter: not loaded yet'); };
-/** what `cover` hid, with its own inline `visibility` */
-let covered: Array<[HTMLElement, string]> = [];
+/** what `cover` hid, with its own inline `visibility`; null once the package has failed to load: nothing is covered for it any more */
+let covered: Array<[HTMLElement, string]> | null = [];
 /** covers what comes after `n` in the clone `top` */
 const cover = (n: Node, top: Node) => {
   for (let p: Node | null = n; p && p != top; p = p.parentNode) for (let x = p.nextSibling; x; x = x.nextSibling) {
     const css = (x as HTMLElement).style;
-    if (css) { covered.push([x as HTMLElement, css.visibility]); css.visibility = 'hidden'; }
+    if (css && covered) { covered.push([x as HTMLElement, css.visibility]); css.visibility = 'hidden'; }
   }
 };
 const uncover = () => {
-  for (const [el, was] of covered) { el.style.visibility = was; if (!el.getAttribute('style')) el.removeAttribute('style'); }
-  covered = [];
+  for (const [el, was] of covered ?? []) { el.style.visibility = was; if (!el.getAttribute('style')) el.removeAttribute('style'); }
+  covered &&= [];
 };
 
 /**

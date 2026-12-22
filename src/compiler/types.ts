@@ -194,6 +194,12 @@ export interface CompileOptions {
   /** with `observe`: the early file draws what its requests' data shows before the page module mounts (`EarlyParts.draw`); default true */
   draw?: boolean;
   /**
+   * with `draw`: a page with nothing to render early and no early request but the ones its HTML preloads has a draw too. The
+   * scripts it then needs cost such a page more than the draw gains unless the build inlines them (`firstPaint.inline`:
+   * content 130 ms sooner; as files 45 ms later, 150 ms round trips)
+   */
+  drawPreloaded?: boolean;
+  /**
    * with `draw`: a helper a package provides (`md.parse`) may be drawn too. The draw then takes it from outside
    * (`CompileResult.earlyDrawPackages`), as the page module's own copy; else no draw calls one
    */

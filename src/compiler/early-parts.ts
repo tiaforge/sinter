@@ -37,7 +37,7 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
   const all = [...(first.ir.res ?? []).map((r, i) => (read(first.resNames![i]!) ? { ...r, n: first.resNames![i]! } : r)), ...first.preRes!.filter(([n]) => read(n)).map(([n, r]) => ({ ...r, n }))];
   const res = all.length ? all : undefined;
   return {
-    ...strip(first), ir: { ...first.ir, ...(res ? { res } : {}) },
+    ...strip(first, true)!, ir: { ...first.ir, ...(res ? { res } : {}) },
     draw: {
       ir: { roots: draw.ir.roots, templates: draw.ir.templates, dr: draw.ir.dr, ...(draw.ir.cp ? { cp: draw.ir.cp } : {}) }, fns: draw.fns, helpers: draw.helpers, namespaces: draw.namespaces,
       ...(draw.formatters?.length ? { formatters: draw.formatters } : {}), ...(draw.renderers && Object.keys(draw.renderers).length ? { renderers: draw.renderers } : {}),
@@ -45,8 +45,9 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
   };
 }
 
-type Parts = EarlyParts & { drawable?: string[]; resNames?: string[]; preRes?: Array<[string, NonNullable<EarlyIR['res']>[number]]>; pkgLeft?: boolean };
-const strip = (p: Parts): EarlyParts => { const { drawable: _d, resNames: _r, preRes: _p, pkgLeft: _k, ...rest } = p; return rest; };
+type Parts = EarlyParts & { drawable?: string[]; resNames?: string[]; preRes?: Array<[string, NonNullable<EarlyIR['res']>[number]]>; pkgLeft?: boolean; idle?: EarlyParts | 0 };
+/** the parts without what only `earlyParts` reads; `idle`: what is left of parts that are there for a draw alone, without it */
+const strip = (p: Parts, drawn = false): EarlyParts | null => { const { drawable: _d, resNames: _r, preRes: _p, pkgLeft: _k, idle, ...rest } = p; return idle === undefined || drawn ? rest : idle || null; };
 
 /**
  * The early parts (`draw` null), or the draw's (`draw`: the resources whose data it has): those resources' data and
@@ -556,11 +557,14 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
     res.push(entry());
     resNames.push(def.name);
   }
+  let idle: Parts['idle'];
   if (!roots.some((n) => n.b.length) && !res.length && !cx.guard) {
     // nothing to run early. Where that is only because the build left out what would do nothing, the page keeps an early
     // file with nothing in it: what a build ties to a page having one stays as it was (its web fonts load after the
     // window's `load`, docs/first-paint.md#fonts-after-the-load; the page module waits for it as before)
-    return left ? { ir: { roots: [], templates: [] }, fns: [], helpers: [], namespaces: {} } : null;
+    idle = left ? { ir: { roots: [], templates: [] }, fns: [], helpers: [], namespaces: {} } : 0;
+    // (a draw of what the page preloads needs one: its requests, and where the parse has ended)
+    if (!preRes.length || !cx.opts.drawPreloaded) return idle || null;
   }
   // only the state fields the early bindings read (and the fields those read): a field whose
   // initializer calls a heavy helper stays out of the early chunk unless something shown needs it
@@ -622,7 +626,7 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   if (draw) return pkgLeft ? { ...out, pkgLeft } : out;
   // the resources a draw can have the data of: the ones requested early whose state at mount is predictable, and preloaded ones
   const can = predictable(cx), drawable = [...resNames, ...preRes.map(([n]) => n)].filter((n) => can.has(n));
-  return { ...out, resNames, preRes, drawable, ...(pkgLeft ? { pkgLeft } : {}) };
+  return { ...out, resNames, preRes, drawable, ...(pkgLeft ? { pkgLeft } : {}), ...(idle !== undefined ? { idle } : {}) };
 }
 
 /**
