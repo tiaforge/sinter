@@ -88,6 +88,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - A component with an [early renderer](docs/components.md#early-renderers) and a script that loads with a lazy
   package kept its early-rendered content when its props changed before the script arrived. Its script now builds
   from the props it has.
+- The draw starts with the stored value of a model with `data-sn-persist`, as the page script does. A page that remembers
+  its view in a radio or a select showed the default view until the page script ran
+  ([first paint](docs/first-paint.md#the-draw)).
 
 ### Performance
 
@@ -152,6 +155,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   imports stay apart. A config that splits chunks itself gets no vendor chunk (`codeSplitting: true` keeps Rolldown's
   default). RealWorld's pages load 3 script files instead of 4 to 7; Caley's contacts page, cold, 4x CPU, 1.6 Mbit/s:
   content shown 1,137 → 768 ms ([first paint](docs/first-paint.md#the-packages-in-one-shared-chunk)).
+- The draw fills lists it has drawn: when a page's requests are answered one after the other, a list inside a row that is there
+  already (a calendar's tasks in its days) shows as its data arrives, not with the page script. What reads a resource
+  with a [`for`](docs/resources.md#fan-out-with-for) beside drawn data is drawn too, with that one empty as it is when the page script
+  starts. On a calendar page, cold on a slow phone's connection, events and tasks show about 700 ms sooner
+  ([first paint](docs/first-paint.md#the-draw)).
 
 ## 0.24.0 (2026-12-07)
 

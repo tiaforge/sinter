@@ -453,7 +453,10 @@ empty. What the draw renders:
 - of a drawn resource's status, `loading` (false), `error` (null) and `loadedAt`: a loading branch
   is taken out and the branch over the data rendered; `total`, `hasNext` and a pager's other
   fields are left to the page script;
-- a list's rows, once, which the page script then adopts, as with embedded data.
+- a list's rows, which the page script then adopts, as with embedded data. When a later response arrives, rows that
+  are there stay and are written again, with what it brings (a calendar's days: the events, then the tasks); a list
+  with another number of items by then is rendered anew. A field the visitor is typing into is left alone;
+- a resource with a [`for`](resources.md#fan-out-with-for), read beside drawn data, as the empty list it is when the page script starts.
 
 The page script takes the drawn data at mount, as data: it sends no second request, and it keeps
 the nodes the draw rendered. It evaluates every drawn binding again, so what changed in between is corrected then: a day

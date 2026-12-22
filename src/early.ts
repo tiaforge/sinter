@@ -419,17 +419,21 @@ const redraw = (start: Comment, br: number): boolean => {
   const pre = (start as any)[EARLY] as EarlyBranch | undefined;
   if (!pre) return false;
   if (pre.br == br) return true;
-  // (its nodes, and what was rendered at the anchors among them, up to its end comment)
-  for (let n = pre.nodes[0] as ChildNode | null | undefined, x; n && n != pre.end; n = x) { x = n.nextSibling; n.remove(); }
+  clear(start, pre.end);
   delete (start as any)[EARLY];
   return false;
 };
+/** removes what was rendered at an anchor (its nodes, and what is at the anchors among them), up to its end comment */
+const clear = (start: Comment, end: Comment) => { for (let n; (n = start.nextSibling) && n != end;) n.remove(); };
+/** renders the bindings of a branch or a row again, over the nodes it has */
+const again = (nodes: Node[], r: Branch | 0 | undefined, s: any) => { if (r) { r((nodes as Fixed).raw ?? nodes, s); fixer?.(nodes); } };
 /**
  * The draw (docs/first-paint.md#the-draw): when the response of an early request the page's draw reads arrives, before
  * the page module mounts, its data is read (a copy of the response, which the page module still takes), handed over
  * for the page module to mount with, and the draw's bindings render again over what has arrived: the rows of its lists,
  * the branches over its data and status. A binding over data not there yet throws, and waits for a later response or the
- * page module. Each row list renders once; a branch the early pass rendered stays when it is the one to show.
+ * page module. A branch rendered before stays when it is the one to show, and so do a list's rows while it has as many items:
+ * their bindings render again over them, as at the page module's takeover.
  *
  * It is the page's draw file, an async script with all it needs in it: it may run before the head scripts, and draws
  * once the parse has ended (now, if it has), over the early page's base scope.
@@ -447,8 +451,8 @@ function draw(d: DrawPage, P: Prefetched, base: any, doc: Document): void {
   const scope = Object.create(base, {
     // one time for the whole draw; what reads it is evaluated again as the page module mounts
     $now: { value: new Date() },
-    // (not drawn: embedded in the page, or it throws there)
-    $r: { value: new Proxy(Object.create(null), { get: (_, n) => (got.has(n as string) ? got.get(n as string) : n in dr ? unknown() : base.$r[n]) }) },
+    // (`e`: one with a `for`, an empty list as the page module mounts; not drawn: embedded in the page, or it throws there)
+    $r: { value: new Proxy(Object.create(null), { get: (_, n) => (got.has(n as string) ? got.get(n as string) : n in dr ? ('e' in dr[n as string]! ? [] : unknown()) : base.$r[n]) }) },
     $meta: { value: new Proxy(Object.create(null), {
       get: (_, n) => (got.has(n as string)
         // (what the page module adds from the response's other fields, a pager's pages or a total, is not known here)
@@ -463,6 +467,7 @@ function draw(d: DrawPage, P: Prefetched, base: any, doc: Document): void {
     try { d.render(doc, d.scopes(scope), scope); } catch (e) { fail(e); } finally { drawing = false; }
   };
   for (const [n, x] of Object.entries(dr)) {
+    if ('e' in x) continue;
     // signed out: loaded, empty, with no request, as at mount
     if (x.t && token({ s: x.t[0], k: x.t[1], h: '', p: '' }) == null) { got.set(n, x.ls ? [] : null); continue; }
     const u = P.n?.get(n), res = u != null ? P.s.get(u)?.res : undefined;
@@ -630,6 +635,8 @@ export function w(el: Node | null, f: Fn, s: any, wr: (el: any, v: any, n: strin
   // content binding of an element the parser has not closed yet waits
   const l = OBSERVING ? live : null, i = l ? l.i++ : 0;
   if (!el || (l && l.done[i])) return;
+  // (the draw writes again what it or the head script wrote: not over what the visitor is typing)
+  if (DRAWING && drawing && 'value' in el && (el as Node) == document.activeElement) return;
   if (l) {
     if (!l.all && content(el, wr) && !ready(el)) { l.held++; return; }
     l.done[i] = true;
@@ -680,7 +687,7 @@ function branch(start: Comment, br: number, tid: number, r: Branch | 0 | undefin
   if (!end) return;
   // the draw: a branch rendered before stays when it is the one to show (its bindings render again over its nodes: data
   // that arrived since, rows inside it), else it goes first
-  if (DRAWING && drawing && redraw(start, br)) { if (r) r((start as any)[EARLY].nodes, s); return; }
+  if (DRAWING && drawing && redraw(start, br)) { again((start as any)[EARLY].nodes, r, s); return; }
   if (!t) return WAIT;
   (start as any)[EARLY] = { br, nodes: clones(t, tid, end, r, [s])![0]!, end } satisfies EarlyBranch;
 }
@@ -720,36 +727,44 @@ export interface EarlyRows { rows: Node[][]; end: Comment }
  * else removes them.
  */
 export function each(start: Comment, list: unknown, x: number, r: Branch | 0, item: string, index: string | null, s: any): void | typeof WAIT {
-  // the draw: rows once (the early pass renders none over data it does not have)
-  if (DRAWING && drawing && (start as any)[EARLY_ROWS]) return;
-  const end = endOf(start);
-  if (!Array.isArray(list) || !list.length || !end) return;
-  const t = tplOf(x);
-  if (!t) return WAIT;
   const scopes: any[] = [];
   // (a row without bindings needs no scope; `forEach`: a hole in the list is no row, as before)
-  list.forEach((v, i) => {
+  if (Array.isArray(list)) list.forEach((v, i) => {
     const sc = r ? Object.create(s) : null;
     if (sc) { sc[item] = v; if (item[1] == 'p' && item[0] == '$') sc.$pp = v; if (index) sc[index] = i; }
     scopes.push(sc);
   });
+  // the draw: rows that are there render again (data that arrived since, in them or in a list inside them); another number of them, anew
+  const pre = DRAWING && drawing ? (start as any)[EARLY_ROWS] as EarlyRows | undefined : undefined;
+  if (pre) {
+    if (pre.rows.length == scopes.length) return pre.rows.forEach((nodes, i) => again(nodes, r, scopes[i]));
+    clear(start, pre.end);
+    delete (start as any)[EARLY_ROWS];
+  }
+  const end = endOf(start);
+  if (!scopes.length || !end) return;
+  const t = tplOf(x);
+  if (!t) return WAIT;
   const rows = clones(t, x, end, r, scopes, 1);
   if (rows) (start as any)[EARLY_ROWS] = { rows, end } satisfies EarlyRows;
 }
 
 /**
- * The texts `slot` wrote: in place of a placeholder (`texts`: the text by the placeholder), or after the node that is the placeholder itself (`texts`: the text by itself; a
+ * The texts `slot` wrote: in place of a placeholder (`TEXT`, on the placeholder: the text), or after the node that is the placeholder itself (`TEXT`, on the text: itself; a
  * row or case whose first node is the text). A rendered row's or branch's node list takes them, as what the page
- * module removes or adopts.
+ * module removes or adopts; `raw`: the list before, by which its bindings find their nodes when they render again. (Kept on
+ * the nodes: the draw renders again what the head script rendered.)
  */
-const texts = new WeakMap<Node, Node>();
+const TEXT = Symbol.for('sinter.early.text');
+type Fixed = Node[] & { raw?: Node[] };
 /**
  * `fix`, once `slot` has written a text (a row's or branch's list needs no fixing before): reached only from
  * `slot`, so a site whose early bindings write no text node bundles none of it
  */
 let fixer: typeof fix | undefined;
-const fix = (nodes: Node[]) => {
-  const out = nodes.flatMap((n) => { const x = texts.get(n) ?? n, t = x.nextSibling; return t && texts.get(t) == t && !nodes.includes(t) ? [x, t] : [x]; });
+const fix = (nodes: Fixed) => {
+  const raw = (nodes.raw ??= [...nodes]);
+  const out = raw.flatMap((n) => { const x = (n as any)[TEXT] ?? n, t = x.nextSibling; return t && t[TEXT] == t && !raw.includes(t) ? [x, t] : [x]; });
   nodes.splice(0, nodes.length, ...out);
 };
 
@@ -762,7 +777,7 @@ export const slot = /* @__PURE__ */ Object.assign((el: ChildNode, v: any) => {
   const s = el.nextSibling as CharacterData | null;
   v = '' + (v ?? '');
   if (s?.nodeType == 3) s.data = v;
-  else if (v) { const t = new Text(v); if (s?.nodeType == 8 && !s.data) { s.replaceWith(t); texts.set(s, t); } else { el.after(t); texts.set(t, t); } }
+  else if (v) { const t = new Text(v); if (s?.nodeType == 8 && !s.data) { s.replaceWith(t); (s as any)[TEXT] = t; } else { el.after(t); (t as any)[TEXT] = t; } }
 }, { c: 1 as const });
 export const show = (el: HTMLElement, v: any) => { el.hidden = !v; };
 /**
@@ -780,8 +795,9 @@ export const cr = (r: (root: Element, props: any) => unknown) => Object.assign((
   // the draw renders again for each response: the same props again, and what they made stays
   if (DRAWING) {
     const was = given.get(el);
-    if (was && v && Object.keys(v).every((k) => Object.is(v[k], was[k]))) return;
     if (v) given.set(el, v);
+    // (filled by the head script, in a row it rendered: from what is still there)
+    if (was ? v && Object.keys(v).every((k) => Object.is(v[k], was[k])) : (el as any)[EARLY_CMP]) return;
   }
   try { if (r(el, v) !== false) (el as any)[EARLY_CMP] = true; } catch (e) { fail(e); }
 }, { c: 1 as const });

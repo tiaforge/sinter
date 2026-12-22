@@ -58,6 +58,9 @@ const strip = (p: Parts): EarlyParts => { const { drawable: _d, resNames: _r, pr
 function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   const drawn = draw ?? new Set<string>();
   const usedDraw = new Set<string>();
+  // for the draw: the resources with a `for`, empty lists as the page module mounts (a source's items come when it has
+  // answered). Read beside drawn data (a calendar's week: the months kept loaded, else the week's own response), they are that
+  const fans = new Set(draw ? cx.resources.filter((r) => r.each && r.data == null).map((r) => r.name) : []), usedFans = new Set<string>();
   const userHelpers = new Set(cx.opts.helpers.names);
   const BUILTIN = BUILTIN_CALL();
   // for requests: no formatter (their URLs and `when`s stay as before)
@@ -92,6 +95,7 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
     // that binding to the page module (`($url.feed ? feed : articles)`)
     const r = /^\$r\.([^.]+)/.exec(d);
     if (r && drawn.has(r[1]!)) { usedDraw.add(r[1]!); return true; }
+    if (r && fans.has(r[1]!)) { usedFans.add(r[1]!); return true; }
     if (r) { if (!embedded.size && !(status && pre.size)) return false; if (embedded.has(r[1]!)) usedEmb.add(r[1]!); return true; }
     // a status field, or the whole status (a `data-sn-let` of it); another resource's throws early
     const mt = /^\$meta\.([^.]+)(?:\.([^.]+))?$/.exec(d);
@@ -299,7 +303,7 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
       if (n.type !== 'MemberExpression' || n.object.type !== 'MemberExpression' || n.object.computed || n.object.object.type !== 'Identifier' || n.object.object.name !== '$') return false;
       const kind = n.object.property.name, name = n.computed ? (n.property.type === 'Literal' ? n.property.value : null) : n.property.name;
       if (typeof name !== 'string') return false;
-      if (kind === '$r') return !embedded.has(name) && !pre.has(name) && !drawn.has(name);
+      if (kind === '$r') return !embedded.has(name) && !pre.has(name) && !drawn.has(name) && !fans.has(name);
       if (kind === '$meta') return !fixed.has(name) && !pre.has(name) && !drawn.has(name);
       return false;
     };
@@ -461,6 +465,8 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
    * `closedAsWritten`, a request whose `when` is closed): a page with nothing else early keeps an early file, empty (below)
    */
   let left = false;
+  /** a model with a stored value (`data-sn-persist`): the draw's state starts with it, as the head script's does and the page module's will */
+  const keptModel = (b: Binding) => b.k === 'model' && b.p !== undefined;
   /**
    * Whether a binding reads what the draw brings: its own function, or one in a template it shows. The early pass wrote
    * every other binding of the page's top level, over the same scope: the draw would write the same again
@@ -469,7 +475,7 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
     || (b.k === 'if' ? [b.x, b.z] : b.k === 'for' ? [b.x] : b.c ?? []).some((x) => x !== undefined && !seen.has(x) && (seen.add(x), cx.templates[x]!.nodes.some((nd) => nd.b.some((y) => readsDrawn(y, seen)))));
   const list = (defs: NodeDef[]): NodeDef[] => {
     // a dialog's bindings wait until it opens (as in the runtime): nothing of a closed dialog is painted
-    const bs = defs.map((nd) => (nd.dl || cx.lateNodes.has(nd) ? [] : nd.b.filter((b) => !draw || defs !== cx.roots || readsDrawn(b)).filter(eligible).filter((b) => !closedAtMount(b)).filter((b) => !(closedByState(b) || closedAsWritten(b)) || !(left = true))));
+    const bs = defs.map((nd) => (nd.dl || cx.lateNodes.has(nd) ? [] : nd.b.filter((b) => !draw || defs !== cx.roots || readsDrawn(b) || keptModel(b)).filter(eligible).filter((b) => !closedAtMount(b)).filter((b) => !(closedByState(b) || closedAsWritten(b)) || !(left = true))));
     // (reported once: by the early parts, not again by the draw's)
     if (!draw) for (const nd of defs) if (!nd.dl && !cx.lateNodes.has(nd)) for (const b of nd.b) unrendered(b);
     const keep = new Map<number, number>();
@@ -486,6 +492,8 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
         if (nd.persist) o.persist = nd.persist;
       }
       for (const b of bs[i]!) {
+        // (its stored value only: the control has it from the head script)
+        if (draw && defs === cx.roots && keptModel(b) && !readsDrawn(b)) { reads.push(...strs(b.w)); o.b.push({ k: 'model', a: fn(cx.fns[b.a!]!), p: b.p! }); continue; }
         reads.push(...strs(b.d), ...strs(b.w));
         const nb: Binding = { k: b.k, f: fn(status(cx.fns[b.f!]!)) };
         if (b.n !== undefined) nb.n = b.n;
@@ -622,7 +630,7 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   if ((url || readsUrl) && arrays.length) ir.urlArrays = arrays;
   // an app that sets no locale: the page's literal `<html lang>`, for the formatters and `$locale` (`$lang`)
   const lang = ownLang(cx);
-  if (usedDraw.size) ir.dr = Object.fromEntries([...usedDraw].map((n) => { const d = cx.resources.find((r) => r.name === n)!; const t = cx.needsToken.has(n) ? settingsOf(cx, n)?.t : undefined; return [n, { select: d.select ?? null, ...(d.key || d.ls ? { ls: 1 as const } : {}), ...(t ? { t: [t.s, t.k] as ['l' | 's', string] } : {}) }]; }));
+  if (usedDraw.size) ir.dr = Object.fromEntries([...[...usedFans].map((n) => [n, { e: 1 as const }] as const), ...[...usedDraw].map((n) => { const d = cx.resources.find((r) => r.name === n)!; const t = cx.needsToken.has(n) ? settingsOf(cx, n)?.t : undefined; return [n, { select: d.select ?? null, ...(d.key || d.ls ? { ls: 1 as const } : {}), ...(t ? { t: [t.s, t.k] as ['l' | 's', string] } : {}) }] as const; })]);
   const out = { ir, fns, helpers, namespaces, ...(formatters.length ? { formatters } : {}), ...(Object.keys(renderers).length ? { renderers } : {}), ...(lang ? { lang } : {}) };
   if (draw) return pkgLeft ? { ...out, pkgLeft } : out;
   // the resources a draw can have the data of: the ones requested early whose state at mount is predictable, and preloaded ones.
