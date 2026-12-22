@@ -226,7 +226,7 @@ test('fallbackFaces: two fitted system faces (one of Arial or Times New Roman, o
   expect(rules[0]).toBe('@font-face{font-family:"Text Sans Fallback";font-style:normal;font-weight:400;src:local("Arial"),local("ArialMT"),local("Liberation Sans");size-adjust:90%;ascent-override:109.33%;descent-override:30.33%;line-gap-override:0%}');
   // Android's, scaled from its own width
   expect(rules[1]).toBe('@font-face{font-family:"Text Sans Fallback Android";font-style:normal;font-weight:400;src:local("Roboto"),local("Roboto Regular"),local("Roboto-Regular");size-adjust:89.71%;ascent-override:109.69%;descent-override:30.43%;line-gap-override:0%}');
-  expect(rules[3]).toMatch(/font-family:"Text Sans Fallback Android";font-style:italic;font-weight:700;src:local\("Roboto Bold Italic"\)/);
+  expect(rules[3]).toMatch(/font-family:"Text Sans Fallback Android";font-style:italic;font-weight:700;src:local\("Roboto Bold Italic"\),local\("Roboto-BoldItalic"\),local\("Roboto"\),local\("Roboto-Regular"\);/);
   expect(rules[5]).toMatch(/font-family:"Book Fallback Android";font-style:normal;font-weight:400;src:local\("Noto Serif"\)/);
   expect(rules[2]).toMatch(/font-family:"Text Sans Fallback";font-style:italic;font-weight:700;src:local\("Arial Bold Italic"\)/);
   expect(rules[4]).toMatch(/font-family:"Book Fallback";font-style:normal;font-weight:400;src:local\("Times New Roman"\)/);

@@ -371,15 +371,15 @@ const SYSTEM_FIT: Record<'sans-serif' | 'serif', Array<{ local: string[]; avg: n
  * (`androidFamily`), named after the first: `size-adjust` holds for a whole face, whichever `local()` it finds, so
  * one face cannot be fitted to Arial and to Roboto. Where a name finds no font, the face does not apply and the next
  * font in the list is used. Newer Androids ship Roboto as one variable font, named `Roboto` alone: a face of it takes
- * the weight its `font-weight` says (seen in Chrome 159's WebView), so the bold faces end with that name, after the
- * bold file's of older ones. Its italic has no name of its own there: such text waits in the generic font.
+ * the weight and the slant its `font-weight` and `font-style` say (seen in Chrome 159's WebView), so the bold and italic
+ * faces end with that name, after the names of older ones' files.
  */
 const ANDROID_FIT: typeof SYSTEM_FIT = {
   'sans-serif': [
     { local: ['Roboto', 'Roboto Regular', 'Roboto-Regular'], avg: 0.44102 },
     { local: ['Roboto Bold', 'Roboto-Bold', 'Roboto', 'Roboto-Regular'], avg: 0.44694 },
-    { local: ['Roboto Italic', 'Roboto-Italic'], avg: 0.42869 },
-    { local: ['Roboto Bold Italic', 'Roboto-BoldItalic'], avg: 0.43441 },
+    { local: ['Roboto Italic', 'Roboto-Italic', 'Roboto', 'Roboto-Regular'], avg: 0.42869 },
+    { local: ['Roboto Bold Italic', 'Roboto-BoldItalic', 'Roboto', 'Roboto-Regular'], avg: 0.43441 },
   ],
   'serif': [
     { local: ['Noto Serif', 'Noto Serif Regular', 'NotoSerif', 'NotoSerif-Regular'], avg: 0.47685 },
