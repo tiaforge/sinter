@@ -8,7 +8,7 @@ import { isSecondPass, unclean } from './hand-off.js';
 import { rowProgram, PURE_NAMES, paintsOf, UNDEFINED, rowFnStat, ROW_PARTS, rowLayout, type RowFns, type RowRec, type RowLayout } from './row-program.js';
 import { rowFnOn, renderOn } from './route-switches.js';
 import { schemesOf, $k } from '../runtime/security.js';
-import { deepFreeze, plainData, cloneArg, frozenPlain, pickFields, frozenCopy, DEEP_FROZEN, frozenData } from './plain-data.js';
+import { deepFreeze, plainData, jsonKeeps, cloneArg, frozenPlain, pickFields, frozenCopy, DEEP_FROZEN, frozenData } from './plain-data.js';
 import { failsFirst } from './expr-queries.js';
 import { unitTable, unitFallback, type BuildUnit } from './units.js';
 import { caseCode, NAME_START } from './code-text.js';
@@ -36,6 +36,22 @@ import { realNode } from './component-uses.js';
 import { instKey, choiceKey, constKey, dryRun } from './second-pass.js';
 import { inKept, stateSites } from './finish.js';
 import { writtenState } from './aliases.js';
+
+/** a prototype no plain object has: `plainData` refuses `Math` itself as a value, as it does a class */
+const NOT_PLAIN = Object.freeze(Object.create(null) as object);
+/**
+ * `Math` for the build-time evaluator: its own functions and constants, but `random`, which throws however it is
+ * read (`Math['random']`, `const { random } = Math`, a descriptor), as does any name `Math` does not have. Nothing
+ * in a page's expression can write to the build's own `Math` through it.
+ */
+function buildMath(NOT: Error): object {
+  const no = (): never => { throw NOT; };
+  return new Proxy(Math, {
+    get: (t, k) => (k !== 'random' && Object.hasOwn(t, k) ? Reflect.get(t, k) : no()),
+    getPrototypeOf: () => NOT_PLAIN,
+    getOwnPropertyDescriptor: no, set: no, defineProperty: no, deleteProperty: no, setPrototypeOf: no, preventExtensions: no,
+  });
+}
 
 /**
  * Writes page-level bindings whose value is a build-time constant into the HTML: they read only
@@ -101,7 +117,8 @@ export function prerender(cx: Compiler, decideOnly = false) {
   const stub = new Proxy(function () {}, { apply() { throw NOT; }, get() { throw NOT; } });
   const params = new Map<string, unknown>([['$k', $k], ['$href', $href], ['$hq', $hq], ['$hv', $hv]]);
   // (`location`: the browser's, as in a pattern page's `$canonical`; a test environment may have one)
-  for (const h of ['Date', 'Intl', 'Math', 'location', 'date', 'relative', 'number', 'bytes', ...cx.opts.helpers.names]) params.set(h, stub);
+  params.set('Math', buildMath(NOT));
+  for (const h of ['Date', 'Intl', 'location', 'date', 'relative', 'number', 'bytes', ...cx.opts.helpers.names]) params.set(h, stub);
   // the app's helpers: a call over constants runs here when the static check lets it (`helperFold`), else its stub
   // records which helper kept the binding in the browser, for SN322
   const folding = (cx.folding = helperCalls(cx, NOT));
@@ -428,6 +445,9 @@ export function embedFolded(cx: Compiler) {
     const node = [...cx.roots, ...cx.templates.flatMap((t) => t.nodes)].find((n) => n.sid === f.sid && n.state !== undefined);
     // (`undefined` has no JSON: the field stays the browser's to compute, as any value the build cannot embed)
     if (!x || !node || !x.code.startsWith('($) => (') || f.value === undefined) continue;
+    // (a field that uses `Math` itself, `Math.min(...sizes())` over no sizes: its infinity or `NaN` would read back as
+    // `null`, so the browser computes it; a helper's own result counts as its JSON does, early-closed.test.ts)
+    if (/\bMath\b/.test(x.code) && !jsonKeeps(f.value)) continue;
     const body = x.code.slice('($) => ('.length, -1), init = cx.fns[node.state!]!;
     // the field's expression, once in the state's initializer: replaced by the read of its value
     if (init.split(body).length !== 2) continue;

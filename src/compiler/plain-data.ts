@@ -95,6 +95,13 @@ export function jsLiteral(v: unknown): string {
   return `{ ${Object.entries(v as object).map(([k, x]) => `${k === '__proto__' ? '["__proto__"]' : jsLiteral(k)}: ${jsLiteral(x)}`).join(', ')} }`;
 }
 
+/** whether plain data reads back from JSON as it is: no `NaN`, infinity or `-0`, and no `undefined` but a field's */
+export function jsonKeeps(v: unknown): boolean {
+  if (typeof v === 'number') return Number.isFinite(v) && !Object.is(v, -0);
+  if (v === null || typeof v !== 'object') return v !== undefined;
+  return Array.isArray(v) ? v.every(jsonKeeps) : Object.values(v).every((x) => x === undefined || jsonKeeps(x));
+}
+
 /** a value with only `fields` of each entry (a list's), or of the object itself */
 export function pickFields(v: unknown, fields: string[]): unknown {
   const pick = (e: unknown) => (e && typeof e === 'object' && !Array.isArray(e) ? Object.fromEntries(fields.filter((f) => f in (e as object)).map((f) => [f, (e as Record<string, unknown>)[f]])) : e);

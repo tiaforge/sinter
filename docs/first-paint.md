@@ -33,6 +33,7 @@ A binding qualifies when it reads only `data-sn-state` fields with a constant in
 constants. Fields count one by one: in `{ here: '/mail/', at: $now }`, `here` is still constant.
 A helper call over constants is a constant too, when the helper's code can run at build time (it
 uses only JavaScript's own deterministic globals: [static pages](static-pages.md#helpers-and-files-at-build-time)).
+`Math` in an expression is computed at build time too, except `Math.random`; `Date` and `Intl` are left to the browser.
 Other helpers, `$locale` and persisted values are not constants (the early script handles those). A
 refused URL or style is left out.
 

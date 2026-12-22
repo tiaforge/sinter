@@ -56,12 +56,14 @@ function markup(r: () => number, v: string, depth: number): string {
   let out = '';
   for (let i = 0; i < n; i++) {
     const kinds = depth > 0
-      ? ['text', 'el-text', 'el', 'plain', 'chain', 'tag', 'choice', 'out', 'list', 'href', 'link', 'slot', 'slot-tag', 'wrap', 'if', 'for', 'use', 'wrap-for-fill', 'wrap-if-fill', 'bare', 'bare-empty', 'forelse', 'wrap-forelse', 'empty', 'gate', 'gate-not', 'gate-else', 'gate-item']
-      : ['text', 'el-text', 'el', 'plain', 'chain', 'tag', 'choice', 'out', 'list', 'href', 'link', 'bare-empty', 'empty', 'gate-leaf'];
+      ? ['text', 'el-text', 'el', 'math', 'plain', 'chain', 'tag', 'choice', 'out', 'list', 'href', 'link', 'slot', 'slot-tag', 'wrap', 'if', 'for', 'use', 'wrap-for-fill', 'wrap-if-fill', 'bare', 'bare-empty', 'forelse', 'wrap-forelse', 'empty', 'gate', 'gate-not', 'gate-else', 'gate-item']
+      : ['text', 'el-text', 'el', 'math', 'plain', 'chain', 'tag', 'choice', 'out', 'list', 'href', 'link', 'bare-empty', 'empty', 'gate-leaf'];
     switch (pick(kinds)) {
       case 'text': out += `<template data-sn-text="${v}.t"></template>`; break;
       case 'el-text': out += `<span><template data-sn-text="${v}.t"></template></span>`; break;
       case 'el': out += `<p data-sn-text="${v}.t"></p>`; break;
+      // `Math`, which the constant build computes itself
+      case 'math': out += `<p data-sn-text="Math.max(${v}.c.length, 1) + ${v}.c.map((c) => c.t.length).map(Math.sqrt).length"></p>`; break;
       // a link's URL template: a path value, a query value left out when null, a list as a repeated key
       case 'href': out += `<a data-sn-href="/x/{${v}.t}?on={${v}.on ? 'y' : null}&amp;k={${v}.c.map((c) => c.k)}#{${v}.k}" data-sn-text="${v}.k"></a>`; break;
       case 'link': out += `<c-link data-sn-with="{ x: ${v} }" data-sn-href="/l/{${v}.k}/{${v}.t}"></c-link>`; break;

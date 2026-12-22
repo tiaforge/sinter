@@ -58,6 +58,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- An expression that uses `Math` over constants (`Math.max(1, 2)`, `Math.round(price)` over a literal `price`) is now
+  computed at build time; before, it was always left to the browser, and one was enough to make a static page ship
+  JavaScript. `Math.random()` still runs in the browser ([build-time constants](docs/first-paint.md#build-time-constants)).
 - A form sent before the page's script ran, or on a page where it never did, was submitted by the browser with its fields
   in the URL: `/login?email=…&password=…`. The build now writes `method="post"` on a form with an action or a
   `data-sn-on-submit` that always prevents the default, and `formmethod="post"` on a submit button with its own action. A
