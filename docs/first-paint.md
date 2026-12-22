@@ -566,15 +566,17 @@ named after it (and so does each face of that family that stays, such as one `fo
 the browser would otherwise take the nearest weight of the fallback family) (`Inter Fallback`), made of a system font (`local("Arial")` or
 `local("Times New Roman")`, Liberation on Linux; serif when a font list names the family before
 `serif`) with `size-adjust`, `ascent-override`, `descent-override` and `line-gap-override` computed
-from the web font's file. Sinter names that family right after the web font wherever the page's
+from the web font's file. Android has neither font, so a second family (`Inter Fallback Android`) has the
+same faces made of its own, Roboto and Noto Serif. Sinter names both families right after the web font wherever the page's
 bundled stylesheets list it (`font-family`, the `font` shorthand, a custom property):
-`font-family: Inter, sans-serif` becomes `font-family: Inter, "Inter Fallback", sans-serif`. Lines
+`font-family: Inter, sans-serif` becomes
+`font-family: Inter, "Inter Fallback", "Inter Fallback Android", sans-serif`. Lines
 keep their height and nearly their width, so the swap moves little or nothing; where the font never
 loads, the fitted face stays. A font list set from a `style` attribute or from a script is not
 rewritten: its text waits in the next font it names. A family no font list of the build's
 stylesheets names gets no fitted face (a Google Fonts URL often asks for more than the CSS uses),
-nor does a monospace family, nor
-does Android, which has neither system font (the face does not apply there).
+nor does a monospace family. Where a device has none of a face's system fonts, the face does not
+apply, and the text waits in the next font of the list.
 
 - A reader who has had the fonts gets them at once: when the faces a page uses have loaded, the early
   script notes the fonts stylesheet's name in `localStorage` (`sn-fonts`), and the next page load links

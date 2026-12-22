@@ -6,7 +6,8 @@
        --layout-features='' --name-IDs='*' --output-file=src/ionicons.woff2 \
        --unicodes=U+F129,U+F12C,U+F13D,U+F141,U+F217,U+F219,U+F252,U+F2BF
 
-   An icon added to a page needs its code point here and in that list (its rule is in the package's ionicons.css). */
+   An icon added to a page needs its code point here and in that list (its rule is in the package's ionicons.css), and its
+   width. */
 @font-face {
   font-family: "Ionicons";
   src: url("./ionicons.woff2") format("woff2");
@@ -29,11 +30,12 @@
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
-.ion-close-round:before { content: "\f129"; }
-.ion-compose:before { content: "\f12c"; }
-.ion-edit:before { content: "\f2bf"; }
-.ion-gear-a:before { content: "\f13d"; }
-.ion-heart:before { content: "\f141"; }
-.ion-plus-round:before { content: "\f217"; }
-.ion-pound:before { content: "\f219"; }
-.ion-trash-a:before { content: "\f252"; }
+/* each with its glyph's width (its advance in the font file): without it, text beside an icon moves when the font arrives */
+.ion-close-round:before { content: "\f129"; width: 0.75em; }
+.ion-compose:before { content: "\f12c"; width: 0.75em; }
+.ion-edit:before { content: "\f2bf"; width: 0.875em; }
+.ion-gear-a:before { content: "\f13d"; width: 0.75em; }
+.ion-heart:before { content: "\f141"; width: 0.8125em; }
+.ion-plus-round:before { content: "\f217"; width: 0.75em; }
+.ion-pound:before { content: "\f219"; width: 0.875em; }
+.ion-trash-a:before { content: "\f252"; width: 0.6875em; }
