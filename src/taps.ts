@@ -21,17 +21,16 @@ export const entered = (tag: string, b: { n?: string; q?: string; m?: number }):
   b.n === 'keydown' && (b.q === 'Enter' && !b.m ? /^(input|textarea)$/.test(tag) : b.q == null && tag === 'input');
 
 /**
- * In the head script. The browser goes on with an event as it would, but for what the build marked (`data-sn-held`: a form,
- * a link or a submit button with a handler; `enter`: a field with one for its Enter, which would send the form): what that
- * does is up to the handler, so it is held.
+ * In the head script. The browser goes on with an event as it would, but for what the build marked for that event
+ * (`data-sn-held`: `submit` a form, `click` a link or a submit button, `keydown` a field, whose handler takes its Enter, which
+ * would send the form): what that does is up to the handler, so it is held.
  */
 export function taps(): void {
   const q: Tap[] = [], each = (f: typeof addEventListener) => { for (const t of [...TYPES, 'keydown']) f(t, on, true); f('error', failed, true); };
   const on = (e: Event) => {
     const t = e.target as HTMLInputElement, m = e as MouseEvent & KeyboardEvent, last = q.at(-1)?.e, key = e.type == 'keydown';
     // (a click with a modifier key opens a link elsewhere: the browser's; an Enter while composing ends that)
-    const h = !(m.ctrlKey || m.metaKey || m.shiftKey || m.altKey) && (!key || (m.key == 'Enter' && !m.isComposing))
-      && t.closest?.(e.type == 'submit' ? 'form' : key ? 'input,textarea' : 'a[href],button,input')?.getAttribute('data-sn-held') == (key ? 'enter' : '');
+    const h = !(m.ctrlKey || m.metaKey || m.shiftKey || m.altKey) && (!key || (m.key == 'Enter' && !m.isComposing)) && !!t.closest?.(`[data-sn-held=${e.type}]`);
     if (h) e.preventDefault();
     else if (key) return;
     // one `input` for what was typed in a row: its last value
@@ -44,7 +43,7 @@ export function taps(): void {
     const s = e.target as HTMLScriptElement;
     if (s.type != 'module' || !s.src.startsWith(location.origin + '/')) return;
     each(removeEventListener);
-    const a = q.filter((x) => x.h).map((x) => (x.e.target as Element).closest('a')).filter(Boolean).at(-1);
+    const a = q.map((x) => x.h && (x.e.target as Element).closest('a')).filter((x) => !!x).at(-1);
     if (a) location.assign(a.href);
   };
   each(addEventListener);

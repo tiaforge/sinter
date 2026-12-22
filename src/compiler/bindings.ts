@@ -420,7 +420,7 @@ const isSubmit = (el: P5Element) => (el.tagName === 'button' ? !/^(button|reset)
 /**
  * builds with a head script (src/taps.ts): `data-sn-held` on what must not happen before its handler ran, which may prevent
  * it: a form sent, a link followed, a submit button's click. (A link the browser opens elsewhere or downloads does not wait.)
- * `data-sn-held="enter"`: a field whose own handler takes Enter, which would send its form.
+ * And a field's Enter, which would send its form, where its own handler takes it. Its value is the event that waits.
  */
 export function waits(cx: Compiler, el: P5Element, event: string, filter?: { q: string; m?: number }) {
   if (!cx.opts.observe || cx.opts.dev) return;
@@ -430,9 +430,9 @@ export function waits(cx: Compiler, el: P5Element, event: string, filter?: { q: 
   let top: P5Element | null | undefined = el;
   while (top?.parentNode && top.tagName !== 'form') top = top.parentNode as P5Element;
   const sends = isSubmit(root) && (has('form') || (top as { nodeName?: string } | undefined)?.nodeName !== '#document');
-  if (event === 'submit' ? root.tagName === 'form' : event === 'click' && (link || sends)) setAttr(root, 'data-sn-held', '');
+  if (event === 'submit' ? root.tagName === 'form' : event === 'click' && (link || sends)) setAttr(root, 'data-sn-held', event);
   // (Enter on a button of an `<input>` is a click)
-  else if (entered(root.tagName, { n: event, ...filter }) && !/^(button|submit|reset|image|file|color)$/i.test(attr(root, 'type') ?? '')) setAttr(root, 'data-sn-held', 'enter');
+  else if (entered(root.tagName, { n: event, ...filter }) && !/^(button|submit|reset|image|file|color)$/i.test(attr(root, 'type') ?? '')) setAttr(root, 'data-sn-held', event);
 }
 /** a handler that prevents its event's default whatever happens before it: `$event.preventDefault()` as a statement of its own */
 export const prevents = (r: ExprResult) => ((r.ast as unknown as acorn.Program | null)?.body ?? []).some((st) => {

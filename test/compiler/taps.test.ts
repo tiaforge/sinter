@@ -24,7 +24,7 @@ test('and nothing the browser does right on its own', () => {
 });
 
 test('a field that handles its Enter itself, for that key alone', () => {
-  const enter = (body: string) => [...build(body).html.matchAll(/<(\w+)[^>]* data-sn-held="enter"/g)].map((m) => m[1]);
+  const enter = (body: string) => [...build(body).html.matchAll(/<(\w+)[^>]* data-sn-held="keydown"/g)].map((m) => m[1]);
   expect(enter('<form><input data-sn-on-keydown-enter="n++"><textarea data-sn-on-keydown-enter="n++"></textarea></form><input data-sn-on-keydown="n++">')).toEqual(['input', 'textarea', 'input']);
   expect(enter('<template data-sn-for="x in l"><input data-sn-on-keydown-enter="n++"></template>')).toEqual(['input']);
   // another key, one with a modifier, one let go; a new line in a textarea; a button's Enter is a click; and a page's shortcut
