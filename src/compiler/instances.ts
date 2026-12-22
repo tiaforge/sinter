@@ -6,7 +6,7 @@ import { touch, unitCheck } from './units.js';
 import { report } from './positions.js';
 import { entryValue, stateKeys } from './expr-queries.js';
 import { didYouMean } from './diagnostics.js';
-import { isSecondPass } from './hand-off.js';
+import { isSecondPass, reportedSince } from './hand-off.js';
 import { typeMembers } from './components.js';
 import { attr, isElement, setAttr, detach, hasSnDeep, type P5Node, type P5Element, type P5Template, type P5Parent } from './dom.js';
 import type { NodeDef, Binding } from '../ir.js';
@@ -324,7 +324,7 @@ export function recursionPoint(cx: Compiler, host: P5Element, name: string, ctx:
   if (choice) {
     if (choice.first && pick?.usesEl) report(cx, host, 'use', 'SN213', '`$el` in `use`: a component chosen by data is marked by comments in the page, so there is no element to read', 0, 'choose with the data alone');
     // (reported on a candidate here: the second pass's expansion of the case it renders reports it again, `rowRenderer`)
-    if (cx.diagnostics.length > d0) {
+    if (reportedSince(cx.diagnostics, d0)) {
       const first = choice.group.site?.el ?? host;
       let names = cx.choiceDiags.get(first);
       if (!names) cx.choiceDiags.set(first, names = new Set());
@@ -466,7 +466,8 @@ export function runtimePlacement(cx: Compiler, el: P5Element, ctx: Ctx, index: n
   cx.headTemplates.set(tid, tpl);
   const d0 = cx.diagnostics.length;
   walkChildren(cx, tpl.content, { scope: ctx.scope, list: t.nodes, tid, path: [], stateIdx: -1 });
-  if (cx.diagnostics.length > d0) cx.tplDiags.set(tid, cx.diagnostics.length - d0);
+  const said = reportedSince(cx.diagnostics, d0);
+  if (said) cx.tplDiags.set(tid, said);
   const node: NodeDef = { tag: 'template', p: ctx.stateIdx, b: [devBinding(cx, { k: 'ch', d: [...new Set([...members.values()].flatMap((l) => l.deps))].sort(), c: [tid] })] };
   if (ctx.scope.component?.late) cx.lateNodes.add(node);
   // the `<slot>` becomes an empty template in place, which `anchors()` turns into the anchor's comments
@@ -925,6 +926,7 @@ function compileDefinition(cx: Compiler, name: string): { tid: number; id: strin
   cx.templateAt.set(tid, { el: root, attr: null, shift: 0 });
   cx.defWalk++;
   try { walkChildren(cx, tpl.content, { scope: { loops: [], states: [] }, list: t.nodes, tid, path: [], stateIdx: -1 }); } finally { cx.defWalk--; }
-  if (cx.diagnostics.length > d0) cx.tplDiags.set(tid, cx.diagnostics.length - d0);
+  const said = reportedSince(cx.diagnostics, d0);
+  if (said) cx.tplDiags.set(tid, said);
   return entry;
 }

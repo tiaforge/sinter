@@ -15,6 +15,7 @@ import { didYouMean } from './diagnostics.js';
 import { jsLiteral } from './plain-data.js';
 import { DOM_EVENTS } from './components.js';
 import { LOOSE_SHIFT, NAMED_KEYS, CHAR_KEYS, MODIFIERS, KEY_ALIASES } from './vocabulary.js';
+import { isSecondPass, ofSource, reportedSince } from './hand-off.js';
 import { measure, COMPLEXITY_LIMITS, COMPLEXITY_DEFAULTS } from './complexity.js';
 import type * as acorn from 'acorn';
 import type { Node } from 'acorn';
@@ -664,7 +665,8 @@ function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, prevIf: {
     if (inDialog || cx.dlTemplates.has(ctx.tid)) cx.dlTemplates.add(content.tid);
     const t = cx.templates[content.tid]!, d0 = cx.diagnostics.length;
     walkChildren(cx, (el as P5Template).content, { scope: content.scope, list: t.nodes, tid: content.tid, path: [], stateIdx: -1, form: inForm });
-    if (cx.diagnostics.length > d0) cx.tplDiags.set(content.tid, cx.diagnostics.length - d0);
+    const said = reportedSince(cx.diagnostics, d0);
+    if (said) cx.tplDiags.set(content.tid, said);
   } else if (isTemplate) {
     if (hasSnDeep((el as P5Template).content)) {
       report(cx, el, null, 'SN102', 'directives inside a `<template>` need `data-sn-for` or `data-sn-if` on it', 0);
@@ -697,7 +699,7 @@ export function bindings(cx: Compiler, el: P5Element, node: NodeDef, scope: Scop
     if (!collecting(cx)) { f(); return; }
     const b0 = node.b.length, d0 = cx.diagnostics.length;
     f();
-    cx.attrSources.push({ src: el, node, attr: name, bindings: node.b.slice(b0), noted: cx.diagnostics.slice(d0).some((d) => d.code !== 'SN513') });
+    cx.attrSources.push({ src: el, node, attr: name, bindings: node.b.slice(b0), noted: cx.diagnostics.slice(d0).some((d) => d.code !== 'SN513' && !ofSource(d)) });
   };
   if (has('text')) source('data-sn-text', () => valueB('text', 'data-sn-text'));
   if (has('show')) source('data-sn-show', () => valueB('show', 'data-sn-show'));
@@ -929,7 +931,8 @@ function keyFilter(cx: Compiler, el: P5Element, attrName: string, spec: string):
 /** SN507: an expression too complex for markup; object attributes are measured per property value */
 function complexity(cx: Compiler, el: P5Element, attrName: string, o: Omit<ExprOptions, 'report'>, ast: Node) {
   const c = cx.opts.complexity ?? {};
-  if (c.level === 'off') return;
+  // (a second pass's page was measured by its first, `withFirstReports`)
+  if (c.level === 'off' || isSecondPass(cx.opts)) return;
   const seen = cx.measured.get(el) ?? new Set<string>();
   cx.measured.set(el, seen);
   if (seen.has(attrName)) return;

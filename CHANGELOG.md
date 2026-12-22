@@ -58,6 +58,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- An expression too complex for markup (`SN507`) in a list or component the build expands made it compile every row
+  separately, many times slower on a long list, and report the warning once per row. The build is now as fast as
+  without the warning, and reports it once per place ([complexity limits](docs/expressions.md#complexity-limits-sn507)).
 - An expression that uses `Math` over constants (`Math.max(1, 2)`, `Math.round(price)` over a literal `price`) is now
   computed at build time; before, it was always left to the browser, and one was enough to make a static page ship
   JavaScript. `Math.random()` still runs in the browser ([build-time constants](docs/first-paint.md#build-time-constants)).

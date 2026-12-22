@@ -428,6 +428,19 @@ describe('rows left to the second pass, as before', () => {
     expect(r.out.diagnostics.map((d) => d.code)).toContain('SN313');
   });
 
+  test('an expression too complex for markup (SN507) is about the source, not a row: the rows are rendered, and it is reported once', () => {
+    const long = Array(17).fill('x').join(' + ');
+    for (const body of [
+      `<template data-sn-for="x in [1, 2, 3]"><p data-sn-text="${long}"></p></template>`,
+      `<template data-sn-for="y in [1, 2]"><ul><template data-sn-for="x in [y, 2, 3]"><li data-sn-attr="{ title: ${long} }"></li></template></ul></template>`,
+    ]) {
+      const r = both(body);
+      expect(r.spliced).toBeGreaterThan(0);
+      expect(r.why).not.toContain('diagnostics');
+      expect(r.out.diagnostics.filter((d) => d.code === 'SN507').map((d) => d.severity)).toEqual(['warning']);
+    }
+  });
+
 });
 
 /**
