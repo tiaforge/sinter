@@ -36,8 +36,18 @@ beforeAll(async () => {
   </div>`, '<script type="module" src="https://analytics.invalid/a.js"></script>'));
   // (one with nothing to do early)
   writeFileSync(join(root, 'plain.html'), page('<form id="login" data-sn-post="/api/login"><input id="email" name="email"><button id="go">Go</button></form>'));
+  // (fields that take Enter themselves: one by the key's filter, one in a handler of every key; and a page's shortcut)
+  writeFileSync(join(root, 'enter.html'), page(`<main data-sn-state="{ title: '', tag: '', tags: [], lines: '', log: '' }" data-sn-on-keydown-j="log += 'j;'">
+    <form data-sn-post="/api/login" data-sn-body="{ title, tags }" data-sn-then="log += 'sent;'">
+      <input id="title" data-sn-model="title"><input id="tag" data-sn-model="tag" data-sn-on-keydown-enter="tags = [...tags, tag]; tag = ''">
+      <input id="any" data-sn-on-keydown="$event.key === 'Enter' && title === 'keep' && $event.preventDefault(); log += $event.key + ';'">
+      <button id="go" data-sn-on-click="log += 'click;'">Publish</button>
+    </form>
+    <textarea id="chat" data-sn-model="lines" data-sn-on-keydown-enter="log += lines + ';'; lines = ''"></textarea>
+    <form action="/other/"><input id="one" name="q" data-sn-on-keydown="log += 'one;'"></form>
+    <output id="tags" data-sn-text="tags.join()"></output><output id="log" data-sn-text="log"></output></main>`));
   writeFileSync(join(root, 'other.html'), page('<h1>Other</h1>'));
-  await build({ root, logLevel: 'silent', plugins: [sinter({ prefetch: { html: false } })], resolve: { alias, dedupe: ['@tiaforge-ui/sinter'] }, build: { outDir: out, emptyOutDir: true, rollupOptions: { input: ['index', 'plain', 'other'].map((x) => join(root, `${x}.html`)) } } });
+  await build({ root, logLevel: 'silent', plugins: [sinter({ prefetch: { html: false } })], resolve: { alias, dedupe: ['@tiaforge-ui/sinter'] }, build: { outDir: out, emptyOutDir: true, rollupOptions: { input: ['index', 'plain', 'enter', 'other'].map((x) => join(root, `${x}.html`)) } } });
 }, 60_000);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -142,6 +152,59 @@ for (const { name, type, executablePath } of await engines()) {
       await p.waitForLoadState('load');
       await p.locator('#stay').click();
       await p.waitForURL('**/other/');
+    });
+  }, 30_000);
+
+  test(`${name}: an early Enter in a field that handles it runs the handler, in order, and sends no form`, () => visit('/enter/', false, async (p, s) => {
+    await p.locator('#title').pressSequentially('Hi');
+    for (const tag of ['css', 'html']) { await p.locator('#tag').fill(tag); await p.keyboard.press('Enter'); }
+    await p.locator('#chat').pressSequentially('hey');
+    await p.keyboard.press('Enter');
+    // (a page's shortcut is not kept)
+    await p.locator('#go').focus();
+    await p.keyboard.press('j');
+    await p.waitForTimeout(100);
+    s.open();
+    await ready(p, '#tags', 'css,html');
+    await ready(p, '#log', 'hey;');
+    expect(await p.locator('#tag').inputValue()).toBe('');
+    expect(await p.locator('#chat').inputValue()).toBe('');
+    expect(s.sent).toEqual([]);
+    // later ones as ever
+    await p.locator('#tag').fill('js');
+    await p.keyboard.press('Enter');
+    await ready(p, '#tags', 'css,html,js');
+    await p.locator('#go').click();
+    await expect.poll(() => s.sent).toEqual(['{"title":"Hi","tags":["css","html","js"]}']);
+    expect(new URL(p.url()).pathname).toBe('/enter/');
+  }), 30_000);
+
+  test(`${name}: an early Enter that the field's handler lets through sends the form after it, as the browser does`, async () => {
+    await visit('/enter/', false, async (p, s) => {
+      await p.locator('#title').fill('Hi');
+      await p.locator('#any').press('Enter');
+      await p.waitForTimeout(100);
+      expect(s.sent).toEqual([]);
+      s.open();
+      await ready(p, '#log', 'Enter;click;sent;');
+      expect(s.sent).toEqual(['{"title":"Hi","tags":[]}']);
+    });
+    await visit('/enter/', false, async (p, s) => {
+      await p.locator('#title').fill('keep');
+      await p.locator('#any').press('Enter');
+      s.open();
+      await ready(p, '#log', 'Enter;');
+      await p.waitForTimeout(100);
+      expect(s.sent).toEqual([]);
+    });
+    // (no button, one field)
+    await visit('/enter/', false, async (p, s) => {
+      await p.locator('#one').fill('x');
+      await p.keyboard.press('Enter');
+      await p.waitForTimeout(100);
+      expect(new URL(p.url()).pathname).toBe('/enter/');
+      s.open();
+      await p.waitForURL('**/other/?q=x');
     });
   }, 30_000);
 

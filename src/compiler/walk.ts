@@ -797,7 +797,7 @@ export function bindings(cx: Compiler, el: P5Element, node: NodeDef, scope: Scop
     const ms = duration(get(`debounce-${event}`) ?? '', 'ms') ?? 0;
     if (ms > 0) cx.features.add('debounce');
     if (r.ok) node.b.push(devBinding(cx, { k: 'on', n: kf ? kf[1]! : event, f: cx.fn(r.code), w: r.writes, ...filter, ...(ms > 0 ? { ms } : {}) }));
-    if (r.ok) waits(cx, el, event);
+    if (r.ok) waits(cx, el, kf ? kf[1]! : event, filter);
     if (r.ok && !(ms > 0) && prevents(r)) taken(cx, el, event);
   }
 

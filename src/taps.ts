@@ -9,22 +9,31 @@ const TAPS = Symbol.for('sinter.taps');
 export const kept = (): Tap[] => { const g = globalThis as any, t = g[TAPS]?.() ?? []; delete g[TAPS]; return t; };
 
 /**
- * The event types kept. A key is not: what it does without the page (typing, a form's Enter) is seen in the others, and
- * a shortcut pressed this early is as good as none
+ * The event types kept. Of the keys only an Enter in a field that handles it itself is (`entered`): what others do without
+ * the page (typing, a form's Enter) is seen in these, and a shortcut pressed this early is as good as none
  */
 export const TYPES = ['click', 'submit', 'input', 'change'];
+/**
+ * A handler of its field's own Enter: `data-sn-on-keydown-enter`, which always prevents the default, or on an `<input>` one
+ * of every key, which may. (What Enter does in a `<textarea>`, a new line, could not follow later: it is the browser's there)
+ */
+export const entered = (tag: string, b: { n?: string; q?: string; m?: number }): boolean =>
+  b.n === 'keydown' && (b.q === 'Enter' && !b.m ? /^(input|textarea)$/.test(tag) : b.q == null && tag === 'input');
 
 /**
  * In the head script. The browser goes on with an event as it would, but for what the build marked (`data-sn-held`: a form,
- * a link or a submit button with a handler): what that does is up to the handler, so it is held.
+ * a link or a submit button with a handler; `enter`: a field with one for its Enter, which would send the form): what that
+ * does is up to the handler, so it is held.
  */
 export function taps(): void {
-  const q: Tap[] = [], each = (f: typeof addEventListener) => { for (const t of TYPES) f(t, on, true); f('error', failed, true); };
+  const q: Tap[] = [], each = (f: typeof addEventListener) => { for (const t of [...TYPES, 'keydown']) f(t, on, true); f('error', failed, true); };
   const on = (e: Event) => {
-    const t = e.target as HTMLInputElement, m = e as MouseEvent, last = q.at(-1)?.e;
-    // (a click with a modifier key opens a link elsewhere: the browser's)
-    const h = !(m.ctrlKey || m.metaKey || m.shiftKey || m.altKey) && !!t.closest?.(e.type == 'submit' ? 'form' : 'a[href],button,input')?.hasAttribute('data-sn-held');
+    const t = e.target as HTMLInputElement, m = e as MouseEvent & KeyboardEvent, last = q.at(-1)?.e, key = e.type == 'keydown';
+    // (a click with a modifier key opens a link elsewhere: the browser's; an Enter while composing ends that)
+    const h = !(m.ctrlKey || m.metaKey || m.shiftKey || m.altKey) && (!key || (m.key == 'Enter' && !m.isComposing))
+      && t.closest?.(e.type == 'submit' ? 'form' : key ? 'input,textarea' : 'a[href],button,input')?.getAttribute('data-sn-held') == (key ? 'enter' : '');
     if (h) e.preventDefault();
+    else if (key) return;
     // one `input` for what was typed in a row: its last value
     if (e.type == 'input' && last?.type == 'input' && last.target == t) q.pop();
     q.push({ e, h, v: t.value, c: t.checked });

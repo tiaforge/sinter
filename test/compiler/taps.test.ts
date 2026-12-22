@@ -23,9 +23,22 @@ test('and nothing the browser does right on its own', () => {
   expect(build('<form data-sn-on-submit="n++"></form>', { observe: undefined }).html).not.toContain('data-sn-held');
 });
 
+test('a field that handles its Enter itself, for that key alone', () => {
+  const enter = (body: string) => [...build(body).html.matchAll(/<(\w+)[^>]* data-sn-held="enter"/g)].map((m) => m[1]);
+  expect(enter('<form><input data-sn-on-keydown-enter="n++"><textarea data-sn-on-keydown-enter="n++"></textarea></form><input data-sn-on-keydown="n++">')).toEqual(['input', 'textarea', 'input']);
+  expect(enter('<template data-sn-for="x in l"><input data-sn-on-keydown-enter="n++"></template>')).toEqual(['input']);
+  // another key, one with a modifier, one let go; a new line in a textarea; a button's Enter is a click; and a page's shortcut
+  expect(held('<input data-sn-on-keydown-escape="n++" data-sn-on-keydown-mod-enter="n++" data-sn-on-keyup-enter="n++">')).toEqual([]);
+  expect(held('<textarea data-sn-on-keydown="n++"></textarea><input type="button" data-sn-on-keydown-enter="n++"><div tabindex="0" role="button" data-sn-on-keydown-enter="n++"></div>')).toEqual([]);
+  expect(held('<main data-sn-on-keydown-j="n++" data-sn-on-keydown-enter="n++"><input></main>')).toEqual([]);
+  expect(build('<input data-sn-on-keydown-enter="n++">', { dev: true }).html).not.toContain('data-sn-held');
+});
+
 test('the page says whether it has events to keep', () => {
   expect(build('<button data-sn-on-click="n++">+</button>').taps).toBe(true);
   expect(build('<input data-sn-model="s">').taps).toBe(true);
+  expect(build('<input data-sn-on-keydown-enter="n++">').taps).toBe(true);
+  expect(build('<main data-sn-on-keydown-j="n++"></main>').taps).toBeUndefined();
   expect(build('<b data-sn-text="n"></b><b data-sn-on-mouseenter="n++"></b>').taps).toBeUndefined();
   expect(build('<button data-sn-on-click="n++">+</button>', { dev: true }).taps).toBeUndefined();
 });

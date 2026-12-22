@@ -31,8 +31,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 - In builds, what a visitor does between the first paint and the page's script is no longer lost: taps, typed text,
   checked boxes and sent forms are kept by the head script and handled as the page mounts. A form or link with a handler
-  waits for it instead of loading a page (marked `data-sn-held` in the HTML). `sinter({ firstPaint: false })` turns it
-  off ([taps before the page is ready](docs/first-paint.md#taps-before-the-page-is-ready)).
+  waits for it instead of loading a page (marked `data-sn-held` in the HTML), and Enter in a field that handles it
+  itself (`data-sn-on-keydown-enter`) runs that handler instead of sending the form. `sinter({ firstPaint: false })`
+  turns it off ([taps before the page is ready](docs/first-paint.md#taps-before-the-page-is-ready)).
 
 ### Changed
 

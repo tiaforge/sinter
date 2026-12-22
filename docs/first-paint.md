@@ -496,13 +496,16 @@ it mounts:
 - A form, a link or a submit button that has a handler or an action waits for it: the build marks it
   `data-sn-held`, and the browser neither sends the form nor follows the link before the handler ran. If the
   handler does not prevent the default, the browser goes on then.
+- Enter in a field with a handler for it (`data-sn-on-keydown-enter` on an `<input>` or a `<textarea>`, a tag field
+  that adds what was typed) runs that handler, and does not send the form. An `<input>` with a handler for every key
+  (`data-sn-on-keydown`) waits with Enter too: if the handler does not prevent it, the form is sent then.
 - Everything else goes on at once, as without a script: a plain link, a form sinter does not handle, a click
   with a modifier key, a link with `target` or `download`.
 
-Keys are not kept: a `data-sn-on-keydown` handler hears those pressed once the page is ready. If the page
+Other keys are not kept: a shortcut such as `data-sn-on-keydown-j` is heard once the page is ready. If the page
 script fails to load, the browser gets its events back, and the last link that waited is followed.
 
-The code is 0.3 kB (gzip) of the shared head script; a page without one gets a head script of its own for it
+The code is 0.4 kB (gzip) of the shared head script; a page without one gets a head script of its own for it
 (`sinter-taps-….js`). `sinter({ firstPaint: false })` turns it off, and the dev server does without it. A form
 sent where no script runs at all is a `POST`, so its fields are not in the URL
 ([triggers](actions.md#triggers)).
