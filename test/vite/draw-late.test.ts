@@ -60,13 +60,26 @@ beforeAll(async () => {
 </body>
 </html>
 `);
-  await build({ root, logLevel: 'silent', plugins: [sinter()], resolve: { alias }, build: { outDir: out, emptyOutDir: true, rollupOptions: { input: [join(root, 'index.html'), join(root, 'fixed.html')] } } });
+  // a month's own days, needed only while the months kept loaded (`near`) lack them: they do as the page starts
+  writeFileSync(join(root, 'month.html'), `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Month</title></head>
+<body>
+<main data-sn-state="{ months: [{ ym: '12' }] }">
+  <sn-resource name="events" when="!near.some((n) => n.day === 'mon')" src="/api/events?m={months[0].ym}" type="any"></sn-resource>
+  <sn-resource name="near" for="m in months" key="id" src="/api/near?m={m.ym}" type="any"></sn-resource>
+  <template data-sn-for="e in on(events, 'mon', near)"><p class="event" data-sn-text="e.t"></p></template>
+</main>
+</body>
+</html>
+`);
+  await build({ root, logLevel: 'silent', plugins: [sinter()], resolve: { alias }, build: { outDir: out, emptyOutDir: true, rollupOptions: { input: [join(root, 'index.html'), join(root, 'fixed.html'), join(root, 'month.html')] } } });
   site = http(async (req, res) => {
     const path = new URL(req.url!, 'http://x').pathname;
     if (DATA[path]) { asked.push(path); await gates[path]!.p; res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(DATA[path])); }
     try {
       const body = readFileSync(join(out, path.endsWith('/') ? `${path}index.html` : path));
-      if (/\/(?:index|fixed)-(?!ask|head|draw)[\w-]+\.js$/.test(path)) await gates.page!.p;
+      if (/\/(?:index|fixed|month)-(?!ask|head|draw)[\w-]+\.js$/.test(path)) await gates.page!.p;
       res.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : 'text/html');
       res.end(body);
     } catch { res.statusCode = 404; res.end(); }
@@ -145,6 +158,33 @@ test('in every engine: rows the head script rendered over embedded data are fill
       await tab.waitForFunction(() => (globalThis as any)[Symbol.for('sinter.prefetched')]?.m === 1);
       expect(await main(), engine.name).toBe('mon! StandupLunch Paytue! Call');
       expect(await tab.evaluate(() => [...document.querySelectorAll('main *')].every((x) => (x as any).drawn)), engine.name).toBe(true);
+      expect(errors, engine.name).toEqual([]);
+    } finally { await browser.close(); }
+  }
+}, 120_000);
+
+test('in every engine: a request whose `when` reads a resource with a `for` leaves before the page module, which takes its response', async () => {
+  for (const engine of await engines()) {
+    const browser = await engine.type.launch(engine.executablePath ? { executablePath: engine.executablePath } : {});
+    try {
+      const tab = await browser.newPage(); tab.setDefaultTimeout(5000);
+      const errors: string[] = [];
+      tab.on('pageerror', (e) => errors.push(String(e)));
+      hold();
+      gates['/api/events']!.open();
+      await tab.goto(`${base}month/`, { waitUntil: 'commit' });
+      const shown = () => tab.evaluate(() => [...document.querySelectorAll('.event')].map((x) => x.textContent));
+      await tab.waitForFunction(() => document.querySelector('.event'));
+      expect(await shown(), engine.name).toEqual(['Standup', 'Lunch']);
+      expect(asked, engine.name).toEqual(['/api/events']);
+      await tab.evaluate(() => { for (const x of document.querySelectorAll('.event')) (x as any).drawn = true; });
+      gates.page!.open();
+      await expect.poll(() => asked.includes('/api/near'), { timeout: 3000, message: engine.name }).toBe(true);
+      expect(asked, engine.name).toEqual(['/api/events', '/api/near']);
+      expect(await tab.evaluate(() => [...document.querySelectorAll('.event')].every((x) => (x as any).drawn)), engine.name).toBe(true);
+      gates['/api/near']!.open();
+      await tab.waitForTimeout(100);
+      expect(await shown(), engine.name).toEqual(['Standup', 'Lunch']);
       expect(errors, engine.name).toEqual([]);
     } finally { await browser.close(); }
   }
