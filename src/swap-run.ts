@@ -178,9 +178,13 @@ export function inline(doc: Document) {
  * The web fonts the build moved to after `load` (`<noscript data-sn-fonts>`, docs/first-paint.md#fonts-after-the-load),
  * which the next page's early file, not run by a swap, would add: a stylesheet of its head (parsed without scripting,
  * the `<noscript>` holds the link element), which `heads` brings in with the others (or keeps the page shown's, the same URL).
+ * The link the page shown's early file added counts as its HTML's: that came after `load`, when the swap may have read the
+ * page's stylesheets (`s.sheets`) already, and the first swap then loaded the fonts' stylesheet a second time and waited for it.
  */
-export function fonts(doc: Document, base: URL) {
+export function fonts(doc: Document, base: URL, s?: SwapState) {
   for (const l of doc.querySelectorAll<HTMLLinkElement>('head noscript[data-sn-fonts] link')) {
+    const href = new URL(l.getAttribute('href')!, base).href;
+    for (const x of s ? document.head.querySelectorAll<HTMLLinkElement>('link[rel~=stylesheet]') : []) if (x.href == href && !stand.has(x)) s!.sheets.add(x);
     // always: `heads` pairs it with the page shown's link by URL and keeps that one; left out, the page shown's
     // link is dropped by this swap and put back by the next (the font changing on every other swap)
     doc.head.append(l);
@@ -482,7 +486,7 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
   const P = Document as unknown as { parseHTMLUnsafe?: (h: string, o: object) => Document };
   const doc = P.parseHTMLUnsafe ? P.parseHTMLUnsafe(text, { sanitizer: {} }) : new DOMParser().parseFromString(text, 'text/html');
   if (doc.body.hasAttribute('data-sn-failed') || doc.documentElement.getAttribute('data-sn-swap') == 'off') return false;
-  fonts(doc, final);
+  fonts(doc, final, s);
   for (const n of doc.querySelectorAll('noscript')) n.remove();
   // the messages its modules call, then its page module (with the app's other modules: each runs once per
   // document), imported without mounting
@@ -573,10 +577,14 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
       }
       // the new content goes in after the old, in this one task: nothing is painted in between, and a playing
       // media element moved within a task does not pause
-      const was = [...body.childNodes], stay = new Set<Node>(kept.map(([o]) => o));
+      // (what holds no kept element goes first, the focused element's part of the page last of it: Chromium styles the whole
+      // page as the focused element is removed, which is then next to nothing)
+      const was = [...body.childNodes], stay = new Set<Node>(kept.map(([o]) => o)), f = document.activeElement;
+      const out = was.filter((n) => !kept.some(([o]) => n.contains(o)));
+      for (const last of [false, true]) for (const n of out) if (n.contains(f) == last) n.remove();
       body.append(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
       for (const [o, n] of kept) keepAt(o, n);
-      for (const n of was) if (!stay.has(n)) n.remove();
+      for (const n of was) if (!stay.has(n)) (n as ChildNode).remove();
       s.shown = final.pathname;
       s.kept = page!.kept;
       // the top, as after a load, or the entry's position; then a link's `#hash` target, if the page has it
@@ -586,7 +594,8 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
       if (i.kind != 'traverse' && h) { try { target = document.getElementById(decodeURIComponent(h)); } catch { target = document.getElementById(h); } }
       target?.scrollIntoView();
       // (Back and Forward: the entry keeps the position it had, not the one the page, not rendered yet, could take)
-      if (i.kind != 'traverse') track(s);
+      // (at the top it is 0: read, it would lay out the page before its code has rendered anything)
+      if (i.kind != 'traverse') target ? track(s) : s.y.set(entry(), 0);
       // the title, announced as a load would
       const live = (s.live ??= document.createElement('div'));
       live.setAttribute('role', 'status');
