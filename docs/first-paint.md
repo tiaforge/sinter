@@ -431,14 +431,17 @@ early and its URL is known before the page script runs; not `call`, `each` or a 
 body. One whose API needs a token is drawn with its response, or, with no token stored, as loaded and
 empty. What the draw renders:
 
-- a binding that reads only drawn or embedded data, `$url`, helpers and constants;
+- a binding that reads only drawn or embedded data, `$url`, `$now`, helpers, constants, and state that needs no data
+  (its first value, or the one `data-sn-persist` stored);
 - of a drawn resource's status, `loading` (false), `error` (null) and `loadedAt`: a loading branch
   is taken out and the branch over the data rendered; `total`, `hasNext` and a pager's other
   fields are left to the page script;
 - a list's rows, once, which the page script then adopts, as with embedded data.
 
 The page script takes the drawn data at mount, as data: it sends no second request, and it keeps
-the nodes the draw rendered. A response that is not 2xx, or one that arrives after the page script
+the nodes the draw rendered. It evaluates every drawn binding again, so what changed in between is corrected then: a day
+that ended, or state the request's URL reads (the page script then sends its own request, and shows none of the drawn
+data). A response that is not 2xx, or one that arrives after the page script
 mounted, is not drawn. Your own helpers are drawn, and bundled into the draw file. A helper a package
 provides (`md.parse`, a re-export from `node_modules`) is drawn too: the modules it needs go into a
 chunk of their own, which the draw (once the first frame has painted) and the page script both import, so

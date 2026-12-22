@@ -444,7 +444,10 @@ function draw(d: DrawPage, P: Prefetched, base: any, doc: Document): void {
   const got = new Map<string, unknown>(), dr = d.ir.dr ?? {};
   const unknown = () => { throw Error('sinter: not available early'); };
   const scope = Object.create(base, {
-    $r: { value: new Proxy(Object.create(null), { get: (_, n) => (got.has(n as string) ? got.get(n as string) : unknown()) }) },
+    // one time for the whole draw; what reads it is evaluated again as the page module mounts
+    $now: { value: new Date() },
+    // (not drawn: embedded in the page, or it throws there)
+    $r: { value: new Proxy(Object.create(null), { get: (_, n) => (got.has(n as string) ? got.get(n as string) : n in dr ? unknown() : base.$r[n]) }) },
     $meta: { value: new Proxy(Object.create(null), {
       get: (_, n) => (got.has(n as string)
         // (what the page module adds from the response's other fields, a pager's pages or a total, is not known here)
