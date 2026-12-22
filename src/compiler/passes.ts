@@ -18,7 +18,7 @@ import { SHARED } from './parse-caches.js';
 import { foldValues, foldGain } from './prerender.js';
 import { firstPrefetch } from './early-parts.js';
 import { foldedState } from './second-pass.js';
-import { isSecondPass, unclean } from './hand-off.js';
+import { isSecondPass, ofSource, unclean } from './hand-off.js';
 import { auditing, setAuditing } from './route-switches.js';
 
 export function compileParts(html: string, options: CompileOptions): CompiledParts {
@@ -344,7 +344,7 @@ function fromTemplate(html: string, options: CompileOptions): CompiledParts | nu
     const again = () => { c.decideFor({ ...options, foldLog: undefined }); return secondRun(html, passOptions(folds)); };
     return secondPass(html, passOptions(folds), t.expanded, again);
   };
-  const out = withFolds(pass, foldValues(c));
+  const out = withFirstReports(c, withFolds(pass, foldValues(c)));
   // a page with errors: the usual way, which reports them as it always does
   if (out.diagnostics.some((d) => d.severity === 'error')) return null;
   t.hits++;
@@ -404,7 +404,7 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
   // (the type check reads the first pass's unit, below: the walk made all of it, `finishPage` adds nothing to it; with a
   // unit placed, only where the walk took the unit's check data in its order: `units.ts`)
   if (twice && first.quietFinish() && (!first.placedUnit || first.checkOrder)) {
-    const got = second(isClean()), out = got && withFirstErrors(first, first.check ? { ...got, check: first.check } : got);
+    const got = second(isClean()), out = got && withFirstReports(first, first.check ? { ...got, check: first.check } : got);
     if (out) return out;
   }
   // a first pass that is finished (its output, or its diagnostics read): compiled again without the build's units, whose
@@ -430,17 +430,17 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
   if (!next) return withLate(out);
   // the type check reads the page as written: in the second pass an unrolled loop's rows have no loop variable, so a
   // component prop in one (`{ post: p }`) was SN208 "Cannot find name 'p'" in `sinter check` of a `static` page
-  return withFirstErrors(first, out.check ? { ...next, check: out.check } : next);
+  return withFirstReports(first, out.check ? { ...next, check: out.check } : next);
 }
 
 /**
  * The second pass's output with the errors the first pass found and it did not: those in markup it does not compile
  * (a branch decided away, `data-sn-if="false"`). They kept the page from unrolling (`isClean`), so they are reported,
- * each at its place, as the page's own (redesign-notes/bugs.md, bug 6).
+ * each at its place, as the page's own (redesign-notes/bugs.md, bug 6). And what only a first pass reports (`ofSource`).
  */
-function withFirstErrors<T extends { diagnostics: Diagnostic[] }>(first: Compiler, out: T): T {
+function withFirstReports<T extends { diagnostics: Diagnostic[] }>(first: Compiler, out: T): T {
   const key = (d: Diagnostic) => `${d.code} ${d.file}:${d.line}:${d.col} ${d.message}`;
-  const lost = first.diagnostics.filter(unclean);
+  const lost = first.diagnostics.filter((d) => unclean(d) || ofSource(d));
   if (!lost.length) return out;
   const has = new Set(out.diagnostics.map(key));
   const add = lost.filter((d) => !has.has(key(d)));

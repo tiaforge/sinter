@@ -13,8 +13,24 @@ export function isSecondPass(opts: CompileOptions): boolean {
 
 /**
  * An error that keeps a first pass from being clean, which unrolls nothing and is reported as the page's own
- * (`withFirstErrors`). SN322 does not count: what the first pass found running may be a loop the second one unrolls.
+ * (`withFirstReports`). SN322 does not count: what the first pass found running may be a loop the second one unrolls.
  */
 export function unclean(d: Diagnostic): boolean {
   return d.severity === 'error' && d.code !== 'SN322';
+}
+
+/**
+ * A diagnostic about an expression as it is written, whatever values it has (SN507): reported by the first pass alone,
+ * once per place in the source, and handed on with the second pass's output (`withFirstReports`). So it is no reason to
+ * compile a loop's rows one by one, as what a second pass must report again is (`reportedSince`).
+ */
+export function ofSource(d: Diagnostic): boolean {
+  return d.code === 'SN507';
+}
+
+/** how many diagnostics were reported since there were `from` that a second pass would have to report again */
+export function reportedSince(diagnostics: Diagnostic[], from: number): number {
+  let n = 0;
+  for (let i = from; i < diagnostics.length; i++) if (!ofSource(diagnostics[i]!)) n++;
+  return n;
 }
