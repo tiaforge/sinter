@@ -249,6 +249,14 @@ test('a placeholder a server fills (`embed: true`, empty at build): after the he
   expect(p.shared).toBeGreaterThan(-1);
   expect(p.shared).toBeLessThan(slot!.index);
   expect(slot!.index).toBeLessThan(p.end);
+  // the early script shows its data: the page module is asked for behind what the first paint waits for
+  expect(html).toMatch(/<script type="module" fetchpriority="low" crossorigin src="[^"]+" async>/);
+}, 120000);
+
+test('a page module that shows the content itself keeps its usual priority: no embedded data, or none the early script reads', async () => {
+  const at = async (name: string, body: string) => /<script type="module"[^>]*>/.exec((await page(name, `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>x</title></head>\n<body>${body}</body></html>\n`, { embed: true, firstPaint: { draw: false } })).html)![0];
+  expect(await at('no-data', `<main data-sn-state="{ n: 0 }"><button data-sn-on-click="n += 1" data-sn-text="n"></button></main>`)).not.toContain('fetchpriority');
+  expect(await at('data-late', `<sn-resource name="post" src="/api/post"></sn-resource><main data-sn-state="{ n: 0 }"><button data-sn-on-click="n += 1" data-sn-text="n"></button><time data-sn-text="relative(post.at)"></time></main>`)).not.toContain('fetchpriority');
 }, 120000);
 
 test('a page with no early file: no head scripts, and nothing left of the compiler\'s comment', async () => {

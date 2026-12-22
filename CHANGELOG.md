@@ -102,6 +102,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   rest (`assets/page-<hash>.css`), instead of one for each chunk with CSS. Caley's mail page links 2 stylesheets instead of 14; its
   first paint comes about 75 ms sooner, cold on a slow phone's connection
   ([first paint](docs/first-paint.md#a-pages-stylesheets-joined)).
+- With `embed: true`, the page script of a page whose data the early script renders loads at low priority, behind the
+  stylesheets, as on a page with a draw. Over HTTP/1.1, with the joined stylesheets, Caley's mail page has its first paint
+  about 190 ms sooner in all, cold on a slow phone's connection
+  ([first paint](docs/first-paint.md#the-packages-in-one-shared-chunk)).
 - With [swaps](docs/navigation.md#before-the-click) on, the next page is prepared before the click. While the pointer
   rests on a link (or it has focus, or a press starts), its HTML, scripts, stylesheets and data are requested side by
   side; what is missing at the click is requested then. In the RealWorld example, with the CPU slowed 4× on a 150 ms

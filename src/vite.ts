@@ -3038,7 +3038,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // on a page with a draw, the entry too: the draw shows the content first, and the two would share the connection
         // (first here, while the tag is as Vite wrote it: the dictionary's link below goes after it)
         const dfile = early ? drawFiles.get(rel) : undefined;
-        if (dfile && ctx.chunk) html = html.replace(new RegExp(`<script type="module"(?=[^>]*\\ssrc="${(base + ctx.chunk.fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}")`), '<script type="module" fetchpriority="low"');
+        // and on one whose data the server writes into it, which the early script shows
+        const shown = !!early && !!embedPages.get(rel)?.data.length && !!earlyUsed.get(rel)?.includes('EMBEDDED');
+        if ((dfile || shown) && ctx.chunk) html = html.replace(new RegExp(`<script type="module"(?=[^>]*\\ssrc="${(base + ctx.chunk.fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}")`), '<script type="module" fetchpriority="low"');
         if (low) html = html.replace(/<link rel="modulepreload" crossorigin href=/g, `<link rel="modulepreload" crossorigin${low} href=`);
         // the packages the draw takes: before the entry, and at the usual priority, since the draw waits for them
         const taken = dfile ? [...new Set((drawPkgs.files.get(drawPkgs.page.get(rel) ?? '') ?? []).map((x) => x.file))] : [];

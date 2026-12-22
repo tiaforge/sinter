@@ -238,7 +238,8 @@ own. A config that splits chunks itself (`build.rollupOptions.output` with `code
 
 On a page with an early script, the page script's `modulepreload` links (and the dictionary's) have
 `fetchpriority="low"`: the stylesheets and head scripts the first paint waits for go first over the shared
-connection.
+connection. The page script itself has it too where something else shows the content first: on a page with a
+[draw](#the-draw), and on one whose [embedded data](#embedded-data) the early script renders.
 
 ### The page script is `async`
 
