@@ -53,6 +53,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- With swaps on and `require-trusted-types-for 'script'`, every link loaded its page: the next page's HTML could not be
+  parsed. It now is, through a Trusted Types policy named `sinter`; a CSP with a `trusted-types` list needs that name
+  ([security](docs/security.md#csp-and-trusted-types)).
 - With swaps on, hovering a link and then following it sent each of the next page's requests twice, once ahead and once
   as the page mounted. The page now mounts with the data requested ahead, `$meta.<name>.loadedAt` set, or takes over the
   request on its way. It asks again only for data more than 5 seconds old, or changed since by a write or a stream
