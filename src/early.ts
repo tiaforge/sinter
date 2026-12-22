@@ -614,15 +614,10 @@ export function pm(s: any, key: string, set: Fn): void {
 
 /** the roots by id (`data-sn` elements, anchors' start comments), in the order given */
 export function byId(doc: Document, ids: Array<number | undefined>): Array<Node | null> {
-  if (OBSERVING && live) {
-    // observing: the roots seen so far. The last pass looks through the whole document when one is missing: a node
-    // the parser moved to before the place the iterator had reached (an element it put in front of its table)
-    const l = live.pick;
-    if (live.all && ids.some((i) => !l.has(i!))) rootsIn(doc.documentElement, (id, n) => l.set(id, n));
-    return ids.map((i) => l.get(i!) ?? null);
-  }
-  const m = new Map<number, Node>();
-  rootsIn(doc.documentElement, (id, n) => m.set(id, n));
+  // observing: the roots seen so far. The last pass looks through the whole document when one is missing: a node
+  // the parser moved to before the place the iterator had reached (an element it put in front of its table)
+  const l = OBSERVING && live, m = l ? l.pick : new Map<number, Node>();
+  if (!l || (l.all && ids.some((i) => !m.has(i!)))) rootsIn(doc.documentElement, (id, n) => m.set(id, n));
   return ids.map((i) => m.get(i!) ?? null);
 }
 

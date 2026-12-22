@@ -6,7 +6,7 @@ import { type CompileOptions, type CompileResult, type CompiledParts, type Early
 import { localSignIn, requestUrl } from './url-code.js';
 import { compactIR, type EarlyIR } from '../ir.js';
 import { coreParts } from '../core-parts.js';
-import { TYPES } from '../taps.js';
+import { TYPES, entered } from '../taps.js';
 import { MappedLines, type SourceMap } from './sourcemap.js';
 import { earlyRender } from './early-render.js';
 import { dateTablesCode } from './date-tables.js';
@@ -161,7 +161,7 @@ function compileOne(html: string, options0: CompileOptions): CompileResult {
     ...(parts.ir.urlReads ? { sameLinks: true as const } : {}),
     // the parts of the core the page module uses (a site's core keeps their union: src/core-parts.ts)
     ...(parts.static ? {} : { core: coreParts(parts.ir, parts.fns) }),
-    ...(!parts.static && options.observe && !options.dev && [...parts.ir.roots, ...parts.ir.templates.flatMap((t) => t.nodes)].some((n) => n.b.some((b) => b.k === 'model' || (b.k === 'on' && TYPES.includes(b.n!)))) ? { taps: true as const } : {}),
+    ...(!parts.static && options.observe && !options.dev && [...parts.ir.roots, ...parts.ir.templates.flatMap((t) => t.nodes)].some((n) => n.b.some((b) => b.k === 'model' || (b.k === 'on' && (TYPES.includes(b.n!) || entered(n.tag, b))))) ? { taps: true as const } : {}),
     // and of the early runtime, which its early file uses (the site's head script keeps their union: src/runtime/early-flags.ts)
     ...(parts.early !== undefined && !parts.static ? { earlyRuntime: parts.early && !parts.early.alone ? earlyRuntimeParts(parts.early.ir) : [] } : {}),
   };

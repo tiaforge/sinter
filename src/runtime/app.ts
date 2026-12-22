@@ -1790,7 +1790,11 @@ export function mount(root: Document | Element, o: MountOptions): App {
       dispatch(e);
       if (!go) continue;
       const a = t.closest<HTMLAnchorElement | HTMLButtonElement>('a[href],button,input')!;
-      if (e.type == 'submit') {
+      if (e.type == 'keydown') {
+        // an Enter sends the field's form as the browser does: a click on its first submit button; without one, if it is the only field
+        const f = t.form, b = f && ([...f.elements] as HTMLButtonElement[]).find((x) => x.type == 'submit');
+        if (b) b.click(); else if (f?.querySelectorAll('input:not([type=hidden])').length == 1) f.requestSubmit();
+      } else if (e.type == 'submit') {
         // (its handlers ran: this one is the browser's)
         past = true;
         try { (e.target as HTMLFormElement).requestSubmit((e as SubmitEvent).submitter); } finally { past = false; }
