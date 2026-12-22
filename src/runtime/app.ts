@@ -5,7 +5,7 @@ import type { ActionDef, Binding, Fn, IR, NodeDef, PathRef, ResourceDef, Templat
 import { decode, level as reachLevel, passes, type Reach } from '../paths.js';
 import { config, SinterError, type Middleware } from './config.js';
 import { envOf, type Env } from './env.js';
-import { prefetched, sweepEarly } from './handoff.js';
+import { handoff, prefetched, sweepEarly } from './handoff.js';
 import { kept } from '../taps.js';
 import type { Ahead, Asked } from '../ahead.js';
 import { createRequestLayer, isAbort, readBody, toError, tokens, type RequestLayer, type SendInit } from './request.js';
@@ -1033,7 +1033,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
     cleanups.push(() => env.clearTimeout(t));
   }
   // the page module has mounted: the early file's draw renders nothing from now on (early.ts `dw`)
-  if (F.DRAW && prefetched()) { prefetched()!.m = 1; prefetched()!.u?.(); }
+  // (said on every page: a draw file without a head script may come after this)
+  if (F.DRAW) { const P = handoff(); P.m = 1; P.u?.(); }
   for (const l of loaders) l.start();
   // what the early file requested and no resource took (its URL changed, or a middleware changed the
   // request): the loads above reached the end of the chain already, unless a middleware waits first

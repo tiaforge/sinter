@@ -100,6 +100,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Performance
 
+- A page whose only early thing is preloaded data now shows it before the page script runs. It had no early file and so
+  no draw. It gets the draw file alone, an `async` script, so its first paint waits for nothing new. On two small pages,
+  cold on a slow phone, the data shows about 60 ms sooner; the page downloads about 2 kB more
+  ([the draw](docs/first-paint.md#the-draw)).
+
 - `@tiaforge-ui/sinter-markdown`'s parser is 15.6 kB gzip instead of 20.0 (13.9 kB brotli instead of 17.7), with the same
   trees, and unpacks its table of named references only for an article that has a rare one.
 - A page's early requests leave from a small script of their own, first in the head (`<page>-ask-<hash>.js`, about

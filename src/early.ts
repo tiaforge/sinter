@@ -8,7 +8,7 @@
 // share goes through a global: `start` (early file) and `rendered` (page module, from the core) meet there.
 import { config, signInTarget } from './runtime/config.js';
 import { CONFIG, DRAWING, EMBEDDED, OBSERVING, WAITING } from './runtime/early-flags.js';
-import type { Env } from './runtime/env.js';
+import { parsed, type Env } from './runtime/env.js';
 import { handoff, meeting, prefetched, type EarlyApi, type Prefetched } from './runtime/handoff.js';
 import { schemesOf, STYLE_BAD, urlAllowed } from './runtime/security.js';
 import { readUrl } from './runtime/url.js';
@@ -529,6 +529,18 @@ const token = (t: NonNullable<EarlyApi['t']>): string | null => {
 export function early(doc: Document, page: ReturnType<EarlyPage>): void {
   configured();
   prepare(page, requests(configured))?.render(doc);
+}
+
+/**
+ * Before `dw`, in the draw file of a page with no head script (`EarlyParts.alone`: nothing to do before its first paint but what the
+ * HTML preloads): `req` starts the requests (`ask`; they take the preloads' responses), and once the page is parsed the
+ * draw has the page's base scope. Not when the page module, which waits for neither, has mounted first.
+ */
+export function solo(page: EarlyPage, req: () => void): void {
+  const P = handoff();
+  if (P.m) return;
+  req();
+  parsed().then(() => { if (!P.m) prepare(page(), null)?.drawAt(document); });
 }
 
 /**

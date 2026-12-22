@@ -27,19 +27,25 @@ import { startOf, strs } from './ir-pieces.js';
  */
 export function earlyParts(cx: Compiler): EarlyParts | null {
   const first = partsOf(cx, null);
-  if (!first?.drawable?.length || !cx.opts.observe || cx.opts.draw === false) return first ? strip(first) : first;
+  // (what a page has without a draw: `without`, one with nothing early but preloaded data)
+  const plain = () => (!first ? null : first.without !== undefined ? first.without : strip(first));
+  if (!first?.drawable?.length || !cx.opts.observe || cx.opts.draw === false) return plain();
   // the draw (docs/first-paint.md#the-draw): the same bindings once more, over the data of the resources the early file
   // requests, which it renders when their responses arrive, before the page module mounts
   const draw = partsOf(cx, new Set(first.drawable));
-  if (!draw?.ir.dr || draw.pkgLeft) return strip(first);
+  if (!draw?.ir.dr || draw.pkgLeft) return plain();
   // a request's resource by name, for the ones the draw reads (the early file hands their data over by URL)
   const read = (n: string) => !!draw.ir.dr![n];
   const all = [...(first.ir.res ?? []).map((r, i) => (read(first.resNames![i]!) ? { ...r, n: first.resNames![i]! } : r)), ...first.preRes!.filter(([n]) => read(n)).map(([n, r]) => ({ ...r, n }))];
   const res = all.length ? all : undefined;
   // the embedded data the draw reads beside the requests', through the early page's scope: what only the draw reads too
   const emb = first.ir.emb || draw.ir.emb ? { ...first.ir.emb, ...draw.ir.emb } : undefined;
+  // nothing for the head to do: the draw's file does it all (`EarlyParts.alone`), in an app without an early module. (Embedded
+  // data that only the draw reads is left to the page module there.)
+  const alone = first.without === null && !cx.opts.early?.module;
+  if (alone && emb) return null;
   return {
-    ...strip(first), ir: { ...first.ir, ...(res ? { res } : {}), ...(emb ? { emb } : {}) },
+    ...strip(first), ...(alone ? { alone: true as const } : {}), ir: { ...first.ir, ...(res ? { res } : {}), ...(emb ? { emb } : {}), ...(alone && draw.ir.path ? { path: draw.ir.path } : {}), ...(alone && draw.ir.urlArrays ? { urlArrays: draw.ir.urlArrays } : {}) },
     draw: {
       ir: { roots: draw.ir.roots, templates: draw.ir.templates, dr: draw.ir.dr, ...(draw.ir.cp ? { cp: draw.ir.cp } : {}) }, fns: draw.fns, helpers: draw.helpers, namespaces: draw.namespaces,
       ...(draw.formatters?.length ? { formatters: draw.formatters } : {}), ...(draw.renderers && Object.keys(draw.renderers).length ? { renderers: draw.renderers } : {}),
@@ -47,8 +53,8 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
   };
 }
 
-type Parts = EarlyParts & { drawable?: string[]; resNames?: string[]; preRes?: Array<[string, NonNullable<EarlyIR['res']>[number]]>; pkgLeft?: boolean };
-const strip = (p: Parts): EarlyParts => { const { drawable: _d, resNames: _r, preRes: _p, pkgLeft: _k, ...rest } = p; return rest; };
+type Parts = EarlyParts & { drawable?: string[]; resNames?: string[]; preRes?: Array<[string, NonNullable<EarlyIR['res']>[number]]>; pkgLeft?: boolean; without?: EarlyParts | null };
+const strip = (p: Parts): EarlyParts => { const { drawable: _d, resNames: _r, preRes: _p, pkgLeft: _k, without: _w, ...rest } = p; return rest; };
 
 /**
  * The early parts (`draw` null), or the draw's (`draw`: the resources whose data it has): those resources' data and
@@ -570,11 +576,14 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
     res.push(entry());
     resNames.push(def.name);
   }
+  let without: EarlyParts | null | undefined;
   if (!roots.some((n) => n.b.length) && !res.length && !cx.guard) {
     // nothing to run early. Where that is only because the build left out what would do nothing, the page keeps an early
     // file with nothing in it: what a build ties to a page having one stays as it was (its web fonts load after the
     // window's `load`, docs/first-paint.md#fonts-after-the-load; the page module waits for it as before)
-    return left ? { ir: { roots: [], templates: [] }, fns: [], helpers: [], namespaces: {} } : null;
+    without = left ? { ir: { roots: [], templates: [] }, fns: [], helpers: [], namespaces: {} } : null;
+    // (preloaded data, which a draw may render: `earlyParts` takes `without` when there is none)
+    if (draw || !preRes.length) return without;
   }
   // only the state fields the early bindings read (and the fields those read): a field whose
   // initializer calls a heavy helper stays out of the early chunk unless something shown needs it
@@ -638,7 +647,7 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   // Over state too: a field may have another value at mount than its first one (a persisted one written meanwhile, an
   // embedded resource's `then`), but the drawn data is handed over by URL, so the page module takes none of it then
   const can = predictable(cx, true), drawable = [...resNames, ...preRes.map(([n]) => n)].filter((n) => can.has(n));
-  return { ...out, resNames, preRes, drawable, ...(pkgLeft ? { pkgLeft } : {}) };
+  return { ...out, resNames, preRes, drawable, ...(pkgLeft ? { pkgLeft } : {}), ...(without !== undefined ? { without } : {}) };
 }
 
 /** the resources with a `for` (docs/resources.md#fan-out-with-for): empty lists as the page module mounts, since a source's items come when it has answered */

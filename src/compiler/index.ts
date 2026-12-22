@@ -163,7 +163,7 @@ function compileOne(html: string, options0: CompileOptions): CompileResult {
     ...(parts.static ? {} : { core: coreParts(parts.ir, parts.fns) }),
     ...(!parts.static && options.observe && !options.dev && [...parts.ir.roots, ...parts.ir.templates.flatMap((t) => t.nodes)].some((n) => n.b.some((b) => b.k === 'model' || (b.k === 'on' && TYPES.includes(b.n!)))) ? { taps: true as const } : {}),
     // and of the early runtime, which its early file uses (the site's head script keeps their union: src/runtime/early-flags.ts)
-    ...(parts.early !== undefined && !parts.static ? { earlyRuntime: parts.early ? earlyRuntimeParts(parts.early.ir) : [] } : {}),
+    ...(parts.early !== undefined && !parts.static ? { earlyRuntime: parts.early && !parts.early.alone ? earlyRuntimeParts(parts.early.ir) : [] } : {}),
   };
   if (parts.check) out.check = parts.check;
   const lazy = parts.scripts.filter((x) => x.lazy);
@@ -208,11 +208,11 @@ function lazyScripts(parts: CompiledParts, options: CompileOptions): string {
 }
 
 function setEarly(out: CompileResult, early: EarlyParts | null, options: CompileOptions, pageFns?: readonly string[]) {
-  const ask = askLines(early, options);
-  if (ask) out.earlyAsk = ask; else delete out.earlyAsk;
-  const lines = earlyLines(ask ? withoutRequests(early!) : early, options, pageFns);
+  const ask = askLines(early, options), alone = !!early?.alone;
+  if (ask && !alone) out.earlyAsk = `import { ${ask.uses.join(', ')} } from '${RUNTIME}/early';\n\n${ask.code}`; else delete out.earlyAsk;
+  const lines = alone ? null : earlyLines(ask ? withoutRequests(early!) : early, options, pageFns);
   out.early = lines && lines.text();
-  const pkgs: DrawPackage[] = [], draw = drawLines(early, options, pageFns, pkgs)?.text();
+  const pkgs: DrawPackage[] = [], draw = alone && !ask ? undefined : drawLines(early, options, pageFns, pkgs, alone ? ask : null)?.text();
   out.earlyDrawPackages = pkgs.length ? pkgs.map(({ module, name }) => ({ module, name })) : undefined;
   if (draw) out.earlyDraw = draw; else delete out.earlyDraw;
   const map = lines && options.sourcemap ? lines.map(early?.sources) : null;
@@ -338,7 +338,7 @@ const calledByName = (fns: readonly string[]): string[] => ['$k', '$so', '$href'
  * locale), in an app without an early module (which may set the environment first); null otherwise, and the requests
  * leave from the page's head script as before.
  */
-function askLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'early' | 'observe'>): string | null {
+function askLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'early' | 'observe'>): { uses: string[]; code: string } | null {
   if (!early?.ir.res?.length || !options.observe || options.early?.module) return null;
   const { ir } = early, used = new Set<string>(), uses = new Set(['ask']), str = JSON.stringify;
   // each function's expression, in place of its call: the script's one scope is `$`
@@ -378,12 +378,10 @@ function askLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpe
   for (const n of [...calledByName([...used]), ...(ir.urlArrays ? ['lists'] : [])]) uses.add(n);
   const args = ['', ir.path ? str(ir.path) : 'undefined', ir.urlArrays ? `lists, ${str(ir.urlArrays)}` : ''].filter((x, i) => !i || x);
   if (args.at(-1) === 'undefined') args.pop();
-  return `import { ${[...uses].sort().join(', ')} } from '${RUNTIME}/early';
-
-ask((q, $) => {
+  return { uses: [...uses].sort(), code: `ask((q, $) => {
   ${[...head, guard, ...lines].filter(Boolean).join('\n  ')}
 }${args.join(', ')});
-`;
+` };
 }
 
 /** the early parts of a page whose requests leave from a script of their own (`askLines`): no requests, and `0` for a function only those call */
@@ -398,13 +396,15 @@ function withoutRequests(early: EarlyParts): EarlyParts {
  * The page's draw module (docs/first-paint.md#the-draw): an `async` script, whose renderer the
  * early runtime runs (`dw`, early.ts) once the parse has ended and an early request's response is there. Null without one.
  */
-function drawLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'locale' | 'contentNs'>, pageFns: readonly string[] = [], pkgs: DrawPackage[] = []): MappedLines | null {
+function drawLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'locale' | 'contentNs'>, pageFns: readonly string[] = [], pkgs: DrawPackage[] = [], ask: ReturnType<typeof askLines> = null): MappedLines | null {
   const x = early?.draw;
   if (!x) return null;
+  // a draw alone (`ask`: its page has no head script): the requests, and the scope the head script would hand it
+  const base = ask && earlyPage({ ...early, ir: { roots: [], templates: [], ...(early.ir.path ? { path: early.ir.path } : {}), ...(early.ir.urlArrays ? { urlArrays: early.ir.urlArrays } : {}) }, fns: x.fns });
   const d = earlyRender(x.ir as EarlyIR, x.fns);
   const lines = new MappedLines();
   // (`later`, `miss`: for a draw with `pkgs`, which are known below; the bundler drops them from the others)
-  lines.push(`import { ${[...new Set(['dw', 'later', 'miss', ...d.uses, ...calledByName(x.fns), ...(x.ir.cp ? ['cz'] : [])])].sort().join(', ')} } from '${RUNTIME}/early';`);
+  lines.push(`import { ${[...new Set(['dw', 'later', 'miss', ...d.uses, ...calledByName(x.fns), ...(x.ir.cp ? ['cz'] : []), ...(ask ? ['solo', ...ask.uses, ...base!.uses] : [])])].sort().join(', ')} } from '${RUNTIME}/early';`);
   importLines(lines, x, options, options.locale?.name ?? early.lang, [...early.fns, ...x.fns, ...pageFns], pkgs);
   lines.push('');
   // helpers the server runs, called by the draw: their results in the page (early.ts `cz`)
@@ -416,6 +416,7 @@ function drawLines(early: EarlyParts | null, options: Pick<CompileOptions, 'help
   const load = `Promise.all([${pkgs.map((_, i) => `__SN_PKG_${i}__`).join(', ')}]).then((p) => { [${pkgs.map((p) => p.local).join(', ')}] = p;`;
   if (pkgs.length) lines.push(`let ${pkgs.map((p) => `${p.local}${twice ? ' = miss' : ''}`).join(', ')};`);
   if (pkgs.length && !twice) lines.push(`later(() => ${load} start(); }, () => {}));`);
+  if (ask) lines.push(`solo(() => { const f = []; return ${base!.code}; }, () => { ${ask.code.trim()} });`);
   lines.push(`${pkgs.length && !twice ? 'const start = () => ' : ''}dw(() => {`, '  const f = [');
   x.fns.forEach((fn) => lines.fn('    ', fn, ',', undefined));
   lines.push('  ];', `  return { ir: ${JSON.stringify({ dr: x.ir.dr })}, scopes: ${d.scopes}, render: ${d.render} };`, twice ? `}, () => ${load} }));` : '});');
@@ -463,7 +464,7 @@ function pageLines(parts: CompiledParts, options: Pick<CompileOptions, 'helpers'
   // its date styles are read off the build's tables, as in the early file (date-tables.ts): the page shows one date
   // in one way before and after it mounts, and builds no `Intl` formatter for it
   const dates = lang && parts.helpers.builtin.includes('date') ? dateTablesCode(lang, [...parts.fns, ...(parts.early?.fns ?? [])]) : null;
-  const core = ['mount', '$k', parts.early ? 'rendered' : 'parsed', ...parts.helpers.builtin.filter((h) => !dates || h !== 'date'), ...(lang ? ['$lang'] : []), ...(dates ? ['$dates'] : [])];
+  const core = ['mount', '$k', parts.early && !parts.early.alone ? 'rendered' : 'parsed', ...parts.helpers.builtin.filter((h) => !dates || h !== 'date'), ...(lang ? ['$lang'] : []), ...(dates ? ['$dates'] : [])];
   lines.push(`import { ${core.join(', ')} } from '${RUNTIME}';`);
   if (lang) lines.push(`$lang(${JSON.stringify(lang)});`);
   if (dates) lines.push(`const date = $dates(${JSON.stringify(lang)}, ${dates});`);
@@ -534,7 +535,7 @@ function pageLines(parts: CompiledParts, options: Pick<CompileOptions, 'helpers'
   const cookie = options.locale && options.locale.prefix !== false ? `document.cookie = ${JSON.stringify(`locale=${encodeURIComponent(options.locale.name)}; Path=/; Max-Age=31536000; SameSite=Lax`)};` : null;
   const opts = `{ ir, fns, features: [${features.join(', ')}] }`;
   // the early file renders part of this page: mount once it has (they meet through a global)
-  const wait = parts.early ? 'await rendered();' : 'await parsed();';
+  const wait = parts.early && !parts.early.alone ? 'await rendered();' : 'await parsed();';
   if (swaps) {
     // swaps on (docs/proposals/swap-navigation.md §6): the mount is registered under the module's URL (an app
     // build keeps no exports of a page's entry), for the swap to call when it swaps this page in (the module

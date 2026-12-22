@@ -975,7 +975,7 @@ export class Compiler {
     }
     if (isStatic && early !== undefined) early = null;
     if (isStatic) linkStyles(this, doc, images?.css ? this.opts.images?.stylesheet ?? null : null);
-    else injectScript(this, doc, early !== undefined && (early !== null || !!this.opts.early!.module) ? this.opts.early!.src ?? null : null);
+    else injectScript(this, doc, early !== undefined && (early !== null && !early.alone || !!this.opts.early!.module) ? this.opts.early!.src ?? null : null);
     // a template whose content is one element (foreign content: inside its <svg> or <math>) is marked, so the runtime
     // clones that element alone; a later minifier can only drop whitespace, which leaves an unmarked one correct
     for (const [tid, tpl] of this.headTemplates) {
