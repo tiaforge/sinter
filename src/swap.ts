@@ -40,7 +40,7 @@ export interface SwapState {
   /** a page with nothing to run is shown (swapped in, no app mounted): Back and Forward load their entry */
   bare?: boolean;
   /** the HTML of a page a link is about to lead to: its URL (no fragment), when, the writes before it, what aborts it */
-  doc?: { u: string; t: number; w: number; c: AbortController; p: Promise<[Response, string]> };
+  doc?: { u: string; t: number; w: number; c: AbortController; p: Promise<[Response | null, string]> };
 }
 
 /** what the stub reads of a `navigate` event */

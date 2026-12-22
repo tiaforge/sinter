@@ -213,6 +213,7 @@ function setEarly(out: CompileResult, early: EarlyParts | null, options: Compile
   const pkgs: DrawPackage[] = [], draw = drawLines(early, options, pageFns, pkgs)?.text();
   out.earlyDrawPackages = pkgs.length ? pkgs.map(({ module, name }) => ({ module, name })) : undefined;
   if (draw) out.earlyDraw = draw; else delete out.earlyDraw;
+  if (draw && Object.values(early!.draw!.ir.dr!).some((x) => !x.t)) out.earlyDrawOpen = true; else delete out.earlyDrawOpen;
   const map = lines && options.sourcemap ? lines.map(early?.sources) : null;
   if (map) out.earlyMap = map; else delete out.earlyMap;
 }

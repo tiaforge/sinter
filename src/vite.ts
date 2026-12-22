@@ -33,6 +33,7 @@ import type { Switches } from './compiler/proc.js';
 import { moduleEffect } from './prerender-build.js';
 import { hasCspMeta, movesToDirectory, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
 import { pageFiles, type SwapPage, swapModule } from './swap-build.js';
+import { inlinePage } from './inline-build.js';
 import { filesNamed, pageRoutes, rebaseHtml, redirectHtml, redirectsFile, relocateHtml, type OtherPoint, type PageEntry, type Route } from './page-urls.js';
 import { chain, chooserHtml, hreflangTags, manifestLocales, prefixPaths, segmentOf, type Locales } from './locales.js';
 import { entryChooserPath, listPoints, pointFolder, pointOrigin, pointPrefix, translationKey, type AxisValue, type LanguageUrls, type Point, type Points, type Variant } from './points.js';
@@ -77,8 +78,12 @@ export interface SinterOptions extends ProjectOptions {
    * (docs/first-paint.md#the-draw). By default unless the config module has a request middleware other than
    * `onUnauthorized`, which might change a response the draw reads as is; `true`: also then (the middleware hands a 2xx
    * JSON response on as it is); `false`: never, that waits for the page module.
+   * `inline` (default false; builds): the head scripts, the stylesheets and the draw go into each page's HTML, so the
+   * first paint and the page's requests wait for the HTML alone, not for a second round trip
+   * (docs/first-paint.md#inlined). Not under a CSP that allows no inline script or style: a page with one in a `<meta>`
+   * keeps its files, one sent as a response header is out of the build's sight.
    */
-  firstPaint?: boolean | { budget?: number; draw?: boolean };
+  firstPaint?: boolean | { budget?: number; draw?: boolean; inline?: boolean };
   /**
    * builds: minify each page's HTML (default true; never in dev): the author's comments out, and the
    * white space the page's stylesheets show to render nothing (docs/minify.md). Before the page is compiled, so
@@ -211,7 +216,7 @@ export interface SinterOptions extends ProjectOptions {
 type SinterApi = { options: SinterOptions; source(file: string): string; pageOptions?: PluginApi['pageOptions'] };
 /** the plugins' names (an HTML hook of any other plugin keeps every page in Vite's HTML step) */
 const SINTER_PLUGINS = new Set(['sinter', 'sinter:early', 'sinter:css-images', 'sinter:fonts', 'sinter:font-check', 'sinter:pages', 'sinter:compile-hints', 'sinter:html-in', 'sinter:html-out']);
-type SinterPlugins = [Plugin & { api: SinterApi }, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin];
+type SinterPlugins = [Plugin & { api: SinterApi }, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin];
 
 /** dev: the pages under the root (not in node_modules, the output, `public/`, hidden folders, or the components' and layouts' folders) */
 function htmlPages(root: string, config: ResolvedConfig | null): string[] {
@@ -395,7 +400,7 @@ type DrawPkgCtx = { getModuleInfo(id: string): { importedIds: readonly string[];
 
 export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // the Vite server sinter starts to load the helpers module in Node (helpers-node.ts): nothing of sinter runs in it
-  if (loadingHelpers()) return [{ name: 'sinter', api: { options, source: (f: string) => f } }, { name: 'sinter:post' }, { name: 'sinter:css-images' }, { name: 'sinter:fonts' }, { name: 'sinter:font-check' }, { name: 'sinter:pages' }, { name: 'sinter:compile-hints' }, { name: 'sinter' }, { name: 'sinter:html-in' }, { name: 'sinter:html-out' }];
+  if (loadingHelpers()) return [{ name: 'sinter', api: { options, source: (f: string) => f } }, { name: 'sinter:post' }, { name: 'sinter:css-images' }, { name: 'sinter:fonts' }, { name: 'sinter:font-check' }, { name: 'sinter:pages' }, { name: 'sinter:compile-hints' }, { name: 'sinter:inline' }, { name: 'sinter' }, { name: 'sinter:html-in' }, { name: 'sinter:html-out' }];
   // options renamed (docs/proposals/vocabulary.md): what to write instead
   const was = options as { speculation?: unknown; earlyBudget?: unknown; fonts?: { inline?: unknown; preload?: unknown } };
   if (was.speculation !== undefined) throw new Error(`sinter({ speculation }) is renamed to \`prefetch: { html: ${htmlOf(was.speculation)} }\`, beside the next page's data (\`prefetch: { data }\`)`);
@@ -432,7 +437,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const fontsBundled = options.fonts !== false && options.fonts?.bundle !== false;
   keysOf('images', options.images, ['widths', 'remote']);
   keysOf('prefetch', options.prefetch, ['data', 'html']);
-  keysOf('firstPaint', options.firstPaint, ['budget', 'draw']);
+  keysOf('firstPaint', options.firstPaint, ['budget', 'draw', 'inline']);
   // `prefetch.html` was `'prefetch'` or `{ mode, delivery }`, a value that repeated the option's name, and `'prerender'`,
   // a second spelling of `{ prerender: true }`
   const html0 = typeof options.prefetch === 'object' ? (options.prefetch.html as unknown) : undefined;
@@ -696,6 +701,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const firstPaint = options.firstPaint !== false;
   const earlyBudget = typeof options.firstPaint === 'object' ? options.firstPaint.budget ?? 10_000 : 10_000;
   const drawOption = typeof options.firstPaint === 'object' ? options.firstPaint.draw : undefined;
+  const inlineOption = typeof options.firstPaint === 'object' && !!options.firstPaint.inline;
   /** the draw is off: turned off, or by default when the config module may change responses (told once) */
   let drawTold = false;
   const drawOff = (p: { changesResponses: boolean }) => {
@@ -779,6 +785,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** build: the pages whose requests leave from a script of their own (early.ts `ask`): each one's module, its built script, its file */
   const askPages = new Map<string, string>(), askFiles = new Map<string, string>(), askBuilt = new Map<string, string>();
   /** build: the pages with a draw (docs/first-paint.md#the-draw): each one's draw module, then its file (an `async` script) */
+  /** builds, `firstPaint.inline`: the pages whose draw has data on every load */
+  const drawOpen = new Set<string>();
+  /** builds: where each page is written, by its path relative to the root (`pages`), and each swap list's file with its pages (`namePageFiles`) */
+  const written = new Map<string, string>(), swapLists = new Map<string, string[]>();
   const drawPages = new Map<string, string>(), drawFiles = new Map<string, string>(), drawBuilt = new Map<string, string>();
   /**
    * build: the pages with an early file whose bundled stylesheets have faces to load after `load` (`deferredFaces`):
@@ -2864,6 +2874,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // the page's early file from this compile (with the stylesheets), which wrote the page: its ids are the page's
         if (!dev && firstPaint) { if (out.early) { earlyPages.set(rel, out.early); if (out.earlyRuntime) earlyUsed.set(rel, out.earlyRuntime); else earlyUsed.delete(rel); } else earlyPages.delete(rel); }
         if (!dev && firstPaint && out.early && out.earlyDraw) drawPages.set(rel, out.earlyDraw); else drawPages.delete(rel);
+        if (out.earlyDrawOpen) drawOpen.add(rel); else drawOpen.delete(rel);
         if (!dev) drawTakes(rel, drawPages.has(rel) ? out.earlyDrawPackages : undefined);
         if (!dev && firstPaint && out.early && out.earlyAsk) askPages.set(rel, out.earlyAsk); else askPages.delete(rel);
         if (!dev) for (const o of out.unlistedOrigins ?? []) unlisted.add(o);
@@ -3144,13 +3155,16 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       (lists.get(g) ?? lists.set(g, []).get(g)!).push(rel);
     }
     const dir = resolved!.build.assetsDir;
+    swapLists.clear();
     for (const rels of lists.values()) {
       // (in the swap list's order, `swapPages`)
       const pages = rels.map((rel) => { const a = bundle[rel]; return { rel, html: a?.type !== 'asset' ? '' : typeof a.source === 'string' ? a.source : Buffer.from(a.source!).toString('utf8') }; });
-      const source = pageFiles(pages, dir);
+      // (inlined pages: their copies go into the list, `inlined`)
+      const source = pageFiles(pages, dir) ?? (inlineOption ? '{"f":[],"p":[]}' : null);
       if (!source) continue;
       const fileName = posix.join(dir, `pages-${createHash('sha256').update(source).digest('base64url').slice(0, 8)}.json`);
       ctx.emitFile({ type: 'asset', fileName, source });
+      swapLists.set(fileName, rels);
       for (const { rel, html } of pages) if (html) bundle[rel]!.source = html.replace('</head>', `  <link data-sn-pages href="${attr(pageBase(resolved?.base ?? '/', rel) + fileName)}">\n</head>`);
     }
   }
@@ -3990,6 +4004,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         const other = links?.(page.rel, (why) => this.error(`sinter: ${v ? relOf(v.source) : page.rel} (${page.rel}): ${why}`));
         const source = relocateHtml(html, served, g ? linkedOf(page.rel) : all, base(), locales?.list, v ? pointPrefix(v.locale ?? null, v.axes ?? [], lurls) || null : undefined, other);
         built.set(page.rel, source);
+        written.set(page.rel, to);
         if (to === page.rel) { a.source = source; continue; }
         if (bundle[to]) this.error(`sinter: ${page.rel} is written as ${to}, its URL ${pageUrl(served.rel, base(), page.patterns)}, and ${by.get(to) ?? to} is there too: rename one of them`);
         by.set(to, page.rel);
@@ -4078,6 +4093,59 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       },
     },
   };
+  // `firstPaint: { inline }` (inline-build.ts): after everything that changes a page, its stylesheets or its scripts
+  const inlined: Plugin = {
+    name: 'sinter:inline',
+    enforce: 'post',
+    apply: 'build',
+    generateBundle: {
+      order: 'post',
+      handler(_, bundle) {
+        if (!inlineOption) return;
+        const r = resolved!, dir = r.build.assetsDir, log = r.logger;
+        if (relativeBase(r.base)) { log.warn('sinter: firstPaint.inline: nothing is inlined with a relative base'); return; }
+        const read = (file: string) => { const x = bundle[file]; return x?.type === 'chunk' ? x.code : x ? (typeof x.source === 'string' ? x.source : Buffer.from(x.source).toString('utf8')) : null; };
+        const hash = (x: string) => createHash('sha256').update(x).digest('base64url').slice(0, 8);
+        const out = new Map<string, string>(), lean = new Map<string, string>(), link = /[ \t]*<link data-sn-pages\b[^>]*>\n?/;
+        for (const rel of runtimeOf.keys()) {
+          const at = written.get(rel) ?? rel, html = read(at);
+          if (html === null) continue;
+          const draw = drawOpen.has(rel) ? drawFiles.get(rel) : undefined;
+          const x = inlinePage(html, {
+            base: r.base, read,
+            scripts: [askFiles.get(rel), sharedHead?.fileName, headFiles.get(rel)].filter((f) => f !== undefined),
+            ...(draw !== undefined ? { draw } : {}),
+            taken: drawFiles.has(rel) ? [...new Set((drawPkgs.files.get(drawPkgs.page.get(rel) ?? '') ?? []).map((t) => t.file))] : [],
+          });
+          if ('why' in x) { log.info(`sinter: ${rel} keeps the files its first paint waits for (firstPaint.inline): ${x.why}`); continue; }
+          log.info(`sinter: ${rel}: the files its first paint waits for are in the page, ${(x.gzip / 1000).toFixed(1)} kB gzip`);
+          out.set(rel, x.html);
+          lean.set(rel, html.replace(link, ''));
+        }
+        // a swap to an inlined page takes a copy of it without what was inlined, which the document it runs in has: not where
+        // a server fills the pages (`embed`). The copies are named in the swap's list, whose own name follows its content
+        if (!options.embed) for (const [file, rels] of swapLists) {
+          if (!rels.some((rel) => lean.has(rel))) continue;
+          const h = rels.map((rel) => {
+            const html = lean.get(rel);
+            if (html === undefined) return 0;
+            const name = `${rel.replace(/\.html$/, '').replace(/\//g, '-')}-${hash(html)}.txt`;
+            if (!bundle[`${dir}/${name}`]) this.emitFile({ type: 'asset', fileName: posix.join(dir, name), source: html });
+            return name;
+          });
+          const source = JSON.stringify({ ...JSON.parse(read(file)!) as object, h }), to = posix.join(dir, `pages-${hash(source)}.json`);
+          delete bundle[file];
+          this.emitFile({ type: 'asset', fileName: to, source });
+          for (const rel of rels) {
+            const x = out.get(rel), a = bundle[written.get(rel) ?? rel];
+            if (x !== undefined) out.set(rel, x.replace(r.base + file, r.base + to));
+            else if (a?.type === 'asset') a.source = String(read(a.fileName)).replace(r.base + file, r.base + to);
+          }
+        }
+        for (const [rel, html] of out) { const a = bundle[written.get(rel) ?? rel]; if (a?.type === 'asset') a.source = html; }
+      },
+    },
+  };
   // the cross-check's answer, waited for last (after Vite's HTML step): a plugin named as the main one, so a difference
   // fails the build with the same message as at `buildEnd`
   const crossLate: Plugin = {
@@ -4132,7 +4200,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       htmlCount.kept = htmlCount.through = 0;
     },
   };
-  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate];
+  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, inlined, crossLate];
 }
 
 /**

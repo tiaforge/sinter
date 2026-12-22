@@ -110,9 +110,13 @@ export function owned(head: HTMLHeadElement): Node[] {
   return out;
 }
 
-/** the stylesheets of a head, by what they are: a link's resolved URL, a `<style>`'s text */
+/** on a `<style>`: the stylesheet the build inlined there (inline-build.ts) */
+const INLINED = 'data-sn-href';
+const styleHref = (n: unknown) => { const h = (n as Element | null)?.getAttribute?.(INLINED); return h ? new URL(h, location.href).href : null; };
+
+/** the stylesheets of a head, by what they are: a link's resolved URL (a `<style>` the build inlined it as too), a `<style>`'s text */
 const sheets = (els: Iterable<Element>, base: URL) => new Map([...els].flatMap((el): Array<[string, Element]> =>
-  el.localName == 'style' ? [['style:' + el.textContent, el]]
+  el.localName == 'style' ? [[el.hasAttribute(INLINED) ? new URL(el.getAttribute(INLINED)!, base).href : 'style:' + el.textContent, el]]
   : el.localName == 'link' && /(^|\s)stylesheet(\s|$)/i.test(el.getAttribute('rel') ?? '') && el.hasAttribute('href') ? [[new URL(el.getAttribute('href')!, base).href, el]]
   : []));
 
@@ -357,8 +361,20 @@ export function give(app: App | undefined, to: string) {
   hand({ d, s });
 }
 
-/** the page's HTML, the request a load sends */
-const html = (u: string, signal: AbortSignal) => fetch(u, { headers: { accept: 'text/html' }, signal, credentials: 'same-origin' }).then(async (r): Promise<[Response, string]> => [r, await r.text()]);
+/**
+ * The page's HTML: the request a load sends; or, of a page whose first paint's files the build inlined
+ * (`firstPaint.inline`), its copy without them, a file of the build (no response then: it is the page at `u`)
+ */
+async function html(s: SwapState, page: SwapPage | undefined, u: string, signal: AbortSignal): Promise<[Response | null, string]> {
+  const h = known?.h?.[s.list.indexOf(page!)];
+  if (h) {
+    const r = await fetch(new URL(h, known!.at), { signal });
+    // (gone with a deploy since; or a host's own page in its place)
+    if (r.ok && /^text\/plain\b/.test(r.headers.get('content-type') ?? '')) return [null, await r.text()];
+  }
+  const r = await fetch(u, { headers: { accept: 'text/html' }, signal, credentials: 'same-origin' });
+  return [r, await r.text()];
+}
 
 /**
  * A link that loads its page was followed a moment ago (`leave`, swap.ts): nothing more is requested ahead, and what is
@@ -373,7 +389,7 @@ leave.stop = () => { gone.abort(); doc?.abort(); gone = new AbortController(); }
  * page the document loaded; read with this module, once (again after a load that did not come). None (dev; it did not
  * load): the page's HTML names them.
  */
-type List = { at: string; f: string[]; p: number[][]; l?: string[] };
+type List = { at: string; f: string[]; p: number[][]; l?: string[]; h?: Array<string | 0> };
 let known: List | undefined;
 let got: Promise<List | undefined> | undefined;
 const list = () => (got ??= leaving() ? undefined : (async () => {
@@ -390,7 +406,7 @@ async function files(s: SwapState, page: SwapPage | undefined) {
   const l = await list(), nonce = document.querySelector<HTMLMetaElement>('meta[name=csp-nonce]')?.content;
   for (const i of l?.p[s.list.indexOf(page!)] ?? []) {
     const href = new URL(l!.f[i]!, l!.at).href, css = /\.css$/.test(href);
-    if (asked.has(href) || (css && [...document.styleSheets].some((x) => x.href == href))) continue;
+    if (asked.has(href) || (css && [...document.styleSheets].some((x) => (x.href ?? styleHref(x.ownerNode)) == href))) continue;
     asked.add(href);
     const x = Object.assign(document.createElement('link'), css ? { rel: 'preload', as: 'style', crossOrigin: '' } : { rel: 'modulepreload' }, { href, ...(nonce ? { nonce } : {}) });
     // (the head is left as it was)
@@ -427,7 +443,7 @@ function go(s: SwapState, a: Element) {
   if (s.doc?.u == u.href && Date.now() - s.doc.t < AGE && s.doc.w == writes()) return;
   s.doc?.c.abort();
   aim(u.href);
-  const c = (doc = new AbortController()), p = html(u.href, c.signal), d = (s.doc = { u: u.href, t: Date.now(), w: writes(), c, p });
+  const c = (doc = new AbortController()), p = html(s, page, u.href, c.signal), d = (s.doc = { u: u.href, t: Date.now(), w: writes(), c, p });
   // (failed: the swap asks again)
   p.catch(() => { if (s.doc === d) s.doc = undefined; });
 }
@@ -446,7 +462,7 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
   void files(s, listed);
   const to = url.href.split('#')[0]!, d = s.doc;
   s.doc = undefined;
-  let res: Response, text: string;
+  let res: Response | null, text: string;
   try {
     if (d?.u == to && Date.now() - d.t < AGE && d.w == writes()) {
       c.signal.addEventListener('abort', () => d.c.abort());
@@ -455,14 +471,14 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
       d?.c.abort();
       // the next page's data is as old as its HTML: the streams note which events reach the page shown from now on
       aim(to);
-      [res, text] = await html(to, c.signal);
+      [res, text] = await html(s, listed, to, c.signal);
     }
   } catch { return no(); }
   if (c.signal.aborted) return null;
   // a response's URL has no fragment: the link's stays
-  const final = new URL(res.url || url.href);
+  const final = new URL(res?.url || url.href);
   if (!final.hash) final.hash = url.hash;
-  if (!res.ok || final.origin != location.origin || !/^text\/html\b/.test(res.headers.get('content-type') ?? '')) return false;
+  if (res && (!res.ok || final.origin != location.origin || !/^text\/html\b/.test(res.headers.get('content-type') ?? ''))) return false;
   // plan: declarative shadow DOM attached where the parser can (Chromium's drops comments, sinter's anchors,
   // unless it is given a configuration: e2e/permanent/navigation-api/parse.cjs); `<noscript>` would be live
   // (the parse runs without scripting)

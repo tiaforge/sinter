@@ -404,6 +404,8 @@ export interface CompileResult {
   early?: string | null;
   /** with `early`: the page's draw module (docs/first-paint.md#the-draw), an `async` script after the head scripts; absent when none */
   earlyDraw?: string;
+  /** the draw reads data that is requested signed out too: it has something to draw on every load (the build may inline it) */
+  earlyDrawOpen?: boolean;
   /**
    * with `drawPackages`: what `earlyDraw` takes from packages. The code names the n-th `__SN_PKG_<n>__`, which the build
    * writes as a promise of that export
