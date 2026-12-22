@@ -67,6 +67,7 @@
     "./runtime/location": "./dist/location.js",
     "./runtime/typing": "./dist/typing.js",
     "./runtime/query-links": "./dist/query-links.js",
+    "./runtime/remember": "./dist/remember.js",
     "./runtime/navigate": "./dist/navigate.js",
     "./runtime/swap": "./dist/swap.js",
     "./runtime/call": "./dist/call.js",

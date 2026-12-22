@@ -222,7 +222,7 @@ public sealed class SinterGenerator : IIncrementalGenerator
         }
         catch (Exception e) when (e is JsonException or InvalidCastException or KeyNotFoundException or NullReferenceException)
         {
-            spc.ReportDiagnostic(Diagnostic.Create(BadManifest, at, want, e is JsonException ? e.Message : "not a sinter-embed.json of version 2"));
+            spc.ReportDiagnostic(Diagnostic.Create(BadManifest, at, want, e is JsonException ? e.Message : "not a sinter-embed.json of version 2 or 3"));
             return;
         }
         var ok = true;
@@ -262,7 +262,7 @@ public sealed class SinterGenerator : IIncrementalGenerator
     private static List<Placeholder> Placeholders(object? m)
     {
         var root = (Dictionary<string, object?>)m!;
-        if (!root.TryGetValue("version", out var v) || v is not double d || d != 2) throw new InvalidCastException();
+        if (!root.TryGetValue("version", out var v) || v is not double d || d is not (2 or 3)) throw new InvalidCastException();
         if (root.TryGetValue("compute", out var c) && c is not null)
             _ = ((string)((Dictionary<string, object?>)c)["module"]!, (string)((Dictionary<string, object?>)c)["worker"]!);
         var o = new List<Placeholder>();
@@ -273,6 +273,8 @@ public sealed class SinterGenerator : IIncrementalGenerator
             if (p.TryGetValue("compute", out var jobs) && jobs is not null)
                 foreach (var j in Objs(jobs))
                     _ = ((double)j["id"]!, (double)j["fn"]!, ((List<object?>)j["needs"]!).Select(x => (string)x!).ToList());
+            if (p.TryGetValue("remember", out var rm) && rm is not null)
+                _ = ((string)((Dictionary<string, object?>)rm)["cookie"]!, ((List<object?>)((Dictionary<string, object?>)rm)["params"]!).Select(x => (string)x!).ToList());
             foreach (var s in Objs(p["data"]!))
             {
                 string? why = null;
@@ -331,6 +333,9 @@ public sealed class SinterGenerator : IIncrementalGenerator
             foreach (var s in Objs(p["data"])) b.Append("\n                ").Append(PlaceholderExpr(s)).Append(',');
             b.Append(" }");
             if (p.TryGetValue("arrays", out var arr) && arr is List<object?> al && al.Count > 0) b.Append(", ").Append(Strs(al));
+            // `remember`: the parameters it opens with again
+            if (p.TryGetValue("remember", out var rm) && rm is Dictionary<string, object?> rd)
+                b.Append(", remember: new " + M + "ManifestRemember(").Append(Lit((string)rd["cookie"]!)).Append(", ").Append(Strs((List<object?>)rd["params"]!)).Append(')');
             // `compute`: the page's helper calls a server runs
             if (p.TryGetValue("compute", out var jobs) && jobs is List<object?> jl && jl.Count > 0)
                 b.Append(", compute: new " + M + "ManifestJob[] { ").Append(string.Join(", ", Objs(jl).Select(j =>

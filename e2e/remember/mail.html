@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en" data-sn-remember="account folder">
+<head><meta charset="utf-8"><title>mail</title></head>
+<body>
+  <sn-resource name="accounts" src="/api/accounts" key="id" type="any"></sn-resource>
+  <sn-resource name="messages" src="/api/messages?account={$url.account}&folder={$url.folder}" key="id" type="any"></sn-resource>
+  <a id="home" href="/">home</a> <a id="plain" href="/mail/">inbox</a> <a id="one" href="/mail/?message=5">one message</a>
+  <p>message <b id="message" data-sn-text="$url.message ?? '-'"></b></p>
+  <button id="sent" data-sn-on-click="$url.folder = 'sent'">sent</button>
+  <button id="none" data-sn-on-click="$url.folder = null">inbox</button>
+  <ul id="accounts"><template data-sn-for="a in accounts" data-sn-key="a.id"><li><button data-sn-on-click="$url.account = a.id" data-sn-text="a.name"></button></li></template></ul>
+  <template data-sn-if="$meta.messages.error"><p id="error">failed</p></template>
+  <ul id="messages"><template data-sn-for="m in messages" data-sn-key="m.id"><li data-sn-text="m.subject"></li></template></ul>
+</body>
+</html>

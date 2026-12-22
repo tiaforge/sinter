@@ -33,6 +33,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   checked boxes and sent forms are kept by the head script and handled as the page mounts. A form or link with a handler
   waits for it instead of loading a page (marked `data-sn-held` in the HTML). `sinter({ firstPaint: false })` turns it
   off ([taps before the page is ready](docs/first-paint.md#taps-before-the-page-is-ready)).
+- `<html data-sn-remember="account folder">`: opened at its URL without a query, the page has these `$url` parameters as
+  the visitor left them. They are kept in a cookie, so the server layers fill the page's data for them too, and are
+  forgotten when what they name is gone. Update `sinter-axum` or `Sinter.AspNetCore` with sinter: an older
+  one refuses such a build. See [docs/navigation.md](docs/navigation.md#remembered-parameters).
 
 ### Changed
 

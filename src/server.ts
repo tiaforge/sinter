@@ -7,6 +7,7 @@
 // from the browser runtime's own code (runtime/url.ts), so the request the server makes for a placeholder
 // is the one the page would have made.
 import { lists } from './runtime/lists.js';
+import { recall } from './runtime/remember.js';
 import { expand, readUrl, withParams } from './runtime/url.js';
 import { pathTable as table } from './server-table.js';
 import { chooseLanguage, requestLanguages, segmentOf, type Locales } from './locales.js';
@@ -96,6 +97,11 @@ interface Options<B extends BuildTypes> {
   forward?: string[];
   /** how long a page waits for its data, all placeholders together, in ms (default 500) */
   timeout?: number;
+  /**
+   * how long a page opened with its remembered parameters (`data-sn-remember`) waits for the data that depends on them, in ms
+   * (default 200, at most `timeout`): after that, or when its request fails, the browser requests it, and the page goes on
+   */
+  rememberTimeout?: number;
   /** the largest response put into a page (default 2 MiB) */
   maxBytes?: number;
   /**
@@ -148,13 +154,17 @@ type Cond = { url: string; eq?: string; ne?: string } | { not: Cond } | { and: C
 interface Placeholder { id: number; resource: string; src: Part[] | null; when?: true | Cond; query?: Array<[string, string]>; start?: { url: string; key: string; size: number; skip?: true; query: Array<[string, string]> }; headers?: Record<string, string> }
 interface Route { from: string; to: string; status: number; file?: string; choose?: true }
 interface Job { id: number; fn: number; needs: string[] }
-interface Manifest { version: number; compute?: { module: string; worker?: string }; pages: Array<{ file: string; paths: string[]; arrays?: string[]; data: Placeholder[]; compute?: Job[] }>; routes?: Route[]; locales?: { base: string; list: string[]; at?: string; paths?: Record<string, string>; codes?: Record<string, string[]>; domains?: Record<string, string> }; origins?: Record<string, { folder: string; top: string[] }> }
+interface Manifest { version: number; compute?: { module: string; worker?: string }; pages: Array<{ file: string; paths: string[]; arrays?: string[]; remember?: Remember; data: Placeholder[]; compute?: Job[] }>; routes?: Route[]; locales?: { base: string; list: string[]; at?: string; paths?: Record<string, string>; codes?: Record<string, string[]>; domains?: Record<string, string> }; origins?: Record<string, { folder: string; top: string[] }> }
+/** `data-sn-remember`: the cookie of the parameters the page opens with again, at its URL without a query */
+interface Remember { cookie: string; params: string[] }
 /** a page's placeholder: one for a resource's data, or (with `job`) for a helper's result, with its needs as indexes of the page's placeholders */
 type Slot = Placeholder | { id: number; resource?: undefined; job: Job; needs: number[] };
-interface Page { file: string; paths: string[]; arrays?: string[]; parts: Uint8Array[]; placeholders: Slot[]; data: number }
+interface Page { file: string; paths: string[]; arrays?: string[]; remember?: Remember; parts: Uint8Array[]; /** with `remember`: where in the first part the parameters it was filled with go */ url: number; placeholders: Slot[]; data: number }
 type Params = Record<string, string | string[]>;
 
 const FILE = 'sinter-embed.json';
+/** where the page is told which remembered parameters its data is of (runtime/remember.ts) */
+const URL_MARK = '<script type="application/json" data-sn-url>';
 const enc = new TextEncoder(), dec = new TextDecoder();
 
 /** As JavaScript evaluates a `when` over `$url`: an absent value is `undefined`, an empty string is falsy. */
@@ -195,7 +205,7 @@ export function describedUrl(s: Placeholder, p: Params): string | null {
  * the manifest are from different builds. `jobs`: the helpers' placeholders to fill too (none when no
  * module runs them: theirs then stay empty, as in the file)
  */
-function split(file: string, html: string, data: Placeholder[], jobs: Job[] = []): Pick<Page, 'parts' | 'placeholders' | 'data'> {
+function split(file: string, html: string, data: Placeholder[], jobs: Job[] = []): Pick<Page, 'parts' | 'placeholders' | 'data' | 'url'> {
   const slots: Array<Placeholder | Job> = jobs.length ? [...data, ...jobs] : data;
   const at = slots.map((s) => {
     const what = 'fn' in s ? `helper job ${s.fn}` : `\`${s.resource}\``;
@@ -209,7 +219,10 @@ function split(file: string, html: string, data: Placeholder[], jobs: Job[] = []
   let from = 0;
   for (const { j } of at) { parts.push(enc.encode(html.slice(from, j))); from = j; }
   parts.push(enc.encode(html.slice(from)));
-  if (!jobs.length) return { parts, placeholders: at.map((x) => x.s as Placeholder), data: data.length };
+  // (written by the build before the page's scripts, so ahead of every placeholder; a page whose head has none, by
+  // another plugin's step, reads the cookie itself)
+  const mark = html.slice(0, at[0]?.j).indexOf(URL_MARK), url = mark < 0 ? -1 : enc.encode(html.slice(0, mark + URL_MARK.length)).length;
+  if (!jobs.length) return { parts, url, placeholders: at.map((x) => x.s as Placeholder), data: data.length };
   // a job's needs: the placeholders of its resources, in its order
   const where = new Map<string, number>();
   at.forEach((x, k) => { if (!('fn' in x.s)) where.set(x.s.resource, k); });
@@ -222,7 +235,7 @@ function split(file: string, html: string, data: Placeholder[], jobs: Job[] = []
     });
     return { id: s.id, job: s, needs };
   });
-  return { parts, placeholders, data: data.length };
+  return { parts, url, placeholders, data: data.length };
 }
 
 /** Every `<` as a JSON unicode escape, so the data cannot close its `<script>` (or open a comment): the same JSON, since in valid JSON `<` is only ever inside a string. */
@@ -314,7 +327,8 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
   } catch (e) {
     throw Error(`sinter: ${dir ?? ''}${FILE}: ${(e as Error).message} (built with sinter's Vite plugin, with \`embed: true\` or a \`data-sn-resource\` placeholder?)`);
   }
-  if (m?.version !== 2) throw Error(`sinter: ${FILE}: version ${m?.version} (this layer reads version 2: build and layer from the same sinter release)`);
+  // (3: 2, with a page that has remembered parameters, which a layer that does not know them would fill for its plain URL)
+  if (m?.version !== 2 && m?.version !== 3) throw Error(`sinter: ${FILE}: version ${m?.version} (this layer reads versions 2 and 3: build and layer from the same sinter release)`);
 
   const data = (o.data ?? {}) as Record<string, Entry>;
   const origins = (o.origins ?? []).map((x) => x.replace(/\/+$/, ''));
@@ -353,14 +367,14 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
   const computeMaxBytes = o.computeMaxBytes ?? 131072;
   if (typeof computeMaxBytes != 'number' || !(computeMaxBytes >= 0)) throw Error(`sinter: \`computeMaxBytes\`: ${String(computeMaxBytes)} is not a number of bytes (0 or more; the default is 131072)`);
 
-  const pages: Page[] = await Promise.all(m.pages.map(async (p) => ({ file: p.file, paths: p.paths, ...(p.arrays ? { arrays: p.arrays } : {}), ...split(p.file, text(await read(p.file)), p.data, helpers ? p.compute : undefined) })));
+  const pages: Page[] = await Promise.all(m.pages.map(async (p) => ({ file: p.file, paths: p.paths, ...(p.arrays ? { arrays: p.arrays } : {}), ...(p.remember ? { remember: p.remember } : {}), ...split(p.file, text(await read(p.file)), p.data, helpers ? p.compute : undefined) })));
   const routes = m.routes ?? [];
   const locales = m.locales && { ...m.locales, at: m.locales.at ?? '/' };
   // tenants on their own domains (docs/static-pages.md#a-site-per-tenant-axes): a request on one whose first segment is
   // one of its folder's (`de`, `about`, `sitemap.xml`; `/` too) is that folder's; any other (the shared assets, an API) the site's
   const hosts = m.origins ?? {};
   const forward = (o.forward ?? ['cookie', 'authorization', 'accept-language']).map((h) => h.toLowerCase());
-  const timeout = o.timeout ?? 500, maxBytes = o.maxBytes ?? 2 << 20, stream = o.stream ?? true;
+  const timeout = o.timeout ?? 500, rememberTimeout = o.rememberTimeout ?? 200, maxBytes = o.maxBytes ?? 2 << 20, stream = o.stream ?? true;
   const cacheControl = o.cacheControl ?? 'private, no-cache';
   const tail = errorTail(o.errorText ?? 'Error, please retry later.', o.errorRedirect);
   const streamTail = enc.encode('</script>' + tail), errorDoc = enc.encode('<!DOCTYPE html><html><head><meta charset="utf-8">' + tail);
@@ -443,8 +457,8 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
     return h;
   }
 
-  /** the data for one placeholder; never rejects. `own`: the static headers of the resource's API (`sinter({ apis })`) */
-  async function fill(req: PlaceholderRequest, api: Handler, rest: any[], own?: Record<string, string>): Promise<Fill> {
+  /** the data for one placeholder; never rejects. `own`: the static headers of the resource's API (`sinter({ apis })`); `quiet`: a failure is not the page's */
+  async function fill(req: PlaceholderRequest, api: Handler, rest: any[], own?: Record<string, string>, quiet?: boolean): Promise<Fill> {
     const withOwn = (h: Headers) => { for (const k in own) h.has(k) || h.set(k, own[k]!); return h; };
     const entry = data[`${req.page}:${req.resource}`] ?? data[req.resource];
     let got: Uint8Array | string | null;
@@ -462,7 +476,7 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
       got = threw(e);
     }
     if (got == null || got instanceof Uint8Array) return got && escape(got);
-    onError({ page: req.page, resource: req.resource, url: req.url, reason: got });
+    if (!quiet) onError({ page: req.page, resource: req.resource, url: req.url, reason: got });
     return 502;
   }
 
@@ -515,8 +529,22 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
 
   /** a page with its data: every placeholder fetched in parallel, the page streamed or sent whole */
   function render(request: Request, page: Page, api: Handler, rest: any[]): Response | Promise<Response> {
-    if (request.method == 'HEAD') return new Response(null, { status: 200, headers: pageHeaders });
-    const params = lists(request.url, page.arrays ?? [], readUrl(request.url, page.paths)) as Record<string, string | string[]>;
+    // what the page shows at its URL without a query is the visitor's, by the cookie
+    const rm = page.remember && !new URL(request.url).search ? page.remember : null;
+    const headers = rm ? { ...pageHeaders, vary: 'Cookie' } : pageHeaders;
+    if (request.method == 'HEAD') return new Response(null, { status: 200, headers });
+    const paramsAt = (url: string) => lists(url, page.arrays ?? [], readUrl(url, page.paths)) as Params;
+    // `data-sn-remember`: the page is filled as if its URL had the parameters the cookie holds, and told so
+    const kept = rm ? recall(request.headers.get('cookie') ?? '', rm.cookie, rm.params.join(' ')) : '';
+    const plain = paramsAt(request.url), params = kept ? paramsAt(`${request.url.replace(/[?#].*$/, '')}?${kept}`) : plain;
+    let head = page.parts[0]!;
+    if (page.remember && page.url >= 0) {
+      const v = escape(enc.encode(JSON.stringify(kept))), out = new Uint8Array(head.length + v.length);
+      out.set(head.subarray(0, page.url));
+      out.set(v, page.url);
+      out.set(head.subarray(page.url), page.url + v.length);
+      head = out;
+    }
     // one signal for the page's requests: aborted at the time limit, when the visitor goes away, or when the
     // page ended early. A listener rather than AbortSignal.any, and an abort only while something is still
     // pending, with a reason made once: on most pages nothing is aborted, and that costs nothing
@@ -531,11 +559,24 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
     // the time limit, for every placeholder together: a resolver that ignores its signal does not hold the page
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<Fill>((ok) => { timer = setTimeout(() => { stop.abort(LATE); ok(504); }, timeout); });
+    // the data that depends on what the page remembered (a resolver's may): no URL the visitor asked for, so a slow or failed
+    // one (an account that is gone) is left to the browser, whose page forgets what is refused (src/remember.ts)
+    const loose = (s: Placeholder) => !!kept && (!!(data[`${page.file}:${s.resource}`] ?? data[s.resource]) || describedUrl(s, plain) !== describedUrl(s, params));
+    let soon: ReturnType<typeof setTimeout> | undefined, slow: Promise<Fill> | undefined;
+    const given = () => (slow ??= Promise.race([late.then(() => null), new Promise<null>((ok) => { soon = setTimeout(() => ok(null), rememberTimeout); })]));
     // each placeholder's fill, and whether it is in yet (a promise cannot be asked)
     const got: Fill[] = new Array(page.placeholders.length), has: boolean[] = new Array(page.placeholders.length).fill(false);
-    const fills = page.placeholders.map((s, k) =>
-      s.resource == null ? (null as unknown as Promise<Fill>)
-        : Promise.race([fill({ page: page.file, resource: s.resource, url: describedUrl(s, params), params, request, signal }, api, rest, s.headers).catch(() => 502 as Fill).then((f) => { pending--; got[k] = f; has[k] = true; return f; }), late]));
+    const fills = page.placeholders.map((s, k) => {
+      if (s.resource == null) return null as unknown as Promise<Fill>;
+      const free = loose(s);
+      return Promise.race([fill({ page: page.file, resource: s.resource, url: describedUrl(s, params), params, request, signal }, api, rest, s.headers, free).catch(() => 502 as Fill).then((f) => {
+        pending--;
+        if (free && typeof f == 'number') f = null;
+        got[k] = f;
+        has[k] = true;
+        return f;
+      }), free ? given() : late]);
+    });
     // the helpers' results, each as soon as the data it needs is in (the page's time limit applies to that data)
     if (page.data < fills.length) {
       const parsed: unknown[] = [];
@@ -547,10 +588,11 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
     // the page is out (or ended early): stop whatever is still fetching
     const done = () => {
       clearTimeout(timer);
+      clearTimeout(soon);
       visitor?.removeEventListener('abort', left);
       if (pending > 0) stop.abort(ENDED);
     };
-    if (!stream) return whole(page, fills, done);
+    if (!stream) return whole(page, head, headers, fills, done);
     // the head up to the first placeholder at once; the rest as the data comes in, in order. A pull enqueues
     // all that is ready, then the stream waits: what is ready is sent together (as sinter-axum's body is,
     // and a compressor reading the stream can flush once), not copied into one chunk. A failed placeholder
@@ -567,7 +609,7 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
       async pull(c) {
         const out: Uint8Array[] = [];
         let open = true;
-        if (i < 0) { i = 0; out.push(page.parts[0]!); }
+        if (i < 0) { i = 0; out.push(head); }
         else open = take(await fills[i]!, out);
         while (open && i < fills.length && has[i]) open = take(got[i]!, out);
         for (const b of out) c.enqueue(b);
@@ -576,27 +618,28 @@ export async function embed<B extends BuildTypes = BuildTypes>(options: EmbedOpt
       // the visitor went away
       cancel: () => { if (pending > 0) stop.abort(LEFT); done(); },
     });
-    return new Response(body, { status: 200, headers: pageHeaders });
+    return new Response(body, { status: 200, headers });
   }
 
   /** an unstreamed page: its status is known once the data is in */
-  async function whole(page: Page, fills: Array<Promise<Fill>>, done: () => void): Promise<Response> {
+  async function whole(page: Page, head: Uint8Array, headers: Record<string, string>, fills: Array<Promise<Fill>>, done: () => void): Promise<Response> {
     const all = await Promise.all(fills);
     done();
     const failed = all.find((f): f is number => typeof f == 'number');
-    if (failed != null) return new Response(errorDoc, { status: failed, headers: pageHeaders });
+    if (failed != null) return new Response(errorDoc, { status: failed, headers });
+    const parts = [head, ...page.parts.slice(1)];
     let n = 0;
-    for (const p of page.parts) n += p.length;
+    for (const p of parts) n += p.length;
     for (const f of all) if (f instanceof Uint8Array) n += f.length;
     const out = new Uint8Array(n);
     let at = 0;
-    page.parts.forEach((p, k) => {
+    parts.forEach((p, k) => {
       const f = k > 0 ? all[k - 1] : null;
       if (f instanceof Uint8Array) { out.set(f, at); at += f.length; }
       out.set(p, at);
       at += p.length;
     });
-    return new Response(out, { status: 200, headers: { ...pageHeaders, 'content-length': String(n) } });
+    return new Response(out, { status: 200, headers: { ...headers, 'content-length': String(n) } });
   }
 
   async function handle(request: Request, next: Handler, api: Handler, rest: any[]): Promise<Response> {

@@ -1,0 +1,16 @@
+{
+  "name": "sinter-e2e-remember",
+  "private": true,
+  "type": "module",
+  "description": "Remembered URL parameters (data-sn-remember) in Chromium, Firefox and WebKit: static files and the server layer, page loads and swaps",
+  "scripts": {
+    "build": "vite build --logLevel warn",
+    "test": "node run.mjs"
+  },
+  "dependencies": {
+    "@tiaforge-ui/sinter": "file:../.."
+  },
+  "devDependencies": {
+    "vite": "8.3.5"
+  }
+}

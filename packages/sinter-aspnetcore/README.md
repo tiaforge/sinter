@@ -176,6 +176,7 @@ Without `o.Compute` (the default), a build with such calls is served as one with
 | Option | Default |
 | --- | --- |
 | `o.Timeout`: how long a page waits for all its data | 500 ms |
+| `o.RememberTimeout`: how long a page opened with its [remembered parameters](https://github.com/tiaforge/sinter/blob/main/docs/first-paint.md#remembered-parameters) (`data-sn-remember`) waits for the data that depends on them, at most `o.Timeout`; then, or when it fails, the browser requests it | 200 ms |
 | `o.Forward`: the page request's headers passed on to in-process and upstream calls | `Cookie`, `Authorization`, `Accept-Language` |
 | `o.MaxBytes`: the largest response put into a page | 2 MiB |
 | `o.Stream = false`: send each page in one piece instead of head first; a failure is then a real `502` (`504` on the time limit) | head first |

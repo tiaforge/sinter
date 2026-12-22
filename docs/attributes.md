@@ -91,6 +91,7 @@ Set on `<html>` or on shared elements; `wait` on a box around a list. Details: [
 | Attribute | Value | Meaning |
 | --- | --- | --- |
 | `data-sn-path` | URL patterns /a/:b … | on &lt;html&gt;: the path shapes this page is served for; `:name` segments appear read-only in $url |
+| `data-sn-remember` | $url parameters | on &lt;html&gt;: the page opened without a query has these parameters as the visitor left them⟪FULL⟫, e.g. "folder account" (a cookie, which a server that fills the page's data reads too)⟪SHORT⟫⟪END⟫ |
 | `data-sn-prefetch` | off | on &lt;html&gt;: no other page prefetches this one's data or the page itself (Speculation Rules), and none prerenders it; for pages that do something when they load |
 | `data-sn-swap` | off | on &lt;html&gt;: links here load it; on a link: it loads its page |
 | `data-sn-signed-in` | empty, or a condition over $url | on &lt;html&gt; (or a layout's tag): the page needs a session of its API's `token`: with none (and the condition true), to its `signIn` before anything paints, or on a 401. Convenience, not security |
@@ -106,7 +107,7 @@ When a package of `sinter({ lazy })` loads, on any element of a page, a layout o
 | Attribute | Value | Meaning |
 | --- | --- | --- |
 | `data-sn-import` | lazy packages, comma-separated | loads packages of sinter({ lazy }) when the element is rendered (at takeover outside templates, when its branch or row first renders inside one), instead of on first call |
-| `data-sn-preload` | lazy packages, comma-separated | the build preloads packages of sinter({ lazy }) with the page (&lt;link rel="modulepreload" fetchpriority="low"&gt;): fetched with the page bundle, after what the page needs to start, run on first call or by data-sn-import |
+| `data-sn-preload` | lazy packages, comma-separated | the build preloads packages of sinter({ lazy }) with the page (&lt;link rel="modulepreload" fetchpriority="low"&gt;)⟪FULL⟫: fetched with the page bundle, after what the page needs to start, run on first call or by data-sn-import⟪SHORT⟫⟪END⟫ |
 
 ## Set by sinter
 

@@ -177,6 +177,8 @@ export const LINK_FIELDS: Record<string, { kinds: string[]; how: 'table' | 'weak
   page: { kinds: ['object'], how: 'table' },
   pageLang: { kinds: ['empty', 'string'], how: 'fixed' },
   htmlLocale: { kinds: ['empty', 'string'], how: 'fixed' },
+  // (the page's own attribute on `<html>`, read before the walk)
+  remember: { kinds: ['empty', 'object'], how: 'fixed' },
   tagBindsLang: { kinds: ['boolean'], how: 'fixed' },
   langFolded: { kinds: ['boolean'], how: 'fixed' },
   pageModels: { kinds: ['Array'], how: 'table' },

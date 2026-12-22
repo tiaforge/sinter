@@ -104,6 +104,13 @@ pub(crate) struct Route {
     pub choose: bool,
 }
 
+/// The `$url` parameters a page remembers, and the cookie that holds them.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Remember {
+    pub cookie: String,
+    pub params: Vec<String>,
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct PageDesc {
     /// the HTML file, relative to the build's output directory
@@ -113,6 +120,9 @@ pub(crate) struct PageDesc {
     /// its array parameters: `$url` values read as lists (repeated keys)
     #[serde(default)]
     pub arrays: Vec<String>,
+    /// `data-sn-remember`: the `$url` parameters the page opens with again, at its URL without a query
+    #[serde(default)]
+    pub remember: Option<Remember>,
     pub data: Vec<PlaceholderDesc>,
     /// the page's jobs: helper calls the server runs over its data
     #[cfg(feature = "compute")]
@@ -259,6 +269,9 @@ pub(crate) struct Page {
     pub file: String,
     pub paths: Vec<String>,
     pub arrays: Vec<String>,
+    pub remember: Option<Remember>,
+    /// the first cut is where the page is told which remembered parameters its data is of ([`URL_MARK`]), before `slots`
+    pub told: bool,
     pub parts: Vec<Bytes>,
     pub placeholders: Vec<PlaceholderDesc>,
     #[cfg_attr(not(feature = "compute"), allow(dead_code))]
@@ -278,6 +291,21 @@ impl fmt::Display for Error {
 }
 impl std::error::Error for Error {}
 
+/// Where the build has a page that remembers parameters told which ones its data is of (src/runtime/remember.ts).
+const URL_MARK: &str = r#"<script type="application/json" data-sn-url>"#;
+
+/// A page that remembers parameters, cut at its [`URL_MARK`] too: before its scripts, so ahead of every placeholder. One
+/// whose head has none (another plugin's step took it out) reads its cookie itself.
+fn tell(mut p: Page) -> Page {
+    let first = p.parts[0].clone();
+    if let Some(i) = p.remember.as_ref().and_then(|_| first.windows(URL_MARK.len()).position(|w| w == URL_MARK.as_bytes())) {
+        let at = i + URL_MARK.len();
+        p.parts.splice(..1, [first.slice(..at), first.slice(at..)]);
+        p.told = true;
+    }
+    p
+}
+
 pub(crate) const FILE: &str = "sinter-embed.json";
 /// the manifest's types, which the build writes next to it
 pub(crate) const TYPES: &str = "sinter-embed.d.ts";
@@ -287,9 +315,10 @@ pub(crate) const COMPUTE_WORKER: &str = "sinter-compute-worker.mjs";
 
 pub(crate) fn parse(text: &str) -> Result<Manifest, Error> {
     let m: Manifest = serde_json::from_str(text).map_err(|e| Error(e.to_string()))?;
-    if m.version != 2 {
+    // (3: 2, with a page that has remembered parameters, which a layer that does not know them would fill for its plain URL)
+    if m.version != 2 && m.version != 3 {
         return Err(Error(format!(
-            "version {} (this crate reads version 2: build the frontend and the server with the same sinter release)",
+            "version {} (this crate reads versions 2 and 3: build the frontend and the server with the same sinter release)",
             m.version
         )));
     }
@@ -335,7 +364,7 @@ pub(crate) fn load(dir: &Path, compiled: Option<&str>) -> Result<Build, Error> {
             #[cfg(not(feature = "compute"))]
             let jobs = Vec::new();
             split(&html, p.paths, p.data, jobs)
-                .map(|pg| Page { file: p.file.clone(), arrays: p.arrays.clone(), ..pg })
+                .map(|pg| tell(Page { file: p.file.clone(), arrays: p.arrays.clone(), remember: p.remember.clone(), ..pg }))
                 .map_err(|e| Error(format!("{}: {}", file.display(), e.0)))
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -430,6 +459,8 @@ pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<Placeh
         file: String::new(),
         paths,
         arrays: Vec::new(),
+        remember: None,
+        told: false,
         parts,
         placeholders: out,
         slots,

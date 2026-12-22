@@ -141,6 +141,7 @@ pub struct Embed {
     origins: Vec<String>,
     forward: Vec<HeaderName>,
     timeout: Duration,
+    remember_timeout: Duration,
     max_bytes: usize,
     stream: bool,
     gzip: bool,
@@ -169,6 +170,7 @@ impl Embed {
             origins: Vec::new(),
             forward: vec![header::COOKIE, header::AUTHORIZATION, header::ACCEPT_LANGUAGE],
             timeout: Duration::from_millis(500),
+            remember_timeout: Duration::from_millis(200),
             max_bytes: 2 << 20,
             stream: true,
             gzip: false,
@@ -253,6 +255,14 @@ impl Embed {
     /// How long a page waits for its data, all placeholders together (default 500 ms).
     pub fn timeout(mut self, t: Duration) -> Self {
         self.timeout = t;
+        self
+    }
+
+    /// How long a page opened with its remembered parameters (`data-sn-remember`) waits for the data that depends on them
+    /// (default 200 ms, at most [`timeout`](Embed::timeout)): after that, or when its request fails, the browser requests
+    /// it, and the page goes on.
+    pub fn remember_timeout(mut self, t: Duration) -> Self {
+        self.remember_timeout = t;
         self
     }
 
@@ -410,6 +420,7 @@ impl Embed {
             http: reqwest::Client::new(),
             forward: self.forward,
             timeout: self.timeout,
+            remember_timeout: self.remember_timeout,
             max_bytes: self.max_bytes,
             stream: self.stream,
             cache_control: self.cache_control,
@@ -481,6 +492,7 @@ struct Inner {
     http: reqwest::Client,
     forward: Vec<HeaderName>,
     timeout: Duration,
+    remember_timeout: Duration,
     max_bytes: usize,
     stream: bool,
     cache_control: HeaderValue,
@@ -496,6 +508,10 @@ pub struct EmbedLayer(Arc<Inner>);
 impl EmbedLayer {
     fn page(&self, path: &str) -> Option<usize> {
         self.0.pages.iter().position(|p| p.paths.iter().any(|pat| url::rule_for(pat, false, path)))
+    }
+    /// your function for a resource's data: the page's own, else every page's
+    fn resolver(&self, page: &str, resource: &str) -> Option<&Resolver> {
+        self.0.resolvers.get(&format!("{page}:{resource}")).or_else(|| self.0.resolvers.get(resource))
     }
     /// the rule for a path: a 301 for exactly its `from`, a rewrite for a path its pattern matches
     fn route(&self, path: &str) -> Option<&manifest::Route> {
@@ -708,32 +724,49 @@ async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bo
     if embed.0.gzip.is_some() {
         res = res.header(header::VARY, "Accept-Encoding");
     }
+    let page = &embed.0.pages[i];
+    // what the page shows at its URL without a query is the visitor's, by the cookie
+    let remember = page.remember.as_ref().filter(|_| req.uri.query().is_none_or(str::is_empty));
+    if remember.is_some() {
+        res = res.header(header::VARY, "Cookie");
+    }
     if head {
         if gz {
             res = res.header(header::CONTENT_ENCODING, "gzip");
         }
         return res.body(Body::empty()).unwrap();
     }
-    let page = &embed.0.pages[i];
-    let params = Arc::new(url_params(req.uri.path(), req.uri.query(), &page.paths, &page.arrays));
+    // `data-sn-remember`: the page is filled as if its URL had the parameters the cookie holds, and told so
+    let kept = remember.map_or(String::new(), |r| {
+        url::recall(req.headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()), &r.cookie, &r.params)
+    });
+    let params_at = |q: Option<&str>| Arc::new(url_params(req.uri.path(), q, &page.paths, &page.arrays));
+    let plain = params_at(req.uri.query());
+    let params = if kept.is_empty() { plain.clone() } else { params_at(Some(&kept)) };
     let headers = Arc::new(req.headers);
     let deadline = Instant::now() + embed.0.timeout;
+    let soon = deadline.min(Instant::now() + embed.0.remember_timeout);
     let data: Vec<BoxFuture<'static, Fill>> = page
         .placeholders
         .iter()
         .map(|s| {
+            let url = described_url(s, &params);
+            // the data that depends on what the page remembered (a resolver's may): no URL the visitor asked for, so a
+            // slow or failed one (an account that is gone) is left to the browser, whose page forgets what is refused
+            let loose = !kept.is_empty() && (embed.resolver(&page.file, &s.resource).is_some() || described_url(s, &plain) != url);
             let r = PlaceholderRequest {
                 page: page.file.clone(),
                 resource: s.resource.clone(),
-                url: described_url(s, &params),
+                url,
                 params: params.clone(),
                 headers: headers.clone(),
             };
             let e = embed.clone();
             let own = own_headers(s);
             async move {
-                match timeout_at(deadline, fill(&e, r, own)).await {
+                match timeout_at(if loose { soon } else { deadline }, fill(&e, r, own, loose)).await {
                     Ok(Fill::Data(j)) => Fill::Data(escape(j)),
+                    Ok(Fill::Failed(_)) | Err(_) if loose => Fill::Browser,
                     Ok(f) => f,
                     Err(_) => Fill::Failed(StatusCode::GATEWAY_TIMEOUT),
                 }
@@ -741,7 +774,11 @@ async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bo
             .boxed()
         })
         .collect();
-    let fills = slots(&embed, i, data, deadline);
+    let mut fills = slots(&embed, i, data, deadline);
+    if page.told {
+        // (a form's query as `form_urlencoded` writes it: nothing in it needs an escape)
+        fills.insert(0, std::future::ready(Fill::Data(format!("\"{kept}\"").into())).boxed());
+    }
     let n = fills.len().max(1);
     if gz {
         return render_gzip(embed, i, fills, n, res).await;
@@ -943,11 +980,11 @@ fn with_own(mut h: HeaderMap, own: &HeaderMap) -> HeaderMap {
     h
 }
 
-/// The data for one placeholder; `own`: the static headers of its API.
-async fn fill(e: &EmbedLayer, r: PlaceholderRequest, own: HeaderMap) -> Fill {
+/// The data for one placeholder; `own`: the static headers of its API; `quiet`: a failure is not the page's.
+async fn fill(e: &EmbedLayer, r: PlaceholderRequest, own: HeaderMap, quiet: bool) -> Fill {
     let i = &e.0;
     let page_key = format!("{}:{}", r.page, r.resource);
-    if let Some(f) = i.resolvers.get(&page_key).or_else(|| i.resolvers.get(&r.resource)) {
+    if let Some(f) = e.resolver(&r.page, &r.resource) {
         return f(r).await.map_or(Fill::Browser, Fill::Data);
     }
     if i.skips.contains(&page_key) || i.skips.contains(&r.resource) {
@@ -959,7 +996,9 @@ async fn fill(e: &EmbedLayer, r: PlaceholderRequest, own: HeaderMap) -> Fill {
     let failed = |d: Result<Bytes, String>| match d {
         Ok(b) => Fill::Data(b),
         Err(reason) => {
-            (i.on_error)(&FillError { page: r.page.clone(), resource: r.resource.clone(), url: url.to_string(), reason });
+            if !quiet {
+                (i.on_error)(&FillError { page: r.page.clone(), resource: r.resource.clone(), url: url.to_string(), reason });
+            }
             Fill::Failed(StatusCode::BAD_GATEWAY)
         }
     };

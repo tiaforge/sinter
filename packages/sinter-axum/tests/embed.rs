@@ -719,3 +719,110 @@ async fn a_build_with_jobs_is_served_without_running_them() {
         assert_eq!(text(a.clone(), get_("/docs/sinter-compute.mjs.map")).await.2, "static file");
     }
 }
+
+/// a page that remembers `$url.account` and the array `$url.label` (`data-sn-remember`); `/api/messages` answers by the account
+fn remembers() -> EmbedLayerParts {
+    let dir = build(
+        "remember",
+        r#"{ "version": 3, "pages": [ { "file": "mail.html", "paths": ["/mail/", "/mail"], "arrays": ["label"],
+      "remember": { "cookie": "sn-url-mail", "params": ["account", "label"] }, "data": [
+        { "id": 1, "resource": "accounts", "src": ["/api/accounts"] },
+        { "id": 2, "resource": "messages", "src": ["/api/messages?account=", { "url": "account" }], "when": { "url": "account" } } ] } ] }"#,
+        &[(
+            "mail.html",
+            &format!(
+                r#"<!DOCTYPE html><html><head><title>ü</title>{MARK}</script><script src="/ask.js"></script><script type="application/json" data-sn="1"></script><script type="application/json" data-sn="2"></script></head><body></body></html>"#
+            ),
+        )],
+    );
+    let api = Router::new().route("/api/accounts", get(|| async { json("[1]".into()) })).route(
+        "/api/messages",
+        get(|q: axum::extract::RawQuery| async move {
+            let q = q.0.unwrap_or_default();
+            if q.contains("gone") {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+            if q.contains("slow") {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+            }
+            json(format!("\"{q}\"")).into_response()
+        }),
+    );
+    let errors = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = errors.clone();
+    (Embed::from_dir(dir).api(api).on_error(move |e| log.lock().unwrap().push(e.resource.clone())), errors)
+}
+type EmbedLayerParts = (Embed, std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+const MARK: &str = r#"<script type="application/json" data-sn-url>"#;
+
+fn slots(html: &str) -> Vec<&str> {
+    [MARK, r#"data-sn="1">"#, r#"data-sn="2">"#].map(|m| html.split_once(m).unwrap().1.split_once("</script>").unwrap().0).into()
+}
+
+fn with_cookie(uri: &str, kept: &str) -> Request<Body> {
+    Request::get(uri).header(header::COOKIE, format!("a=b; sn-url-mail={kept}; c=d")).body(Body::empty()).unwrap()
+}
+
+#[tokio::test]
+async fn a_page_at_its_url_without_a_query_is_filled_with_its_remembered_parameters() {
+    for stream in [true, false] {
+        let a = app(remembers().0.stream(stream).build().unwrap());
+        let (_, h, html) = text(a.clone(), with_cookie("/mail/", "account=%3C7&other=1&label=x&label=y")).await;
+        assert_eq!(h[header::VARY], "Cookie");
+        // only the page's own parameters; the page is told which
+        assert_eq!(slots(&html), [r#""account=%3C7&label=x&label=y""#, "[1]", r#""account=%3C7""#]);
+        assert!(html.starts_with(&format!("<!DOCTYPE html><html><head><title>ü</title>{MARK}\"acc")));
+        // none kept, or too long to be a view: the plain page, which is told so
+        for kept in ["", &format!("account={}", "x".repeat(2100))] {
+            assert_eq!(slots(&text(a.clone(), with_cookie("/mail/", kept)).await.2), [r#""""#, "[1]", ""]);
+        }
+        // a query is taken as it is written, and depends on no cookie
+        let (_, h, html) = text(a.clone(), with_cookie("/mail/?label=z", "account=7")).await;
+        assert!(!h.contains_key(header::VARY));
+        assert_eq!(slots(&html), [r#""""#, "[1]", ""]);
+        // HEAD says what GET does
+        let head = Request::head("/mail/").body(Body::empty()).unwrap();
+        assert_eq!(text(a.clone(), head).await.1[header::VARY], "Cookie");
+    }
+}
+
+#[tokio::test]
+async fn remembered_data_that_is_gone_or_slow_is_left_to_the_browser() {
+    for stream in [true, false] {
+        let (e, errors) = remembers();
+        let a = app(e.stream(stream).timeout(Duration::from_secs(5)).remember_timeout(Duration::from_millis(30)).build().unwrap());
+        let (status, _, html) = text(a.clone(), with_cookie("/mail/", "account=gone")).await;
+        assert_eq!((status, slots(&html)), (StatusCode::OK, vec![r#""account=gone""#, "[1]", ""]));
+        assert!(errors.lock().unwrap().is_empty());
+        let t = Instant::now();
+        assert_eq!(slots(&text(a.clone(), with_cookie("/mail/", "account=slow")).await.2), [r#""account=slow""#, "[1]", ""]);
+        assert!(t.elapsed() < Duration::from_millis(300));
+        // the same requests where the visitor's URL asks for them
+        let get = |uri: &str| Request::get(uri).body(Body::empty()).unwrap();
+        assert!(text(a.clone(), get("/mail/?account=gone")).await.2.contains("data-sn-failed"));
+        assert_eq!(*errors.lock().unwrap(), ["messages"]);
+        assert_eq!(slots(&text(a, get("/mail/?account=slow")).await.2), [r#""""#, "[1]", r#""account=slow""#]);
+        // the page's own limit, when that is shorter
+        let e = remembers().0.stream(stream).timeout(Duration::from_millis(100)).remember_timeout(Duration::from_secs(5));
+        assert_eq!(slots(&text(app(e.build().unwrap()), with_cookie("/mail/", "account=slow")).await.2)[2], "");
+    }
+}
+
+#[tokio::test]
+async fn data_that_does_not_depend_on_what_is_remembered_fails_the_page_as_before() {
+    let (e, errors) = remembers();
+    let down = Router::new().route("/api/accounts", get(|| async { StatusCode::INTERNAL_SERVER_ERROR }));
+    let a = app(e.api(down).build().unwrap());
+    assert!(text(a, with_cookie("/mail/", "account=7")).await.2.contains("data-sn-failed"));
+    assert_eq!(*errors.lock().unwrap(), ["accounts"]);
+}
+
+#[tokio::test]
+async fn gzip_tells_the_page_too() {
+    let a = app(remembers().0.gzip(true).build().unwrap());
+    let mut req = gzip_get("/mail/", "gzip");
+    req.headers_mut().insert(header::COOKIE, "sn-url-mail=account=7".parse().unwrap());
+    let (_, h, _, html) = gunzip(a.oneshot(req).await.unwrap()).await;
+    assert_eq!(h.get_all(header::VARY).iter().collect::<Vec<_>>(), ["Accept-Encoding", "Cookie"]);
+    assert_eq!(slots(&html), [r#""account=7""#, "[1]", r#""account=7""#]);
+}

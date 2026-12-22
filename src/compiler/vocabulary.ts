@@ -22,7 +22,7 @@ export const ATTRIBUTES: AttrDoc[] = [
   { name: 'early', value: 'off', doc: 'on a component\'s tag (a use): this use is left out of the early script and renders when the page module runs (build-time constants stay in the HTML); keeps the early script small' },
   { name: 'import', value: 'lazy packages, comma-separated', doc: 'loads packages of sinter({ lazy }) when the element is rendered (at takeover outside templates, when its branch or row first renders inside one), instead of on first call' },
   { name: 'wait', value: 'off', doc: 'on a box whose width follows its content (a flex item without a basis or width, a float) around a list over late data: what follows the box stays invisible while the list\'s first rows load (at most 3 s), so nothing shown moves when they widen it (builds, at the widths where it is so); off shows it, and SN529 says it moves' },
-  { name: 'preload', value: 'lazy packages, comma-separated', doc: 'the build preloads packages of sinter({ lazy }) with the page (<link rel="modulepreload" fetchpriority="low">): fetched with the page bundle, after what the page needs to start, run on first call or by data-sn-import' },
+  { name: 'preload', value: 'lazy packages, comma-separated', doc: 'the build preloads packages of sinter({ lazy }) with the page (<link rel="modulepreload" fetchpriority="low">)⟪FULL⟫: fetched with the page bundle, after what the page needs to start, run on first call or by data-sn-import⟪SHORT⟫⟪END⟫' },
   { name: 'ref', value: 'name', doc: 'in a component\'s markup: the element its script reads as this.refs.<name>, typed by its tag' },
   { name: 'emits', value: 'events type', doc: 'on the <template data-sn-props>: the events emit() sends and their detail types, e.g. { select: Article }' },
   { name: 'model', value: 'state path | $url.<param>', doc: 'two-way binding for form controls; on $url, the URL follows (a history entry; typing at each pause), and a <select multiple> or a checkbox with a value makes the parameter a list' },
@@ -51,6 +51,7 @@ export const ATTRIBUTES: AttrDoc[] = [
   { name: 'retry', value: 'retry policy name', doc: 'sends the request again (with data-sn-call: each request ctx.request sends) as that policy of configure({ retry }) says (after a network error, a 5xx, a 429), with an Idempotency-Key; without it a write is sent once' },
   { name: 'write-through', value: 'off', doc: 'turns write-through off for this mutation: its response is not applied to the resources it is about' },
   { name: 'path', value: 'URL patterns /a/:b …', doc: 'on <html>: the path shapes this page is served for; `:name` segments appear read-only in $url' },
+  { name: 'remember', value: '$url parameters', doc: 'on <html>: the page opened without a query has these parameters as the visitor left them⟪FULL⟫, e.g. "folder account" (a cookie, which a server that fills the page\'s data reads too)⟪SHORT⟫⟪END⟫' },
   { name: 'resource', value: 'resource name', doc: 'on <script type="application/json"> in <head>: initial data for a resource' },
 ];
 

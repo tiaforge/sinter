@@ -733,7 +733,7 @@ export function prefetchParts(cx: Compiler): PrefetchParts | null {
   const arrays = urlArrays(cx);
   // a page that needs a session: a signed-out visitor is sent on from it, so its data is not requested ahead
   const g = cx.guard ? { t: cx.guard.t, ...(cx.guard.f != null ? { f: fn(cx.fns[cx.guard.f]!) } : {}) } : null;
-  return { path: cx.pathList, res, fns, helpers: cx.opts.helpers.names.filter(calls), namespaces, uses: [...puses].sort(), ...(arrays.length ? { a: arrays } : {}), ...(g ? { g } : {}) };
+  return { path: cx.pathList, res, fns, helpers: cx.opts.helpers.names.filter(calls), namespaces, uses: [...puses].sort(), ...(arrays.length ? { a: arrays } : {}), ...(cx.remember ? { m: [cx.remember.cookie, cx.remember.names.join(' ')] as [string, string] } : {}), ...(g ? { g } : {}) };
 }
 
 /**

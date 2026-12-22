@@ -81,6 +81,38 @@ public static class SinterUrl
         return o;
     }
 
+    /// <summary>A longer view is not kept, nor read (<c>REMEMBER_MAX</c> in src/runtime/remember.ts).</summary>
+    private const int RememberMax = 2048;
+
+    /// <summary>
+    /// The parameters a page remembers (<c>data-sn-remember</c>), of the request's cookie <paramref name="name"/>, as a query
+    /// without its <c>?</c>; empty for none: <c>recall</c> in src/runtime/remember.ts.
+    /// </summary>
+    internal static string Recall(IEnumerable<string?> cookies, string name, IReadOnlyList<string> names)
+    {
+        foreach (var header in cookies)
+            foreach (var part in (header ?? "").Split(';'))
+            {
+                var c = part.Trim();
+                if (!c.StartsWith(name, StringComparison.Ordinal) || c.Length == name.Length || c[name.Length] != '=') continue;
+                var v = c[(name.Length + 1)..];
+                if (v.Length > RememberMax) return "";
+                var q = ParseForm(v).ToList();
+                var o = new StringBuilder();
+                foreach (var n in names)
+                    foreach (var (k, x) in q)
+                    {
+                        if (k != n) continue;
+                        if (o.Length > 0) o.Append('&');
+                        FormEncode(o, k);
+                        o.Append('=');
+                        FormEncode(o, x);
+                    }
+                return o.ToString();
+            }
+        return "";
+    }
+
     private static bool BadKey(string k) => k is "constructor" or "__proto__" or "prototype";
 
     /// <summary>

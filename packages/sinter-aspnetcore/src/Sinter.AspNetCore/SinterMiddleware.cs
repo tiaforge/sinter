@@ -146,8 +146,14 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         res.StatusCode = StatusCodes.Status200OK;
         res.ContentType = "text/html; charset=utf-8";
         res.Headers.CacheControl = o.CacheControl;
+        // what the page shows at its URL without a query is the visitor's, by the cookie
+        var remember = ctx.Request.QueryString.Value is null or "" or "?" ? page.Remember : null;
+        if (remember is not null) res.Headers.Append(HeaderNames.Vary, "Cookie");
         if (head) return;
-        var p = SinterUrl.UrlParams(ctx.Request.Path.Value ?? "/", ctx.Request.QueryString.Value, page.Paths, page.Arrays);
+        // `data-sn-remember`: the page is filled as if its URL had the parameters the cookie holds, and told so
+        var kept = remember is null ? "" : SinterUrl.Recall(ctx.Request.Headers.Cookie, remember.Cookie, remember.Params);
+        var plain = SinterUrl.UrlParams(ctx.Request.Path.Value ?? "/", ctx.Request.QueryString.Value, page.Paths, page.Arrays);
+        var p = kept.Length == 0 ? plain : SinterUrl.UrlParams(ctx.Request.Path.Value ?? "/", kept, page.Paths, page.Arrays);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
         using var deadline = new CancellationTokenSource(o.Timeout);
         using var both = CancellationTokenSource.CreateLinkedTokenSource(cts.Token, deadline.Token);
@@ -155,11 +161,16 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         var placeholders = page.Placeholders;
         var requests = new PlaceholderRequest[placeholders.Length];
         var data = new Task<Fill>[placeholders.Length];
+        // what each request runs in, which a page that goes on without one still waits for before it lets the request go
+        var running = new Task<Fill>[placeholders.Length];
         for (var i = 0; i < placeholders.Length; i++)
         {
             var s = placeholders[i];
-            requests[i] = new PlaceholderRequest(ctx, page.File, s.Resource, SinterEngine.DescribedUrl(s, p), p, both.Token, s.Headers);
-            data[i] = engine.FillAsync(requests[i]);
+            var url = SinterEngine.DescribedUrl(s, p);
+            var loose = kept.Length > 0 && engine.DependsOnRemembered(page, s, url, plain);
+            requests[i] = new PlaceholderRequest(ctx, page.File, s.Resource, url, p, both.Token, s.Headers);
+            running[i] = engine.FillAsync(requests[i], quiet: loose);
+            data[i] = loose ? engine.Loose(running[i]) : running[i];
         }
         // the page's jobs, each once its resources are in: in document order with the data
         var fills = data;
@@ -174,16 +185,16 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         }
         try
         {
-            if (o.Stream) await Stream(ctx, page, fills, started, deadline).ConfigureAwait(false);
-            else await Whole(ctx, page, fills, started, deadline).ConfigureAwait(false);
+            if (o.Stream) await Stream(ctx, page, kept, fills, started, deadline).ConfigureAwait(false);
+            else await Whole(ctx, page, kept, fills, started, deadline).ConfigureAwait(false);
         }
         finally
         {
             // the page is out (or ended early): stop whatever is still fetching
             await cts.CancelAsync().ConfigureAwait(false);
-            for (var i = 0; i < data.Length; i++)
+            for (var i = 0; i < running.Length; i++)
             {
-                var fill = data[i];
+                var fill = running[i];
                 var r = requests[i];
                 if (fill.IsCompleted) await r.DisposeAsync().ConfigureAwait(false);
                 else _ = fill.ContinueWith(static (_, x) => ((PlaceholderRequest)x!).DisposeAsync(), r, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -213,15 +224,27 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
         return late;
     }
 
+    /// <summary>The page up to its first placeholder; one that remembers parameters with those it is filled for (a form's query: nothing in it needs an escape).</summary>
+    private static void WriteFirst(IBufferWriter<byte> w, Page page, string kept)
+    {
+        var first = page.Parts[0].AsSpan();
+        if (page.Told < 0) { w.Write(first); return; }
+        w.Write(first[..page.Told]);
+        w.Write("\""u8);
+        w.Write(System.Text.Encoding.ASCII.GetBytes(kept));
+        w.Write("\""u8);
+        w.Write(first[page.Told..]);
+    }
+
     /// <summary>
     /// The head up to the first placeholder at once; the rest as the data comes in, in order. A failed
     /// placeholder ends the page there: still in the head, inside that placeholder's <c>&lt;script&gt;</c>.
     /// </summary>
-    private async Task Stream(HttpContext ctx, Page page, Task<Fill>[] fills, long started, CancellationTokenSource deadline)
+    private async Task Stream(HttpContext ctx, Page page, string kept, Task<Fill>[] fills, long started, CancellationTokenSource deadline)
     {
         ctx.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
         var w = ctx.Response.BodyWriter;
-        w.Write(page.Parts[0]);
+        WriteFirst(w, page, kept);
         // what is written goes out when the next placeholder's data is not in yet: what is ready is sent
         // together (one write, and with compression one flush), and nothing waits behind data still to come
         if (fills.Length > 0 && !fills[0].IsCompleted) await w.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
@@ -241,7 +264,7 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
     }
 
     /// <summary>In one piece: the response waits for the data, and a failure is its status.</summary>
-    private async Task Whole(HttpContext ctx, Page page, Task<Fill>[] fills, long started, CancellationTokenSource deadline)
+    private async Task Whole(HttpContext ctx, Page page, string kept, Task<Fill>[] fills, long started, CancellationTokenSource deadline)
     {
         var done = new Fill[fills.Length];
         for (var i = 0; i < fills.Length; i++) done[i] = await Wait(fills[i], started, page.Slots[i] < 0, deadline).ConfigureAwait(false);
@@ -253,8 +276,8 @@ internal sealed class SinterMiddleware(RequestDelegate next, SinterEngine engine
             await ctx.Response.Body.WriteAsync(engine.ErrorDocument, ctx.RequestAborted).ConfigureAwait(false);
             return;
         }
-        var out_ = new ArrayBufferWriter<byte>(page.Length + done.Sum(f => f.Data.Length) + 64);
-        out_.Write(page.Parts[0]);
+        var out_ = new ArrayBufferWriter<byte>(page.Length + done.Sum(f => f.Data.Length) + kept.Length + 64);
+        WriteFirst(out_, page, kept);
         for (var i = 0; i < done.Length; i++)
         {
             if (done[i].What == Fill.Kind.Data) SinterUrl.WriteEscaped(out_, done[i].Data.Span);

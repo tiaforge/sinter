@@ -792,7 +792,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** build: the text families of each bundled stylesheet's faces without `font-display` (`textFamilies`), by its file */
   const textOf = new Map<string, Promise<Set<string>>>();
   /** build: each page's embedded-data placeholders and the paths it answers at, by file */
-  const embedPages = new Map<string, { file: string; paths: string[]; arrays?: string[]; data: EmbedSlot[]; compute?: ComputeCall[] }>();
+  const embedPages = new Map<string, { file: string; paths: string[]; arrays?: string[]; data: EmbedSlot[]; compute?: ComputeCall[]; remember?: { cookie: string; params: string[] } }>();
   /** origins of resources that could have been requested early, not listed in `origins` (reported once per build) */
   const unlisted = new Set<string>();
   const earlyFiles = new Map<string, { code: string; modules: Record<string, { renderedLength: number }> }>();
@@ -2026,7 +2026,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       invalidate(`${COMPONENT_CSS}${x.name}.css`);
     }
     if (out.early) setModule(`${EARLY}${rel}.js`, out.early, out.earlyMap);
-    if (!dev && out.embed.length) embedPages.set(rel, { file: pageFile(rel, resolved?.base ?? '/', out.path), paths: pagePaths(rel, resolved?.base ?? '/', out.path), ...(out.urlArrays ? { arrays: out.urlArrays } : {}), data: out.embed, ...(out.compute ? { compute: out.compute } : {}) });
+    if (!dev && out.embed.length) embedPages.set(rel, { file: pageFile(rel, resolved?.base ?? '/', out.path), paths: pagePaths(rel, resolved?.base ?? '/', out.path), ...(out.urlArrays ? { arrays: out.urlArrays } : {}), ...(out.remember ? { remember: out.remember } : {}), data: out.embed, ...(out.compute ? { compute: out.compute } : {}) });
     else embedPages.delete(rel);
     if (out.module.includes(`/transition';`)) holdPages.add(rel); else holdPages.delete(rel);
     if (out.contentNs) pageNs.set(rel, out.contentNs);
@@ -2444,7 +2444,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           if (n === undefined) jobs.set(k, (n = jobList.push(c) - 1));
           return n;
         };
-        const pages = [...embedPages].sort(([a], [b]) => a.localeCompare(b)).map(([rel, p]) => ({ file: p.file, paths: under(rel, p.paths), ...(p.arrays ? { arrays: p.arrays } : {}), data: p.data,
+        const pages = [...embedPages].sort(([a], [b]) => a.localeCompare(b)).map(([rel, p]) => ({ file: p.file, paths: under(rel, p.paths), ...(p.arrays ? { arrays: p.arrays } : {}), ...(p.remember ? { remember: p.remember } : {}), data: p.data,
           ...(p.compute?.length ? { compute: p.compute.map((c) => ({ id: c.id, fn: fnOf(c), needs: c.needs.map((x) => x.resource) })) } : {}) }));
         if (jobList.length) {
           for (const [rel, p] of [...embedPages].sort(([a], [b]) => a.localeCompare(b))) if (p.compute?.length) r.logger.info(`sinter: ${rel}: the server runs ${p.compute.map((c) => `${c.text} (data-sn="${c.id}")`).join(', ')} (docs/compute.md)`);
@@ -2470,7 +2470,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         }
         // a server picks the language at a fixed unprefixed URL too (`/about/`, `/`), where a host serves the chooser file
         if (locales && b.startsWith('/')) for (const s of sourceEntries()) { const u = pageUrl(relOf(s), b, describeSource(s).path); if (u) routes.push({ from: u, to: u, status: 200, file: chooserFile(relOf(s)), choose: true }); }
-        this.emitFile({ type: 'asset', fileName: EMBED_FILE, source: JSON.stringify({ version: 2, ...(jobList.length ? { compute: { module: COMPUTE_FILE, worker: COMPUTE_WORKER_FILE } } : {}), pages, ...(routes.length ? { routes } : {}), ...(locales ? { locales: manifestLocales(locales, b) } : {}), ...(Object.keys(origins).length ? { origins } : {}) }, null, 2) + '\n' });
+        this.emitFile({ type: 'asset', fileName: EMBED_FILE, source: JSON.stringify({ version: pages.some((p) => p.remember) ? 3 : 2, ...(jobList.length ? { compute: { module: COMPUTE_FILE, worker: COMPUTE_WORKER_FILE } } : {}), pages, ...(routes.length ? { routes } : {}), ...(locales ? { locales: manifestLocales(locales, b) } : {}), ...(Object.keys(origins).length ? { origins } : {}) }, null, 2) + '\n' });
         // the same placeholders as types, for `embed<Build>()` from `@tiaforge-ui/sinter/server`: a name no placeholder has, or a
         // placeholder whose request the build cannot describe left without an entry, is a type error in the server's code
         this.emitFile({ type: 'asset', fileName: EMBED_TYPES, source: embedTypes(pages) });
@@ -3088,9 +3088,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         const mark = `<!--${headMark}-->`, found = html.indexOf(mark), at = found < 0 ? -1 : found + /^\s*/.exec(html.slice(found + mark.length))![0].length;
         if (found >= 0) html = html.slice(0, found) + html.slice(found + mark.length);
         const keep = !early && tapPages.has(rel) ? tapsFile : null;
-        if (!early && !own && !inline && !keep && !dfile) return html;
+        if (!early && !own && !inline && !keep && !dfile && !embedPages.get(rel)?.remember) return html;
         // a page in one language: the messages its app modules call, before any script that reads them
         const tags: string[] = inline ? [inline] : [];
+        // the remembered parameters the server gave the page's data (`remember`): before the first script, which reads them
+        if (embedPages.get(rel)?.remember) tags.push('<script type="application/json" data-sn-url></script>');
         // the page's requests, first (`ask`, early.ts): it asks for the draw file too
         const afile = early ? askFiles.get(rel) : undefined;
         const draw = dfile ? `<script async fetchpriority="high" src="${attr(base + dfile)}"></script>` : '';

@@ -313,6 +313,21 @@ Two things to know:
 For the browser-side cache that works without a server, see `cache` on a resource in
 docs/resources.md.
 
+### Remembered parameters
+
+A page with [`data-sn-remember`](navigation.md#remembered-parameters) opened at its URL without a query is filled as if
+the URL had the parameters its cookie holds, and the server says in the page which they were
+(`<script type="application/json" data-sn-url>`, before the scripts), so the page shows what its data is of.
+
+- Data that depends on them (its request differs from the plain URL's, or a resolver fetches it) never fails the page:
+  when it cannot be fetched, or is not in after 200 ms (`rememberTimeout`, `.remember_timeout`, `RememberTimeout`),
+  the placeholder is left empty and the browser requests it. An account that is gone is then
+  [forgotten](navigation.md#remembered-parameters). A failure of any other data ends the page, as before.
+- The response has `Vary: Cookie`. A URL with a query does not read the cookie.
+- A resolver gets the parameters as the page has them (`params`), not in the request's URL.
+- The manifest names the page's cookie and parameters (`remember`), and has `version: 3` if any page has them; a layer
+  from before 2026-12-22 refuses that version rather than fill the page for the wrong URL.
+
 ### Helpers the server runs
 
 A let that calls a helper of a [lazy package](lazy.md#helpers-that-wait) waits for the package, so it is not in the

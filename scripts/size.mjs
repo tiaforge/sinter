@@ -98,6 +98,7 @@ const entries = {
   location: `export { default } from '${dist}/location.js';`,
   typing: `export { default } from '${dist}/typing.js';`,
   'query-links': `export { default } from '${dist}/query-links.js';`,
+  remember: `export { default } from '${dist}/remember.js';`,
   navigate: `export { default } from '${dist}/navigate.js';`,
   // the stub every page that swaps carries; the rest, loaded when a navigation needs it
   swap: `export { swap } from '${dist}/swap.js';`,

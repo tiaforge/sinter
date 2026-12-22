@@ -134,6 +134,7 @@ Pages are sent with `Cache-Control: private, no-cache`, so a shared cache never 
 | Option | Default |
 | --- | --- |
 | `.timeout(Duration)`: how long a page waits for all its data | 500 ms |
+| `.remember_timeout(Duration)`: how long a page opened with its [remembered parameters](https://github.com/tiaforge/sinter/blob/main/docs/first-paint.md#remembered-parameters) (`data-sn-remember`) waits for the data that depends on them, at most `.timeout`; then, or when it fails, the browser requests it | 200 ms |
 | `.forward([headers])`: the page request's headers passed on to `.api` and `.upstream` | `Cookie`, `Authorization`, `Accept-Language` |
 | `.max_bytes(n)`: the largest response put into a page | 2 MiB |
 | `.stream(false)`: send each page in one piece instead of head first; a failure is then a real `502` (`504` on the time limit) | head first |

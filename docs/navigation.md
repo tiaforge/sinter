@@ -236,6 +236,42 @@ rules, and no other pause.
   bound as a list in one place and one value in another is SN210.
 - Browsers refuse history calls made too often (Safari throws): sinter keeps `$url` and warns in dev.
 
+## Remembered parameters
+
+A mail page keeps its account and folder in the URL, so that Back, reload and a shared link show the same. Its plain
+URL (`/mail/`, a bookmark, a link in the menu) says nothing about them. Name them on `<html>`, and the page opens
+there as the visitor left it:
+
+```html
+<html lang="en" data-sn-remember="account folder">
+```
+
+- **What is kept.** The named query parameters that the page has, in a cookie of this page (`sn-url-mail`, `Path=/`,
+  a year, `SameSite=Lax`), saved whenever one changes. The page is the same in every language, and on every path of
+  its `data-sn-path`; a tenant's ([axes](static-pages.md#a-site-per-tenant-axes)) is its own. A view over 2,048
+  characters is not kept. The cookie goes with every request of the site, so remember a few short values; it is for a
+  view, not for anything secret. If your cookie banner lists cookies, list it.
+- **When it applies.** Only where the URL has no query. `/mail/?message=5` is taken as it is written, and leaves what is
+  kept alone. Otherwise the page's first script puts the parameters into the address bar, in the same history entry,
+  before anything reads `$url`: requests and the first frame are those of the full URL.
+- **Clearing one.** `$url.folder = null` takes it out of the URL and the cookie. So does the page's own plain link
+  (`<a href="/mail/">` on `/mail/`): it shows the plain page.
+- **When it is gone.** If the page opened with what it remembered and a resource that reads one of the parameters is
+  refused (a 4xx such as the 404 of a deleted account; not 401, 408, 425 or 429), the page takes them out of the URL and
+  the cookie and loads what the plain URL shows. The visitor sees no error; request middleware and error reporting still
+  see the failed request. State your page copied from `$url` is not reset, so read `$url` itself. Where the visitor's
+  own URL names something that is gone, the error stays.
+- **With embedded data.** The server layers read the cookie too, and fill the page as if its URL had the parameters
+  ([the details](first-paint.md#remembered-parameters)). Update the layer with sinter: an older one refuses the build.
+- **Next-page data** for a link to the plain URL is requested for the remembered one.
+
+`data-sn-remember` goes on `<html>` or a layout's tag (elsewhere SN102). A name that is part of the page's path, or that
+the page never reads, is SN401. For a value that is not in the URL, use
+[`data-sn-persist`](attributes.md), which keeps it in `localStorage`, where no server sees it.
+
+If the app has a [`src/sinter.early.ts`](first-paint.md#your-own-early-code), it may run before the URL has the
+parameters: do not read `location.search` there.
+
 ## Same-page links
 
 A plain click on a link to the page itself that changes only query parameters the page reads stays

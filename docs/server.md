@@ -177,6 +177,7 @@ another.
 | `api`: the in-process API | the handler given to `wrap` (or `next`) |
 | `upstream`, `origins` | none |
 | `timeout`: how long a page waits for all its data, in ms | 500 |
+| `rememberTimeout`: how long a page opened with its [remembered parameters](first-paint.md#remembered-parameters) waits for the data that depends on them, in ms, at most `timeout`; then the browser requests it | 200 |
 | `forward`: the page request's headers passed on to `api` and `upstream` | `cookie`, `authorization`, `accept-language` |
 | `maxBytes`: the largest response put into a page | 2 MiB |
 | `stream: false`: send each page in one piece; a failure is then a real `502` (`504` on the time limit) | head first |
@@ -265,6 +266,10 @@ in-process and use neither. Bun's and Deno's `fetch` are native and need nothing
   such a domain (by its `Host`) whose first path segment is one of that tenant's folder's (`de`, `about`,
   `sitemap.xml`; `/` too) is the folder's: its pages, its redirects (to the domain's URLs) and, passed on, its files.
   Any other path on the domain, the shared assets and your API, is the site's. One server serves every domain.
+- **Remembered parameters** (`data-sn-remember`): at a page's URL without a query, it reads the page's cookie and fills
+  the page for the parameters in it ([details](first-paint.md#remembered-parameters)). Data that depends on them is left
+  to the browser when it fails or is slow, and is not reported to `onError`. In a resolver, read `params`, not the
+  request's URL.
 - **No data is not a failure:** a resolver's `null`, a skip, or a `when` that doesn't hold leaves the placeholder
   empty, and the browser requests that data itself.
 - **What it never does:** fetch a URL whose host comes from the page's URL, or serve `sinter-embed.json`,

@@ -286,7 +286,7 @@ public sealed class EmbedTests
         var none = Path.Combine(Path.GetTempPath(), "sinter-aspnetcore-none");
         Assert.Contains("sinter-embed.json", (await Assert.ThrowsAsync<SinterException>(() => App(Api.Minimal, o => o.Dir = none))).Message);
         dir = Build("v1", """{ "version": 1, "pages": [] }""");
-        Assert.Contains("version 1 (this package reads version 2", (await Assert.ThrowsAsync<SinterException>(() => App(Api.Minimal, o => o.Dir = dir))).Message);
+        Assert.Contains("version 1 (this package reads versions 2 and 3", (await Assert.ThrowsAsync<SinterException>(() => App(Api.Minimal, o => o.Dir = dir))).Message);
     }
 
     [Fact]

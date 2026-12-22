@@ -82,7 +82,7 @@ hand. Nothing of the layout is left at run time.
   ```
 
 - The tag's attributes go onto `<html>`. A plain one (`lang`, `dir`, `data-theme`) replaces the
-  layout's, which is its default; `class` is joined. `data-sn-path`, `data-sn-prefetch` and
+  layout's, which is its default; `class` is joined. `data-sn-path`, `data-sn-remember`, `data-sn-prefetch` and
   `data-sn-class`, `-attr`, `-style` go onto `<html>` in the page's scope.
 - The tag's handlers are the page's `<body>` handlers, as before layouts: they go onto the layout's
   `<body>`, in the page's scope, ahead of the layout's own handlers there. They take DOM events and

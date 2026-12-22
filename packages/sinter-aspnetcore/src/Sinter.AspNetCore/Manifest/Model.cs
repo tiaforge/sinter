@@ -5,7 +5,7 @@ using System.ComponentModel;
 
 namespace Sinter.AspNetCore.Manifest;
 
-/// <summary>A build's <c>sinter-embed.json</c> (version 2).</summary>
+/// <summary>A build's <c>sinter-embed.json</c> (version 2, or 3 where a page remembers parameters).</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class SinterManifest(ManifestPage[] pages, ManifestRoute[] routes, ManifestLocales? locales, IReadOnlyDictionary<string, ManifestOrigin>? origins = null, ManifestCompute? compute = null)
 {
@@ -53,9 +53,19 @@ public sealed class ManifestOrigin(string folder, string[] top)
     public string[] Top { get; } = top;
 }
 
+/// <summary><c>data-sn-remember</c>: the <c>$url</c> parameters a page opens with again, at its URL without a query, and the cookie that holds them.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public sealed class ManifestRemember(string cookie, string[] @params)
+{
+    /// <summary>The cookie's name.</summary>
+    public string Cookie { get; } = cookie;
+    /// <summary>The parameters' names.</summary>
+    public string[] Params { get; } = @params;
+}
+
 /// <summary>A page: its HTML file relative to the build's output, the paths it answers at, its placeholders.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public sealed class ManifestPage(string file, string[] paths, ManifestPlaceholder[] data, string[]? arrays = null, ManifestJob[]? compute = null)
+public sealed class ManifestPage(string file, string[] paths, ManifestPlaceholder[] data, string[]? arrays = null, ManifestJob[]? compute = null, ManifestRemember? remember = null)
 {
     /// <summary>Its array parameters: <c>$url</c> values read as lists (repeated keys).</summary>
     public string[] Arrays { get; } = arrays ?? [];
@@ -67,6 +77,8 @@ public sealed class ManifestPage(string file, string[] paths, ManifestPlaceholde
     public ManifestPlaceholder[] Data { get; } = data;
     /// <summary>Its helper calls a server runs, each with a placeholder of its own.</summary>
     public ManifestJob[] Compute { get; } = compute ?? [];
+    /// <summary>The parameters it remembers; null for none.</summary>
+    public ManifestRemember? Remember { get; } = remember;
 }
 
 /// <summary>One placeholder: <c>&lt;script type="application/json" data-sn="{id}"&gt;&lt;/script&gt;</c> in the page's head.</summary>

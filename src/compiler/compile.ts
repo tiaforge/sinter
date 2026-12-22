@@ -26,7 +26,7 @@ import { renderOn } from './route-switches.js';
 import { report, tag, swapScripts, loadEffects } from './positions.js';
 import { isLayoutFile, mergeLayout, expandComponents, emptyStates, strayAndRepeated, accessible, canonical, checkHead, coexistingIds, componentIds, duplicateIds, rootMarked } from './expand.js';
 import { slotsPlaced, finishTreeFills, defRootBindings, finishChoices, touchMark } from './instances.js';
-import { pathPatterns, declare, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls } from './walk.js';
+import { pathPatterns, remembered, declare, walkChildren, resolveSources, runTargets, runCycles, devBinding, sourcesOf, urlFn, repeatCalls } from './walk.js';
 import { pagesOf, pageLocale, fileUses, ownLang, contentNs } from './declarations.js';
 import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, constantSources, placeFolded, helperCalls } from './prerender.js';
 import { expandConstants, siteKey, prefold, minify, snapshot, layoutOptions, layoutAnswers, spaceAnswers, imageContext, fixedState } from './second-pass.js';
@@ -36,6 +36,7 @@ import { applyAliases } from './aliases.js';
 import { earlyParts, prefetchParts } from './early-parts.js';
 import { planSpace } from './space.js';
 import { EARLY_FORMATTERS, isContentNsModule } from './markup-names.js';
+import { strs } from './ir-pieces.js';
 import { parsedDocument } from './parse-caches.js';
 import { MARKS } from './node-marks.js';
 import { landingOf } from './component-uses.js';
@@ -503,6 +504,8 @@ export class Compiler {
   guard: NonNullable<IR['si']> | null = null;
   /** `<html data-sn-swap="off">`: links to this page load it */
   swapOff = false;
+  /** `<html data-sn-remember>`: the `$url` parameters the page opens with again, and their cookie (walk.ts `remembered`) */
+  remember: { cookie: string; names: string[]; value: string } | null = null;
   /** the kept elements (`data-sn-permanent`) and their names */
   readonly permanentEls: P5Element[] = [];
   readonly permanentNames: string[] = [];
@@ -740,6 +743,7 @@ export class Compiler {
     declare(this, doc);
     const paths = pathPatterns(this, doc);
     this.pathList = paths;
+    this.remember = remembered(this, doc, paths);
     const second = isSecondPass(this.opts);
     // builds: the page's definitions from the build's units, before anything is numbered (`units.ts`); in a second pass
     // (whose numbers ship) a unit of its own, held whole and given back after the page's output is copied (stage5-a1.md)
@@ -1041,9 +1045,25 @@ export class Compiler {
     if (!this.features.has('cache') && this.resources.some((r) => !r.call && !r.each && r.body == null && !r.fx && r.data == null && r.paginate?.mode !== 'append')) this.features.add('back');
     const reads = urlReads(this, ir, paths), own = ownPaths(this, paths);
     if (reads) checkDroppedQuery(this, reads, paths);
+    // a remembered parameter the page does not use (its bindings and resources, or a handler's code): a typo, or one it no longer has
+    if (this.remember) {
+      const used = new Set<string>(), html = doc.childNodes.find((c): c is P5Element => isElement(c) && c.tagName === 'html')!;
+      let whole = false;
+      eachPath(ir, (p) => { if (p === '$url' || /^\$url\.[*#~{]/.test(p + '')) whole = true; else if (typeof p === 'string' && p.startsWith('$url.')) used.add(p.slice(5).split('.')[0]!); }, () => {});
+      for (const c of this.fns) for (const m of c.matchAll(/\$url\b(?:\??\.([\w$]+))?/g)) if (m[1]) used.add(m[1]); else whole = true;
+      const query = [...used].filter((n) => !paths.some((p) => p.split('/').includes(`:${n}`))).sort();
+      if (!whole) for (const n of this.remember.names) if (!used.has(n)) report(this, html, 'data-sn-remember', 'SN401', `the page never reads \`$url.${n}\`, so there is nothing of it to remember; it reads ${query.map((x) => `\`${x}\``).join(', ') || 'no query parameter'}`, this.remember.value.indexOf(n));
+    }
     // `navigate()` may go to this page with another query too: the build cannot see where, so it loads the module
     const navigates = this.fns.some((c) => c.includes('$f.navigate('));
     if (reads && !hasBase(doc) && (navigates || seesSameLink(this, own))) { ir.urlReads = reads; this.features.add('query-links'); this.features.add('location'); }
+    // the parameters the page remembers: kept, and forgotten, by the page module, which writes the URL (location.ts)
+    if (this.remember && !isStatic) {
+      const { cookie, names } = this.remember, own = (d: string) => d === '$url' || names.some((n) => d === `$url.${n}` || d.startsWith(`$url.${n}.`));
+      ir.rm = [cookie, names.join(' '), this.resources.filter((r) => !r.fx && strs(r.deps).some(own)).map((r) => r.name)];
+      this.features.add('remember');
+      this.features.add('location');
+    }
     // dev builds: text formatted in `<html lang>`, which the dev module checks against the app's locale (warning 35)
     if (this.opts.dev && this.langFolded && ownLang(this)) ir.lf = ownLang(this);
     fileJson(this, early);
@@ -1058,7 +1078,7 @@ export class Compiler {
       ir, fns: this.fns,
       ...(this.opts.prerender ? { fixedState: fixedState(this) } : {}),
       ...(this.opts.sourcemap ? { sources: sourcesOf(this, this.fns) } : {}),
-      features: [...(this.opts.dev ? ['dev'] : []), ...['sse', 'optimistic', 'paginate', 'persist', 'cache', 'back', 'versions', 'refresh', 'for', 'options', 'keys', 'write-through', 'fields', 'form', 'select', 'location', 'typing', 'query-links', 'navigate', 'call', 'debounce', 'confirm', 'models', 'transition', 'components', 'nested', 'lets', 'signed-in'].filter((f) => this.features.has(f))],
+      features: [...(this.opts.dev ? ['dev'] : []), ...['sse', 'optimistic', 'paginate', 'persist', 'cache', 'back', 'versions', 'refresh', 'for', 'options', 'keys', 'write-through', 'fields', 'form', 'select', 'location', 'typing', 'query-links', 'remember', 'navigate', 'call', 'debounce', 'confirm', 'models', 'transition', 'components', 'nested', 'lets', 'signed-in'].filter((f) => this.features.has(f))],
       helpers: { user, builtin }, namespaces, calls: [...this.calls].sort(),
       diagnostics: this.diagnostics, files: [...this.files].sort(), ...(this.fileGlobs.length ? { globs: this.fileGlobs } : {}), ...(this.pagesOut ? { pages: this.pagesOut } : {}), ...(this.axesOut.length && (this.opts.axes?.length ?? 0) < this.axisDecls.length ? { axes: this.axesOut } : {}), ...(Object.values(this.opts.contentNs ?? {}).some((x) => x.export && this.opts.perCollections?.has(x.export)) ? { contentNs: contentNs(this) } : {}),
       ...(this.check ? { check: this.check } : {}),
@@ -1070,6 +1090,7 @@ export class Compiler {
       ...(this.remoteUsed ? { remote: this.opts.remoteImages!, remoteWidths: [...this.remoteWidths].sort((a, b) => a - b) } : {}),
       prefetch: this.prefetchOff ? null : prefetchParts(this),
       embed: embedSlots(this),
+      ...(this.remember && !isStatic ? { remember: { cookie: this.remember.cookie, params: this.remember.names } } : {}),
       ...(jobs.length ? { compute: jobs.map(({ id, helper, module, export: e, needs, args, text }) => ({ id, helper, module, export: e, needs, args, text })) } : {}),
       ...(this.prefetchOff ? { prefetchOff: true as const } : {}),
       ...((effect) => (effect ? { loadEffect: effect } : {}))(loadEffects(this, ir, doc)),

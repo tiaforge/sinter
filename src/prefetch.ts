@@ -16,8 +16,10 @@ import { type Ahead, type Asked, aim } from './ahead.js';
 import { SWAP } from './runtime/flags.js';
 import { readUrl, segments, segsMatch } from './runtime/url.js';
 import type { lists } from './runtime/lists.js';
+import type { recall } from './runtime/remember.js';
 
 export { lists } from './runtime/lists.js';
+export { recall } from './runtime/remember.js';
 /** what the prefetch module's URL functions call (compile.ts `requestUrl`), each imported only where one does */
 export { $hq, $hv, $href, $rq, withParams } from './runtime/url.js';
 export { toPage } from './runtime/pages.js';
@@ -35,6 +37,8 @@ export interface PrefetchPage {
   f: Array<(s: any) => any>;
   /** the page's array parameters (`IR.urlArrays`), read as lists */
   a?: string[];
+  /** `data-sn-remember`: its cookie and the parameters, which a link without a query opens the page with */
+  c?: [cookie: string, names: string];
   /** `data-sn-signed-in`: its API's token storage (`l`ocal or `s`ession, key) and condition (`f`): signed out, the visitor is sent on, so nothing is requested */
   g?: { t: { s: 'l' | 's'; k: string }; f?: number };
 }
@@ -48,8 +52,8 @@ export const FRESH = 5000;
 
 const keyOf = (url: string, select?: string | null, total?: string | null) => PREFETCH_PREFIX + JSON.stringify([url, select, total]);
 
-/** `l`: `lists`, passed by an app with a page that has array parameters (others carry none of it) */
-export function prefetch(pages: PrefetchPage[], l?: typeof lists): Feature {
+/** `l`: `lists`, passed by an app with a page that has array parameters, `rc`: `recall`, by one with remembered parameters (others carry none of it) */
+export function prefetch(pages: PrefetchPage[], l?: typeof lists, rc?: typeof recall): Feature {
   return {
     name: 'prefetch',
     install(app: App) {
@@ -104,7 +108,9 @@ export function prefetch(pages: PrefetchPage[], l?: typeof lists): Feature {
           if (log.to != to) log = { to, q: new Map() };
           aim(to);
         }
-        const scope = { $url: l && page.a ? l(u.href, page.a, readUrl(u.href, page.m)) : readUrl(u.href, page.m) };
+        // (the URL the page will have, `remember`: its requests are for that one)
+        const kept = rc && page.c && !u.search ? rc(document.cookie, ...page.c) : '', at = kept ? `${u.origin}${u.pathname}?${kept}` : u.href;
+        const scope = { $url: l && page.a ? l(at, page.a, readUrl(at, page.m)) : readUrl(at, page.m) };
         const g = page.g;
         if (g) try { if (!(g.t.s == 's' ? env.session() : env.storage())?.getItem(g.t.k) && (g.f == null || page.f[g.f]!(scope))) return; } catch { return; }
         // resources that read different parts of one response (`select`) share its request, as on the page

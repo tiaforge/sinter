@@ -433,6 +433,8 @@ export interface CompileResult {
   path: string[];
   /** the page's array parameters (`IR.urlArrays`): the server reads them as lists */
   urlArrays?: string[];
+  /** `data-sn-remember`: the `$url` parameters the page opens with again, and the cookie that holds them */
+  remember?: { cookie: string; params: string[] };
   /** `<html data-sn-prefetch="off">`: no other page prefetches or prerenders this one */
   /** origins of resources that could be requested early but are not in `origins` */
   unlistedOrigins?: string[];
@@ -497,6 +499,8 @@ export interface PrefetchParts {
   namespaces: Record<string, string[]>;
   /** the page's array parameters (`IR.urlArrays`) */
   a?: string[];
+  /** `data-sn-remember`: its cookie and the parameters (separated by spaces), which a link without a query leads to */
+  m?: [cookie: string, names: string];
   /** `data-sn-signed-in`: where its API's token is stored, and the condition (index into `fns`): signed out, nothing is requested ahead */
   g?: { t: { s: 'l' | 's'; k: string }; f?: number };
 }
@@ -624,6 +628,8 @@ export interface CompiledParts {
   prefetch: PrefetchParts | null;
   /** the page's embedded-data placeholders, in document order */
   embed: EmbedSlot[];
+  /** `data-sn-remember`: as in `CompileResult` */
+  remember?: { cookie: string; params: string[] };
   /** helpers the server runs (`compute`): the page's jobs, each with its placeholder */
   compute?: ComputeCall[];
   /** `<html data-sn-prefetch="off">` */

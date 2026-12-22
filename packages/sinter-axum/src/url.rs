@@ -87,6 +87,22 @@ pub fn url_params(path: &str, query: Option<&str>, patterns: &[String], arrays: 
     out
 }
 
+/// A longer view is not kept, nor read (`REMEMBER_MAX` in src/runtime/remember.ts).
+const REMEMBER_MAX: usize = 2048;
+
+/// The parameters a page remembers (`data-sn-remember`), of the request's cookie `name`, as a query without its `?`;
+/// empty for none: `recall` in src/runtime/remember.ts.
+pub(crate) fn recall<'a>(cookies: impl IntoIterator<Item = &'a str>, name: &str, names: &[String]) -> String {
+    let value = cookies.into_iter().flat_map(|v| v.split(';')).find_map(|c| c.trim_start().strip_prefix(name)?.strip_prefix('='));
+    let mut out = form_urlencoded::Serializer::new(String::new());
+    if let Some(v) = value.filter(|v| v.len() <= REMEMBER_MAX) {
+        for n in names {
+            out.extend_pairs(form_urlencoded::parse(v.trim_end().as_bytes()).filter(|(k, _)| k == n));
+        }
+    }
+    out.finish()
+}
+
 /// A path segment as `decodeURIComponent` decodes it, else (a `%` without two hex digits after it, or
 /// escapes that are not UTF-8) as it is: the runtime's `readUrl` keeps such a segment whole.
 fn decode_segment(s: &str) -> String {
@@ -247,6 +263,16 @@ mod tests {
         assert_eq!(u["tag"].as_str(), None);
         assert_eq!(u["q"].values(), ["1".to_string()]);
         assert_eq!(u["tag"].values(), ["a".to_string(), "b c".to_string()]);
+    }
+
+    #[test]
+    fn recalls_a_pages_own_parameters() {
+        let names = ["folder".to_string(), "tag".to_string()];
+        let of = |c: &str| recall([c], "sn-url-mail", &names);
+        assert_eq!(of("a=b; sn-url-mail=tag=x&other=1&folder=In+b%26x&tag=%3Cy; c=d"), "folder=In+b%26x&tag=x&tag=%3Cy");
+        assert_eq!(of("sn-url-mailbox=folder=1; x-sn-url-mail=folder=2"), "");
+        assert_eq!(of(&format!("sn-url-mail=folder={}", "x".repeat(2100))), "");
+        assert_eq!(recall(["a=b", "sn-url-mail=folder=1"], "sn-url-mail", &names), "folder=1");
     }
 
     #[test]

@@ -54,8 +54,8 @@ struct Placeholder {
 }
 
 fn placeholders(manifest: &serde_json::Value) -> Result<Vec<Placeholder>, String> {
-    if manifest.get("version").and_then(|v| v.as_u64()) != Some(2) {
-        return Err("not a sinter-embed.json of version 2".into());
+    if !manifest.get("version").and_then(|v| v.as_u64()).is_some_and(|v| v == 2 || v == 3) {
+        return Err("not a sinter-embed.json of version 2 or 3".into());
     }
     let mut out = Vec::new();
     for p in manifest.get("pages").and_then(|v| v.as_array()).ok_or("no `pages`")? {

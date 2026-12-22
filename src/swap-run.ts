@@ -104,7 +104,7 @@ export function owned(head: HTMLHeadElement): Node[] {
       }
     } else if (n.nodeType == 1) {
       const el = n as Element;
-      if (el.localName == 'title' || el.hasAttribute('data-sn') || el.hasAttribute('data-sn-ns') || (el.localName == 'template' && /^sn-t-/.test(el.id))) out.push(el);
+      if (el.localName == 'title' || el.hasAttribute('data-sn') || el.hasAttribute('data-sn-url') || el.hasAttribute('data-sn-ns') || (el.localName == 'template' && /^sn-t-/.test(el.id))) out.push(el);
     }
   }
   return out;

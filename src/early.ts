@@ -16,6 +16,8 @@ import { results, type ComputeSlots } from './compute-key.js';
 import type { lists } from './runtime/lists.js';
 
 export { lists } from './runtime/lists.js';
+/** the URL's remembered parameters (`data-sn-remember`), before anything of the page reads it */
+export { remember } from './runtime/remember.js';
 export { taps } from './taps.js';
 /** a numbered list's page (`model`), for a page whose early requests start one at the page its URL names */
 export { toPage } from './runtime/pages.js';

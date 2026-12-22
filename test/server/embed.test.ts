@@ -241,7 +241,7 @@ test('a page from another build is refused', async () => {
     { 'index.html': '<head><script type="application/json" data-sn="1">{}</script></head>' });
   await expect(embed({ dir: filled, data: { a: 'skip' } })).rejects.toThrow('not empty');
   await expect(embed({ dir: join(root, 'none') })).rejects.toThrow('sinter-embed.json');
-  await expect(embed({ dir: build('{ "version": 1, "pages": [] }') })).rejects.toThrow('version 1 (this layer reads version 2');
+  await expect(embed({ dir: build('{ "version": 1, "pages": [] }') })).rejects.toThrow('version 1 (this layer reads versions 2 and 3');
 });
 
 test('startup refuses placeholders without a source and names that are not placeholders', async () => {
@@ -401,4 +401,63 @@ test('a language on its own domain: the visitor is sent there, without its segme
   const go = (lang: string) => get('/about/?x=1', { headers: { 'accept-language': lang } });
   expect((await go('fr-CA')).headers.get('location')).toBe('https://example.fr/about/?x=1');
   expect((await go('de')).headers.get('location')).toBe('/en/about/?x=1');
+});
+
+describe('remembered parameters (`data-sn-remember`)', () => {
+  const V3 = `{ "version": 3, "pages": [ { "file": "mail.html", "paths": ["/mail/", "/mail"], "arrays": ["label"], "remember": { "cookie": "sn-url-mail", "params": ["account", "label"] }, "data": [
+    { "id": 1, "resource": "accounts", "src": ["/api/accounts"] },
+    { "id": 2, "resource": "messages", "src": ["/api/messages?account=", { "url": "account" }], "when": { "url": "account" } } ] } ] }`;
+  const MARK = '<script type="application/json" data-sn-url>';
+  const mail = () => build(V3, { 'mail.html': `<!DOCTYPE html><html><head><title>ü</title>${MARK}</script><script src="/ask.js"></script><script type="application/json" data-sn="1"></script><script type="application/json" data-sn="2"></script></head><body></body></html>` });
+  const slots = (h: string) => [new RegExp(`${MARK}(.*?)</script>`), /data-sn="1">(.*?)<\/script>/, /data-sn="2">(.*?)<\/script>/].map((x) => x.exec(h)?.[1]);
+  const backend = (messages: (u: URL, r: Request) => Response | Promise<Response>): Handler => (r) => { const u = new URL(r.url); return u.pathname == '/api/messages' ? messages(u, r) : u.pathname == '/api/accounts' ? json('[1]') : new Response('static'); };
+  const echo = backend((u) => json(JSON.stringify(u.search)));
+  const cookie = (v: string) => ({ headers: { cookie: `a=b; sn-url-mail=${v}; c=d` } });
+
+  test.each([true, false])('the page at its URL without a query is filled as if it had them (stream: %s)', async (stream) => {
+    const get = await app({ dir: mail(), stream }, echo);
+    const res = await get('/mail/', cookie('account=%3C7&other=1&label=x&label=y'));
+    expect(res.headers.get('vary')).toBe('Cookie');
+    const h = await res.text();
+    // (only the page's own parameters; the page is told which, with `<` escaped where JSON has one)
+    expect(slots(h)).toEqual(['"account=%3C7&label=x&label=y"', '[1]', '"?account=%3C7"']);
+    expect(h.startsWith(`<!DOCTYPE html><html><head><title>ü</title>${MARK}"acc`)).toBe(true);
+    // none kept: the plain page, which is told so
+    expect(slots(await text(get('/mail/')))).toEqual(['""', '[1]', '']);
+    // a query is taken as it is written, and depends on no cookie
+    const own = await get('/mail/?label=z', cookie('account=7'));
+    expect(own.headers.get('vary')).toBeNull();
+    expect(slots(await own.text())).toEqual(['""', '[1]', '']);
+    // too long to be a view: as none
+    expect(slots(await text(get('/mail/', cookie('account=' + 'x'.repeat(2100)))))).toEqual(['""', '[1]', '']);
+  });
+
+  test.each([true, false])('data of what is gone is left to the browser; other data fails the page as before (stream: %s)', async (stream) => {
+    const errors: string[] = [], onError = (f: { resource: string }) => { errors.push(f.resource); };
+    const gone = await app({ dir: mail(), stream, onError }, backend(() => new Response('{}', { status: 404 })));
+    const res = await gone('/mail/', cookie('account=7'));
+    expect(res.status).toBe(200);
+    expect(slots(await res.text())).toEqual(['"account=7"', '[1]', '']);
+    expect(errors).toEqual([]);
+    // the same request where the visitor's URL asks for it
+    expect(await text(gone('/mail/?account=7'))).toContain('data-sn-failed');
+    expect(errors).toEqual(['messages']);
+    const down = await app({ dir: mail(), stream, onError }, (r) => (new URL(r.url).pathname == '/api/accounts' ? new Response('no', { status: 500 }) : json('[]')));
+    expect(await text(down('/mail/', cookie('account=7')))).toContain('data-sn-failed');
+    expect(errors).toEqual(['messages', 'accounts']);
+    // a resolver may read them too: one that throws is the browser's as well
+    const own = await app({ dir: mail(), stream, onError, data: { messages: () => { throw Error('x'); } } }, echo);
+    expect(slots(await text(own('/mail/', cookie('account=7'))))).toEqual(['"account=7"', '[1]', '']);
+  });
+
+  test.each([true, false])('slow data of theirs is waited for `rememberTimeout`, not `timeout` (stream: %s)', async (stream) => {
+    const slow = backend(() => new Promise((ok) => setTimeout(() => ok(json('[2]')), 400)));
+    const get = await app({ dir: mail(), stream, timeout: 5000, rememberTimeout: 30 }, slow), t = Date.now();
+    expect(slots(await text(get('/mail/', cookie('account=7'))))).toEqual(['"account=7"', '[1]', '']);
+    expect(Date.now() - t).toBeLessThan(300);
+    expect(slots(await text(get('/mail/?account=7')))).toEqual(['""', '[1]', '[2]']);
+    // the page's own limit, when that is shorter
+    const short = await app({ dir: mail(), stream, timeout: 30, rememberTimeout: 5000 }, slow);
+    expect(slots(await text(short('/mail/', cookie('account=7'))))).toEqual(['"account=7"', '[1]', '']);
+  });
 });

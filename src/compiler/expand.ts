@@ -135,7 +135,7 @@ export function mergeLayout(cx: Compiler, doc: DefaultTreeAdapterMap['document']
     if (a.name === 'data-sn-with' || a.name === 'data-sn-state') continue;
     // `data-sn-for`: the layout's lists (its axes, `tenant in tenants`) are outside the page's own
     if (a.name === 'data-sn-for') { const own = attr(lhtml, 'data-sn-for'); setAttr(lhtml, a.name, own ? `${own}; ${a.value}` : a.value); continue; }
-    if (a.name === 'data-sn-path' || a.name === 'data-sn-prefetch' || a.name === 'data-sn-swap' || a.name === 'data-sn-signed-in') { setAttr(lhtml, a.name, a.value); continue; }
+    if (a.name === 'data-sn-path' || a.name === 'data-sn-remember' || a.name === 'data-sn-prefetch' || a.name === 'data-sn-swap' || a.name === 'data-sn-signed-in') { setAttr(lhtml, a.name, a.value); continue; }
     if (a.name === 'data-sn-pages') { report(cx, host, a.name, 'SN101', `\`data-sn-pages\` ${RETIRED['data-sn-pages']}`, 0); continue; }
     if (a.name === 'data-sn-early') { report(cx, host, a.name, 'SN318', '`data-sn-early` cannot be on a layout\'s tag: the layout is the whole page', 0, 'leave parts out of the early script on their own tags: `<tag-cloud data-sn-early="off">`'); continue; }
     if (a.name.startsWith('data-sn-')) {

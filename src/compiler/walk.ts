@@ -203,6 +203,27 @@ export function pathPatterns(cx: Compiler, doc: DefaultTreeAdapterMap['document'
   return prefixed;
 }
 
+/**
+ * `<html data-sn-remember="folder account">`: the query parameters the page opens with again (src/remember.ts), and
+ * the name of the cookie that holds them: the page's, whatever its language, under the app's `base` and its axes'
+ * segments, as those of a tenant say nothing at another. Null without the attribute.
+ */
+export function remembered(cx: Compiler, doc: DefaultTreeAdapterMap['document'], paths: string[]): { cookie: string; names: string[]; value: string } | null {
+  const html = doc.childNodes.find((n) => isElement(n) && n.tagName === 'html') as P5Element | undefined;
+  const value = html && attr(html, 'data-sn-remember');
+  if (value == null) return null;
+  const names = [...new Set(value.trim().split(/\s+/).filter(Boolean))], inPath = new Set(paths.flatMap((p) => p.split('/')));
+  if (!names.length) report(cx, html!, 'data-sn-remember', 'SN401', '`data-sn-remember` names the `$url` parameters the page remembers, e.g. `data-sn-remember="folder account"`', 0);
+  for (const n of names) {
+    if (!IDENT.test(n) || BAD_PARAM.test(n)) report(cx, html!, 'data-sn-remember', 'SN401', `\`${n}\` is not a \`$url\` parameter's name; separate several with spaces, e.g. \`data-sn-remember="folder account"\``, value.indexOf(n));
+    else if (inPath.has(`:${n}`)) report(cx, html!, 'data-sn-remember', 'SN401', `\`${n}\` is part of the page's path (\`data-sn-path\`), which every URL of the page has; only query parameters are remembered`, value.indexOf(n));
+  }
+  const root = cx.opts.root.replace(/[\\/]+$/, '').replace(/\\/g, '/') + '/', file = cx.opts.file.replace(/\\/g, '/'), base = cx.opts.base ?? '/';
+  const rel = (file.startsWith(root) ? file.slice(root.length) : file).replace(/\.html?$/, '').replace(/(^|\/)index$/, '');
+  const at = [base.startsWith('/') ? base : '', ...(cx.opts.axes ?? []).map((a) => a.segment ?? ''), rel].join('/').split('/').filter(Boolean);
+  return { cookie: `sn-url-${at.join('.').replace(/[^\w.-]/g, '_') || 'index'}`, names, value };
+}
+
 export function walkChildren(cx: Compiler, parent: P5Parent, ctx: Ctx) {
   for (const chain of cx.emptyDefaults.get(parent) ?? []) fillScope(cx, chain, ctx.scope, null, instOf(cx, parent as P5Node));
   emptyStates(cx, parent, false);
@@ -389,6 +410,7 @@ function element(cx: Compiler, el: P5Element, ctx: Ctx, index: number, prevIf: {
   }
   if (has('early') && !cx.useOf.get(el)) report(cx, el, 'data-sn-early', 'SN102', '`data-sn-early` goes on a component\'s tag, `<tag-cloud data-sn-early="off">`', 0);
   if (has('path') && el.tagName !== 'html') report(cx, el, 'data-sn-path', 'SN102', '`data-sn-path` belongs on `<html>`', 0);
+  if (has('remember') && el.tagName !== 'html') report(cx, el, 'data-sn-remember', 'SN102', '`data-sn-remember` belongs on `<html>`', 0);
   // the page needs a session (src/signed-in.ts): checked against the page's APIs once they are known (`signedInGuard`)
   if (has('signed-in')) {
     const v = get('signed-in')!.trim();

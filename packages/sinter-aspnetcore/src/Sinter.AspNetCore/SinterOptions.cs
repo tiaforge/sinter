@@ -53,6 +53,13 @@ public sealed class SinterOptions
     /// <summary>How long a page waits for its data, all placeholders together (default 500 ms).</summary>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromMilliseconds(500);
 
+    /// <summary>
+    /// How long a page opened with its remembered parameters (<c>data-sn-remember</c>) waits for the data that depends on
+    /// them (default 200 ms, at most <see cref="Timeout"/>): after that, or when its request fails, the browser requests it,
+    /// and the page goes on.
+    /// </summary>
+    public TimeSpan RememberTimeout { get; set; } = TimeSpan.FromMilliseconds(200);
+
     /// <summary>The largest response put into a page (default 2 MiB).</summary>
     public int MaxBytes { get; set; } = 2 << 20;
 

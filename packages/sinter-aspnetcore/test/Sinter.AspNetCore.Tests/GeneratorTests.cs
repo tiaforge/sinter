@@ -190,7 +190,19 @@ public sealed class GeneratorTests
         Assert.Contains("sinter-embed.json: not found. Build the frontend first, with `sinter({ embed: true })`", Assert.Single(gen).GetMessage());
         (gen, _, _) = Run("""[SinterEmbed] partial class Web { }""", manifest: null, build: null);
         Assert.Contains("add <SinterBuild>../web/dist</SinterBuild>", Assert.Single(gen).GetMessage());
-        (gen, _, _) = Run("""[SinterEmbed] partial class Web { }""", manifest: """{ "version": 3 }""");
+        (gen, _, _) = Run("""[SinterEmbed] partial class Web { }""", manifest: """{ "version": 4, "pages": [] }""");
+        Assert.Equal("SINTER002", Assert.Single(gen).Id);
+    }
+
+    [Fact]
+    public void Remembered_parameters_are_compiled_in()
+    {
+        var manifest = """{ "version": 3, "pages": [ { "file": "m.html", "paths": ["/m/"], "remember": { "cookie": "sn-url-m", "params": ["a", "b"] }, "data": [ { "id": 0, "resource": "tags", "src": ["/api/tags"] } ] } ] }""";
+        var (gen, compiled, source) = Run("""[SinterEmbed] static partial class Web { }""", manifest);
+        Assert.Empty(gen);
+        Assert.Empty(compiled);
+        Assert.Contains("""ManifestRemember("sn-url-m", new string[] { "a", "b" })""", source);
+        (gen, _, _) = Run("""[SinterEmbed] partial class Web { }""", manifest.Replace("\"cookie\"", "\"x\""));
         Assert.Equal("SINTER002", Assert.Single(gen).Id);
     }
 

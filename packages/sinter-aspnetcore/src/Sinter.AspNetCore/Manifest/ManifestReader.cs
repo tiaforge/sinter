@@ -18,7 +18,8 @@ internal static class ManifestReader
         using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { AllowTrailingCommas = false });
         var root = doc.RootElement;
         var version = root.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
-        if (version != 2) throw new SinterException($"version {version} (this package reads version 2: build the frontend and the server with the same sinter release)");
+        // (3: 2, with a page that remembers parameters, which a package that does not know them would fill for its plain URL)
+        if (version is not (2 or 3)) throw new SinterException($"version {version} (this package reads versions 2 and 3: build the frontend and the server with the same sinter release)");
         var pages = Array(root, "pages", required: true).Select(Page).ToArray();
         var routes = Array(root, "routes", required: false).Select(Route).ToArray();
         ManifestLocales? locales = null;
@@ -56,7 +57,8 @@ internal static class ManifestReader
 
     private static ManifestPage Page(JsonElement p) =>
         new(Str(p, "file"), Array(p, "paths", true).Select(x => x.GetString()!).ToArray(), Array(p, "data", true).Select(Placeholder).ToArray(),
-            Array(p, "arrays", false).Select(x => x.GetString()!).ToArray(), Array(p, "compute", false).Select(Job).ToArray());
+            Array(p, "arrays", false).Select(x => x.GetString()!).ToArray(), Array(p, "compute", false).Select(Job).ToArray(),
+            p.TryGetProperty("remember", out var r) && r.ValueKind == JsonValueKind.Object ? new ManifestRemember(Str(r, "cookie"), Array(r, "params", true).Select(x => x.GetString()!).ToArray()) : null);
 
     private static ManifestJob Job(JsonElement j) =>
         new(j.GetProperty("id").GetInt32(), j.GetProperty("fn").GetInt32(), Array(j, "needs", true).Select(x => x.GetString()!).ToArray());

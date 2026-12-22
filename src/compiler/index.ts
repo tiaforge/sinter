@@ -4,7 +4,7 @@ import { auditText, sameText } from './audit.js';
 import { compileParts, pageHead } from './passes.js';
 import { type CompileOptions, type CompileResult, type CompiledParts, type EarlyParts, type FnSource, type FnSources, type HelperManifest, type HelperOrigin, type PrefetchParts, type EmbedSlot, type EmbedCond, type RuntimeReason, type ComputeCall } from './types.js';
 import { localSignIn, requestUrl } from './url-code.js';
-import { compactIR, type EarlyIR } from '../ir.js';
+import { compactIR, type EarlyIR, type IR } from '../ir.js';
 import { coreParts } from '../core-parts.js';
 import { TYPES } from '../taps.js';
 import { MappedLines, type SourceMap } from './sourcemap.js';
@@ -157,7 +157,7 @@ function compileOne(html: string, options0: CompileOptions): CompileResult {
   const page = pageLines(parts, options);
   const out: CompileResult = {
     html: parts.html, module: css + page.text(), runtime: parts.runtime, preload: parts.preload, ...(parts.static ? { static: true as const } : {}),
-    diagnostics: parts.diagnostics, files: parts.files, ...(parts.globs ? { globs: parts.globs } : {}), ...(parts.pages ? { pages: parts.pages } : {}), ...(parts.axes ? { axes: parts.axes } : {}), ...(options.contentNs ? { contentNs: options.contentNs } : {}), styles: parts.styles, prefetch: parts.prefetch, embed: parts.embed, ...(parts.compute ? { compute: parts.compute } : {}), path: parts.ir.path ?? [], ...(parts.ir.urlArrays ? { urlArrays: parts.ir.urlArrays } : {}), ...(parts.prefetchOff ? { prefetchOff: true as const } : {}), ...(parts.loadEffect ? { loadEffect: parts.loadEffect } : {}), ...(parts.permanent ? { permanent: parts.permanent, ...(parts.keptSource ? { keptSource: parts.keptSource } : {}), ...(parts.keptBound ? { keptBound: parts.keptBound } : {}) } : {}), ...(parts.swapOff ? { swapOff: true as const } : {}),
+    diagnostics: parts.diagnostics, files: parts.files, ...(parts.globs ? { globs: parts.globs } : {}), ...(parts.pages ? { pages: parts.pages } : {}), ...(parts.axes ? { axes: parts.axes } : {}), ...(options.contentNs ? { contentNs: options.contentNs } : {}), styles: parts.styles, prefetch: parts.prefetch, embed: parts.embed, ...(parts.remember ? { remember: parts.remember } : {}), ...(parts.compute ? { compute: parts.compute } : {}), path: parts.ir.path ?? [], ...(parts.ir.urlArrays ? { urlArrays: parts.ir.urlArrays } : {}), ...(parts.prefetchOff ? { prefetchOff: true as const } : {}), ...(parts.loadEffect ? { loadEffect: parts.loadEffect } : {}), ...(parts.permanent ? { permanent: parts.permanent, ...(parts.keptSource ? { keptSource: parts.keptSource } : {}), ...(parts.keptBound ? { keptBound: parts.keptBound } : {}) } : {}), ...(parts.swapOff ? { swapOff: true as const } : {}),
     ...(parts.ir.urlReads ? { sameLinks: true as const } : {}),
     // the parts of the core the page module uses (a site's core keeps their union: src/core-parts.ts)
     ...(parts.static ? {} : { core: coreParts(parts.ir, parts.fns) }),
@@ -185,7 +185,7 @@ function compileOne(html: string, options0: CompileOptions): CompileResult {
   if (parts.remoteWidths) out.remoteWidths = parts.remoteWidths;
   // a page with nothing to run gets no early script either, not even for the app's early module
   if (parts.static && parts.early !== undefined) out.early = null;
-  else if (parts.early !== undefined) setEarly(out, parts.early, options, parts.fns);
+  else if (parts.early !== undefined) setEarly(out, parts.early, options, parts.fns, parts.ir.rm);
   if (parts.unlistedOrigins) out.unlistedOrigins = parts.unlistedOrigins;
   return out;
 }
@@ -207,10 +207,15 @@ function lazyScripts(parts: CompiledParts, options: CompileOptions): string {
     + list.map((x) => `const ${x.local} = $later(() => import(${JSON.stringify(x.module)}).then((m) => m[${JSON.stringify(x.export)}]), [${x.lazy!.map(loader).join(', ')}], ${options.dev ? 'null' : JSON.stringify(`__SN_CHUNK__${file(x.module)}__`)}, import.meta.url);\n`).join('');
 }
 
-function setEarly(out: CompileResult, early: EarlyParts | null, options: CompileOptions, pageFns?: readonly string[]) {
+/** gives the page's URL its remembered parameters (`data-sn-remember`) */
+const rememberCall = ([cookie, names]: NonNullable<IR['rm']>) => `remember(${JSON.stringify(cookie)}, ${JSON.stringify(names)});`;
+
+function setEarly(out: CompileResult, early: EarlyParts | null, options: CompileOptions, pageFns?: readonly string[], rm?: IR['rm']) {
   const ask = askLines(early, options), alone = !!early?.alone;
+  // the URL gets its remembered parameters in the page's first script, before anything reads it (runtime/remember.ts)
+  if (ask && rm) { ask.uses.push('remember'); ask.code = rememberCall(rm) + '\n' + ask.code; }
   if (ask && !alone) out.earlyAsk = `import { ${ask.uses.join(', ')} } from '${RUNTIME}/early';\n\n${ask.code}`; else delete out.earlyAsk;
-  const lines = alone ? null : earlyLines(ask ? withoutRequests(early!) : early, options, pageFns);
+  const lines = alone ? null : earlyLines(ask ? withoutRequests(early!) : early, options, pageFns, ask ? undefined : rm);
   out.early = lines && lines.text();
   const pkgs: DrawPackage[] = [], draw = alone && !ask ? undefined : drawLines(early, options, pageFns, pkgs, alone ? ask : null)?.text();
   out.earlyDrawPackages = pkgs.length ? pkgs.map(({ module, name }) => ({ module, name })) : undefined;
@@ -423,7 +428,7 @@ function drawLines(early: EarlyParts | null, options: Pick<CompileOptions, 'help
   return lines;
 }
 
-function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'early' | 'observe' | 'locale' | 'contentNs'>, pageFns: readonly string[] = []): MappedLines | null {
+function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'helpers' | 'early' | 'observe' | 'locale' | 'contentNs'>, pageFns: readonly string[] = [], rm?: IR['rm']): MappedLines | null {
   const observe = !!options.observe;
   const app = options.early?.module ?? null;
   if (!early && !app) return null;
@@ -435,7 +440,7 @@ function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'hel
   const simple = !!early && !observe && !req;
   // the computed keys' guard, where an early function has one (`a[$k(b)]`)
   const keys = !!early && early.fns.some((x) => new RegExp(String.raw`${NAME_START}\$k\(`).test(x));
-  lines.push(`import { ${[observe ? 'observe' : simple ? 'run' : 'start', ...(keys ? ['$k'] : []), ...(early ? page!.uses : []), ...(req ? ['requests', ...(app ? ['configured'] : [])] : [])].join(', ')} } from '${RUNTIME}/early';`);
+  lines.push(`import { ${[observe ? 'observe' : simple ? 'run' : 'start', ...(keys ? ['$k'] : []), ...(early ? page!.uses : []), ...(req ? ['requests', ...(app ? ['configured'] : [])] : []), ...(rm ? ['remember'] : [])].join(', ')} } from '${RUNTIME}/early';`);
   if (early) importLines(lines, early, options, options.locale?.name ?? early.lang, [...early.fns, ...(early.draw?.fns ?? []), ...pageFns]);
   lines.push('');
   // helpers the server runs, called early: their results in the page (early.ts `cz`)
@@ -445,6 +450,7 @@ function earlyLines(early: EarlyParts | null, options: Pick<CompileOptions, 'hel
     early.fns.forEach((f, i) => lines.fn('    ', f, ',', early.sources?.fns[i]));
     lines.push('  ];', `  return ${page!.code};`, '};');
   }
+  if (rm) lines.push(rememberCall(rm));
   const args = `${early ? 'page' : 'null'}${req ? `, requests(${app ? 'configured' : ''})` : ''}`;
   // observe (builds): a classic head script, which starts the requests at once and renders as the parser goes
   lines.push(observe ? `observe(${args});` : simple ? 'run(page);' : `start(${args});`);
@@ -533,6 +539,9 @@ function pageLines(parts: CompiledParts, options: Pick<CompileOptions, 'helpers'
   lines.push('');
   // a page in one language records it: a language chooser at an unprefixed URL, or a server, sends the visitor back to it
   const cookie = options.locale && options.locale.prefix !== false ? `document.cookie = ${JSON.stringify(`locale=${encodeURIComponent(options.locale.name)}; Path=/; Max-Age=31536000; SameSite=Lax`)};` : null;
+  // the URL with its remembered parameters: a head script gave it them already, if the page has one that reads it
+  const again = parts.ir.rm ? rememberCall(parts.ir.rm) : null;
+  if (again) lines.push(`import { remember } from '${RUNTIME}/remember';`);
   const opts = `{ ir, fns, features: [${features.join(', ')}] }`;
   // the early file renders part of this page: mount once it has (they meet through a global)
   const wait = parts.early && !parts.early.alone ? 'await rendered();' : 'await parsed();';
@@ -541,7 +550,7 @@ function pageLines(parts: CompiledParts, options: Pick<CompileOptions, 'helpers'
     // build keeps no exports of a page's entry), for the swap to call when it swaps this page in (the module
     // imported once, the mount run per visit), with the names the page keeps; the module mounts itself only
     // on a load, not when the swap imports it
-    const body = `${cookie ? `${cookie} ` : ''}return mount(document, $page);`;
+    const body = `${cookie ? `${cookie} ` : ''}${again ? `${again} ` : ''}return mount(document, $page);`;
     lines.push(`const $page = ${opts};`, `const $boot = () => { ${body} };`);
     lines.push(`(globalThis[Symbol.for('sinter.pages')] ??= {})[import.meta.url] = { boot: $boot, kept: ${JSON.stringify(parts.permanent ?? [])} };`);
     lines.push(`if (!globalThis[Symbol.for('sinter.swapping')]) { ${wait} await $boot(); }`);
@@ -549,6 +558,7 @@ function pageLines(parts: CompiledParts, options: Pick<CompileOptions, 'helpers'
   }
   if (cookie) lines.push(cookie);
   lines.push(wait);
+  if (again) lines.push(again);
   lines.push(`mount(document, ${opts});`);
   return lines;
 }

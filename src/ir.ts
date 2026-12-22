@@ -404,6 +404,11 @@ export interface IR {
   /** same-page links (query-links.ts): the `$url` parameters the page reads by name; a click that changes another loads its URL */
   urlReads?: string[];
   /**
+   * `data-sn-remember` (src/remember.ts): the page's cookie, the `$url` parameters it keeps (separated by spaces) and the
+   * resources that read one of them
+   */
+  rm?: [cookie: string, names: string, reads: string[]];
+  /**
    * dev builds: the build formatted text in the page's `<html lang>` (an app that sets no locale, as far as the build
    * could see): the dev module warns (35) when the app's own locale source is another
    */

@@ -260,3 +260,6 @@ jobs:
       # swaps under a nonce CSP, with built-in messages (a dictionary per page)
       - run: npm ci --prefix e2e/swap-csp
       - run: node e2e/swap-csp/run.mjs
+      # parameters a page remembers: from static files and from a server that fills the data, loads and swaps
+      - run: npm ci --prefix e2e/remember
+      - run: node e2e/remember/run.mjs

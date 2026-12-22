@@ -11,7 +11,7 @@ namespace Sinter.AspNetCore;
 /// A page cut at its placeholders: <c>Parts[i]</c> comes before the placeholder <c>Slots[i]</c>, the last part
 /// after them all. A slot is a data placeholder's index in <c>Placeholders</c>, or <c>~j</c> for the job <c>Jobs[j]</c>.
 /// </summary>
-internal sealed class Page(string file, string[] paths, byte[][] parts, ManifestPlaceholder[] placeholders, string[] arrays, int[] slots, ManifestJob[] jobs, int[][] needs)
+internal sealed class Page(string file, string[] paths, byte[][] parts, ManifestPlaceholder[] placeholders, string[] arrays, int[] slots, ManifestJob[] jobs, int[][] needs, ManifestRemember? remember = null)
 {
     public string File { get; } = file;
     public string[] Paths { get; } = paths;
@@ -23,6 +23,14 @@ internal sealed class Page(string file, string[] paths, byte[][] parts, Manifest
     public ManifestJob[] Jobs { get; } = jobs;
     /// <summary>For each job, the indexes in <c>Placeholders</c> of the resources it reads, in order.</summary>
     public int[][] Needs { get; } = needs;
+    /// <summary>The parameters it remembers (<c>data-sn-remember</c>).</summary>
+    public ManifestRemember? Remember { get; } = remember;
+    /// <summary>
+    /// Where in the first part a page that remembers parameters is told which ones its data is of (src/runtime/remember.ts):
+    /// before its scripts, so ahead of every placeholder; -1 for none (another plugin's step took it out: the page reads its cookie).
+    /// </summary>
+    public int Told { get; } = remember is not null && parts[0].AsSpan().IndexOf(UrlMark) is var i and >= 0 ? i + UrlMark.Length : -1;
+    private static ReadOnlySpan<byte> UrlMark => "<script type=\"application/json\" data-sn-url>"u8;
     public int Length { get; } = parts.Sum(p => p.Length);
 }
 
@@ -252,7 +260,7 @@ internal sealed partial class SinterEngine : IDisposable
         for (int k = 0, d = 0, j = 0; k < at.Count; k++) slots[k] = at[k].Data is not null ? d++ : ~j++;
         var needs = found.Select(job => job.Needs.Select(n => System.Array.FindIndex(data, s => s.Resource == n) is var i and >= 0 ? i
             : throw new SinterException($"compute job {job.Fn} (data-sn=\"{job.Id}\") reads `{n}`, which the page has no placeholder for: the page and sinter-embed.json are from different builds")).ToArray()).ToArray();
-        return new Page(p.File, p.Paths, parts, data, p.Arrays, slots, found, needs);
+        return new Page(p.File, p.Paths, parts, data, p.Arrays, slots, found, needs, p.Remember);
     }
 
     /// <summary>The end of a page whose data failed, from inside its head: a redirect to the error page if there is one, then a body with the text.</summary>
@@ -277,7 +285,9 @@ internal sealed partial class SinterEngine : IDisposable
     }
 
     /// <summary>The data for one placeholder. Never throws: a failure is <see cref="Fill.Failed"/>.</summary>
-    public async Task<Fill> FillAsync(PlaceholderRequest r)
+    /// <param name="r">The placeholder's request.</param>
+    /// <param name="quiet">A failure is not the page's (<see cref="Loose"/>): it is not logged as one.</param>
+    public async Task<Fill> FillAsync(PlaceholderRequest r, bool quiet = false)
     {
         var o = Options;
         var key = $"{r.Page}:{r.Resource}";
@@ -303,7 +313,7 @@ internal sealed partial class SinterEngine : IDisposable
             else if (Allowed(url)) (body, why) = await GetAsync(url, r.HttpContext, forward: false, r.StaticHeaders, r.Cancellation).ConfigureAwait(false);
             else return Fill.Browser;
             if (body is { } b) return Fill.Of(b);
-            Log.Failed(_log, r.Page, r.Resource, url, why ?? "no response");
+            if (!quiet) Log.Failed(_log, r.Page, r.Resource, url, why ?? "no response");
             return Fill.Failed(StatusCodes.Status502BadGateway);
         }
         catch (OperationCanceledException) when (r.Cancellation.IsCancellationRequested)
@@ -312,9 +322,31 @@ internal sealed partial class SinterEngine : IDisposable
         }
         catch (Exception e)
         {
-            Log.Threw(_log, r.Page, r.Resource, e);
+            if (!quiet) Log.Threw(_log, r.Page, r.Resource, e);
             return Fill.Failed(StatusCodes.Status502BadGateway);
         }
+    }
+
+    /// <summary>
+    /// Whether a placeholder's data depends on what the page remembered (a resolver's may): <paramref name="url"/>, its request,
+    /// is not the one at the page's URL as it is.
+    /// </summary>
+    public bool DependsOnRemembered(Page page, ManifestPlaceholder s, string? url, IReadOnlyDictionary<string, UrlParam> plain) =>
+        Options.Resolvers.ContainsKey($"{page.File}:{s.Resource}") || Options.Resolvers.ContainsKey(s.Resource) || DescribedUrl(s, plain) != url;
+
+    /// <summary>
+    /// The data that depends on what the page remembered: no URL the visitor asked for, so a slow or failed one (an account
+    /// that is gone) is left to the browser, whose page forgets what is refused.
+    /// </summary>
+    public async Task<Fill> Loose(Task<Fill> fill)
+    {
+        var limit = Options.RememberTimeout < Options.Timeout ? Options.RememberTimeout : Options.Timeout;
+        try
+        {
+            var f = await fill.WaitAsync(limit).ConfigureAwait(false);
+            return f.What == Fill.Kind.Failed ? Fill.Browser : f;
+        }
+        catch (TimeoutException) { return Fill.Browser; }
     }
 
     /// <summary>Over HTTP: the body of a 2xx JSON response within MaxBytes, else why not.</summary>
