@@ -215,9 +215,12 @@ const entries = {
 // #before-the-click; RealWorld's home to article shown ~840 to ~320 ms after the click at 4x CPU / 1.6 Mbps): next-page
 // data keeps what it requested for the swap to hand over, the stub loads the rest ahead. The minimal page with swaps to
 // 10.625 KB (10,703 B), the article, with the draw above, to 64.25 KB
+// Raised on 2026-12-22, when the article's draw rendered its title and author before the markdown parser is there (it
+// marks what waits, and covers what follows it until then): the article to 64.5 KB (65,820 B). Its count had left out the
+// parser's chunk since that one's preload has `data-sn-shared`, and takes in the scripts a page has inlined
 const BUDGET = {
   'multilingual de/status': 9.875 * 1024, 'multilingual de/status, html': 0.875 * 1024,
-  minimal: 8.375 * 1024, 'minimal, swaps': 10.625 * 1024, 'realworld article': 64.25 * 1024,
+  minimal: 8.375 * 1024, 'minimal, swaps': 10.625 * 1024, 'realworld article': 64.5 * 1024,
   'minimal, link': 9 * 1024, 'minimal, token': 9.75 * 1024, 'minimal, token, early': 1.875 * 1024, 'realworld early, shared': 2.75 * 1024,
 };
 let failed = false;
@@ -267,9 +270,11 @@ try {
   for (const f of readdirSync(out).filter((f) => f.endsWith('.html')).sort()) {
     const html = readFileSync(join(out, f), 'utf8');
     // each file once: the early file's shared chunk is preloaded with it and for the page bundle; the
-    // classic head scripts (sinter's early script, the page's early chunk) count too
-    const srcs = [...new Set([...html.matchAll(/<script\b[^>]* src="([^"]+)"|<link rel="modulepreload"[^>]* href="([^"]+)"/g)].map((m) => m[1] ?? m[2]))];
+    // classic head scripts (sinter's early script, the page's early chunk) count too, each on its own where the
+    // page has them inlined (`firstPaint.inline`), and a draw's packages (`data-sn-shared`)
+    const srcs = [...new Set([...html.matchAll(/<script\b[^>]* src="([^"]+)"|<link(?: data-sn-shared)? rel="(?:modulepreload"|preload" as="script")[^>]* href="([^"]+)"/g)].map((m) => m[1] ?? m[2]))];
     let raw = 0, size = 0;
+    for (const [, code] of html.matchAll(/<script(?: nonce="[^"]*")?>([\s\S]*?)<\/script>/g)) { raw += code.length; size += gz(code); }
     for (const s of srcs) {
       const code = readFileSync(join(out, s));
       raw += code.length;

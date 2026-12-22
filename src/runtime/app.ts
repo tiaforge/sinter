@@ -1032,7 +1032,7 @@ export function mount(root: Document | Element, o: MountOptions): App {
     cleanups.push(() => env.clearTimeout(t));
   }
   // the page module has mounted: the early file's draw renders nothing from now on (early.ts `dw`)
-  if (F.DRAW && prefetched()) prefetched()!.m = 1;
+  if (F.DRAW && prefetched()) { prefetched()!.m = 1; prefetched()!.u?.(); }
   for (const l of loaders) l.start();
   // what the early file requested and no resource took (its URL changed, or a middleware changed the
   // request): the loads above reached the end of the chain already, unless a middleware waits first

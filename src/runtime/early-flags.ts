@@ -19,3 +19,5 @@ export const CONFIG = true;
  */
 export const OBSERVING = true;
 export const DRAWING = true;
+/** a draw file that calls a package's helpers, and so renders before and after the package is there (early.ts `miss`) */
+export const WAITING = true;

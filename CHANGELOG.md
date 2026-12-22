@@ -89,6 +89,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   `token` (drawn from its response; signed out, as empty). On RealWorld's article page, cold on a slow phone's
   connection, the content shows about 210 to 250 ms sooner, signed in or out
   ([first paint](docs/first-paint.md#the-draw)).
+- A draw no longer waits for a package's modules with everything: what needs no package (an article's title and author) is
+  rendered as soon as the data is there, the rest when the package is. RealWorld's article has its largest paint about
+  300 ms sooner, cold on a slow phone's connection ([first paint](docs/first-paint.md#the-draw)).
 - With [swaps](docs/navigation.md#before-the-click) on, the next page is prepared before the click. While the pointer
   rests on a link (or it has focus, or a press starts), its HTML, scripts, stylesheets and data are requested side by
   side; what is missing at the click is requested then. In the RealWorld example, with the CPU slowed 4× on a 150 ms
