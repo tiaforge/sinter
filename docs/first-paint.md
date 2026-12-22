@@ -353,7 +353,8 @@ Without embedded data, a resource's request still leaves before the page script 
   the head is parsed. A paginated resource is preloaded at its first page.
 - **Early request.** A resource whose URL reads only things the early script knows (state without
   data, persisted values, `$now`, `$url`, helpers) is requested as soon as the early script runs,
-  if its `when` holds.
+  if its `when` holds. A resource with a `for` that they read is the empty list it is when the page script starts
+  (`when="!hasMonth(nearDays, month)"`).
   When all of a page's early requests read only `$url`, `$now` and constants (and the app has no
   `src/sinter.early.ts`), a build gives them a script of their own, first in the head
   (`<page>-ask-<hash>.js`, about 1 kB gzip): they leave before the scripts that render have arrived.

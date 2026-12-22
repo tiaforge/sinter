@@ -160,6 +160,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   with a [`for`](docs/resources.md#fan-out-with-for) beside drawn data is drawn too, with that one empty as it is when the page script
   starts. On a calendar page, cold on a slow phone's connection, events and tasks show about 700 ms sooner
   ([first paint](docs/first-paint.md#the-draw)).
+- A request whose URL or `when` reads a resource with a [`for`](docs/resources.md#fan-out-with-for) leaves early too, with
+  that one empty as it is when the page script starts. On a calendar's month view, cold on a slow phone's connection, the
+  events show about 900 ms sooner ([first paint](docs/first-paint.md#requests-start-early)).
 
 ## 0.24.0 (2026-12-07)
 

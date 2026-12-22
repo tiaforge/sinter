@@ -58,9 +58,9 @@ const strip = (p: Parts): EarlyParts => { const { drawable: _d, resNames: _r, pr
 function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   const drawn = draw ?? new Set<string>();
   const usedDraw = new Set<string>();
-  // for the draw: the resources with a `for`, empty lists as the page module mounts (a source's items come when it has
-  // answered). Read beside drawn data (a calendar's week: the months kept loaded, else the week's own response), they are that
-  const fans = new Set(draw ? cx.resources.filter((r) => r.each && r.data == null).map((r) => r.name) : []), usedFans = new Set<string>();
+  // for the draw: read beside drawn data (a calendar's week: the months kept loaded, else the week's own response), the
+  // resources with a `for` are the empty lists they are as the page module mounts
+  const fans = draw ? fansOf(cx) : new Set<string>(), usedFans = new Set<string>();
   const userHelpers = new Set(cx.opts.helpers.names);
   const BUILTIN = BUILTIN_CALL();
   // for requests: no formatter (their URLs and `when`s stay as before)
@@ -545,9 +545,10 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   const resNames: string[] = [], preRes: Array<[string, NonNullable<EarlyIR['res']>[number]]> = [];
   let url = false;
   // the draw requests nothing: the early parts' requests bring its data
+  const code = (i: number) => atStart(cx, cx.fns[i]!);
   if (!draw) for (const def of cx.resources) {
     // embedded signed out (`so`): requested early with the token, when one is stored (`r`: not without one)
-    if (def.call || def.each || (def.data != null && !def.so) || !def.src.length || !knownReq(strs(def.deps))) continue;
+    if (def.call || def.each || (def.data != null && !def.so) || !def.src.length || !knownReq(ownDeps(cx, def))) continue;
     // a URL the HTML preloads (see injectScript) leaves earlier than this file runs
     const pl = preloaded(cx, def);
     if (loadsLate(cx, def.name) || (pl && !pre.has(def.name))) continue;
@@ -555,13 +556,13 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
     const where = earlyOrigin(cx, def.src);
     if (!where) continue;
     const start = def.paginate?.start;
-    const codes = [...def.src.filter((x): x is number => typeof x === 'number'), ...(def.when != null ? [def.when] : []), ...(start != null ? [start] : [])].map((i) => cx.fns[i]!);
+    const codes = [...def.src.filter((x): x is number => typeof x === 'number'), ...(def.when != null ? [def.when] : []), ...(start != null ? [start] : [])].map(code);
     const scope = (def.scope ?? -1) < 0 ? -1 : rootKeep.get(def.scope!);
     if (scope === undefined || codes.some(builtin) || codes.some((c) => /\$(r|meta|el)\b/.test(c))) continue;
     // its `when` is false when the page starts (`startsFalse`): the early script would not send the request (`q` sends
     // only where `u()` is truthy), nor does the page module at mount; it requests it when the state lets it
-    if (def.when != null && startsFalse(cx.fns[def.when]!)) { left = true; continue; }
-    const entry = (): NonNullable<EarlyIR['res']>[number] => ({ src: def.src.map((x) => (typeof x === 'number' ? fn(cx.fns[x]!) : x)), ...(def.when != null ? { when: fn(cx.fns[def.when]!) } : {}), scope, ...(def.paginate ? { q: firstParams(def.paginate) } : {}), ...(def.paginate && start != null ? { sp: startOf(def.paginate, fn(cx.fns[start]!)) } : {}), ...(def.lo ? { lo: 1 as const } : {}), ...(where === 'listed' ? { xo: 1 as const } : {}), ...(settings(def.name)), ...(cx.needsToken.has(def.name) || def.so ? { r: 1 as const } : {}) });
+    if (def.when != null && startsFalse(code(def.when))) { left = true; continue; }
+    const entry = (): NonNullable<EarlyIR['res']>[number] => ({ src: def.src.map((x) => (typeof x === 'number' ? fn(code(x)) : x)), ...(def.when != null ? { when: fn(code(def.when)) } : {}), scope, ...(def.paginate ? { q: firstParams(def.paginate) } : {}), ...(def.paginate && start != null ? { sp: startOf(def.paginate, fn(code(start))) } : {}), ...(def.lo ? { lo: 1 as const } : {}), ...(where === 'listed' ? { xo: 1 as const } : {}), ...(settings(def.name)), ...(cx.needsToken.has(def.name) || def.so ? { r: 1 as const } : {}) });
     // a preloaded one: requested early only for a draw that reads it (the request takes the preload's response)
     if (pl) { preRes.push([def.name, entry()]); continue; }
     reads.push(...strs(def.deps));
@@ -640,6 +641,13 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   return { ...out, resNames, preRes, drawable, ...(pkgLeft ? { pkgLeft } : {}) };
 }
 
+/** the resources with a `for` (docs/resources.md#fan-out-with-for): empty lists as the page module mounts, since a source's items come when it has answered */
+const fansOf = (cx: Compiler) => new Set(cx.resources.filter((r) => r.each && r.data == null).map((r) => r.name));
+/** a function of a request (its URL, its `when`) as the page module first evaluates it: those lists written in as empty */
+const atStart = (cx: Compiler, code: string) => { const fans = fansOf(cx); return fans.size ? code.replace(/\$\.\$r\.([\w$]+)/g, (m, n) => (fans.has(n) ? '[]' : m)) : code; };
+/** what a request then reads: its dependencies but for those lists */
+const ownDeps = (cx: Compiler, def: ResourceDef) => { const fans = fansOf(cx); return strs(def.deps).filter((d) => !fans.has(/^\$r\.([^.]+)/.exec(d)?.[1] ?? '')); };
+
 /**
  * The resources whose state when the page module mounts the early file can tell: no data, loading
  * if their `when` holds. Not embedded, `each` or `call`; a `when` only over what the early file
@@ -655,9 +663,9 @@ export function predictable(cx: Compiler, state = false): Map<string, ResourceDe
     // its URL and its `when` (and the page it starts at) over what the early file knows: then its load starts at mount
     // exactly when the `when` holds. Not state (its fields at mount may differ from their first values) unless asked for, nor another
     // resource (its data is not there at mount: the load waits for it)
-    const codes = [...def.src.filter((x): x is number => typeof x === 'number'), ...(def.when != null ? [def.when] : []), ...(def.paginate?.start != null ? [def.paginate.start] : [])].map((i) => cx.fns[i]!);
+    const codes = [...def.src.filter((x): x is number => typeof x === 'number'), ...(def.when != null ? [def.when] : []), ...(def.paginate?.start != null ? [def.paginate.start] : [])].map((i) => (state ? atStart(cx, cx.fns[i]!) : cx.fns[i]!));
     if (codes.some((c) => builtin(c) || /\$(r|meta|el)\b/.test(c))) continue;
-    if (!strs(def.deps).every((d) => d === '$now' || d === '$locale' || d === '$url' || d.startsWith('$url.') || (state && /^\$s\d/.test(d)))) continue;
+    if (!(state ? ownDeps(cx, def) : strs(def.deps)).every((d) => d === '$now' || d === '$locale' || d === '$url' || d.startsWith('$url.') || (state && /^\$s\d/.test(d)))) continue;
     out.set(def.name, def);
   }
   return out;
