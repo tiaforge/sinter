@@ -406,11 +406,13 @@ async function files(s: SwapState, page: SwapPage | undefined, fetchPriority: 'a
 
 /** A link is about to be followed (swap.ts listens): its page's HTML and files are fetched, one page at a time. */
 export function intent(s: SwapState, e: Event) {
-  const a = (e.target as Element | null)?.closest?.('a[href]') ?? null, press = e.type == 'pointerdown' && (e as PointerEvent).pointerType != 'touch';
+  const a = (e.target as Element | null)?.closest?.('a[href]') ?? null, m = e as PointerEvent, press = e.type == 'pointerdown' && m.pointerType != 'touch';
   if (a == over && !press && e.type != 'pointercancel') return;
   clearTimeout(timer);
   over = e.type == 'pointercancel' ? null : a;
-  if (over) press ? go(s, over, true) : timer = setTimeout(go, HOVER, s, over, e.type == 'pointerdown');
+  // (a menu, a new tab or window, a download, as links.ts tells a click that navigates: that page's code is not run here)
+  const down = e.type == 'pointerdown' && !(m.button || m.ctrlKey || m.metaKey || m.shiftKey || m.altKey);
+  if (over) press ? go(s, over, down) : timer = setTimeout(go, HOVER, s, over, down);
 }
 
 /** whether something may be requested for a next page now */

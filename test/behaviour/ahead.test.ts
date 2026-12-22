@@ -241,6 +241,21 @@ test('the pressed link\'s page is read before the click, once, and again if that
   } finally { read.mockRestore(); }
 });
 
+test('a press that opens no page here (another button, a modifier key) fetches the HTML, as before, and runs nothing of it', async () => {
+  const got = html(), s = state(), read = vi.spyOn(DOMParser.prototype, 'parseFromString');
+  const down = async (o: object) => { intent(s, { type: 'pointerdown', pointerType: 'mouse', button: 0, target: document.querySelector('a'), ...o } as unknown as Event); await settle(); };
+  try {
+    for (const o of [{ button: 1 }, { button: 2 }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }]) {
+      await down(o);
+      expect([o, s.doc!.plan, read.mock.calls.length]).toEqual([o, undefined, 0]);
+    }
+    expect(got).toEqual(['/a/one']);
+    // the plain press after them reads it
+    await down({});
+    expect([got.length, read.mock.calls.length]).toEqual([1, 1]);
+  } finally { read.mockRestore(); }
+});
+
 test('nothing is fetched ahead for a page out of the list, one that opts out, a link that loads, or a touch that scrolls', async () => {
   const got = html(), s = state();
   document.body.insertAdjacentHTML('beforeend', '<i><a href="/off"></a></i><i><a href="/logout"></a></i><i><a href="/a/3" data-sn-swap="off"></a></i><i><a href="/a/3" target="_blank"></a></i><i><a href="/a/3" download></a></i><i><a href="https://elsewhere.example/a/3"></a></i><i><a href="/?q=1"></a></i><i><a href="/a/3" rel="noopener nofollow"></a></i>');

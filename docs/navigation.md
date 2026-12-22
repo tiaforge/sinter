@@ -330,8 +330,8 @@ requested side by side, and kept for one page at a time, the last one pointed at
   about a second after the first page's `load`, or when the pointer or the focus first moves;
 - its [data](#next-page-data).
 
-As the link is pressed, the page is read and its code runs (it is not mounted), so the click has only the swap left. A
-press that ends elsewhere has run that page's modules: as each runs once per document, they do not run again later.
+As the link is pressed (the primary button, no modifier key), the page is read and its code runs (it is not mounted),
+so the click has only the swap left. A press that ends elsewhere has run that page's modules: as each runs once per document, they do not run again later.
 
 The scripts and stylesheets do not wait for the pointer: once a page has been idle for a while (from about 1.5 seconds
 after the first page's `load`, half a second after a swap), those of the pages that links on the screen lead to are
