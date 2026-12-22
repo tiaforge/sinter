@@ -443,7 +443,9 @@ without waiting for the page script. It is an `async` script of its own (`<page>
 the first paint does not wait for it, and it runs once the page is parsed. The page's request script
 asks for it, after the requests (its tag is in a `<template data-sn-draw>`, which the request script
 puts in the page: no script writes a URL, so a strict CSP and Trusted Types need nothing for it); on
-a page without a request script the tag is in the head. The page script of a page with a draw has
+a page without a request script the tag is in the head. A page with nothing to do before its first paint, whose
+only early thing is preloaded data, gets no head script for it: the draw file alone, which takes the preloaded
+responses itself and does nothing when the page script was there first (not in an app with an early module). The page script of a page with a draw has
 `fetchpriority="low"`: what it would show first is drawn already. Builds only: `vite dev` has no draw.
 A resource is drawn when it is preloaded or requested
 early and its URL is known before the page script runs; not `call`, `each` or a resource with a

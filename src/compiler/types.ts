@@ -465,6 +465,11 @@ export interface EarlyParts {
   /** an app without languages: the page's literal `<html lang>`, the locale of the formatters and `$locale` (`$lang`) */
   lang?: string;
   /**
+   * nothing early but data the HTML preloads, which the draw renders: no script in the head (it would hold the first paint for
+   * nothing). The draw's file takes the responses itself, once the page is parsed, and the page module waits for none of it
+   */
+  alone?: true;
+  /**
    * the draw (docs/first-paint.md#the-draw): the bindings the page's draw file renders again over the data of the early
    * requests (`ir.dr`) once their responses arrive, before the page module mounts: rows, the branches over that data;
    * with the helpers, formatters and renderers it calls

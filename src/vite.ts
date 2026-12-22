@@ -2477,7 +2477,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         }));
       }
       const earlyKeys = new Map<string, Set<string>>();
-      const scripts = earlyPages.size + tapPages.size;
+      const scripts = earlyPages.size + tapPages.size + drawPages.size;
       const runtimeId = scripts ? (await this.resolve(EARLY_PKG, resolve(root, 'index.html')))?.id ?? null : null;
       // every early script of this build through one builder (`earlySession`)
       const session = scripts ? await earlySession(runtimeId) : null;
@@ -2502,6 +2502,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         return v;
       };
       fontPages.clear();
+      const sharedKeys = new Set<string>();
+      askBuilt.clear();
+      drawBuilt.clear();
       if (earlyPages.size) {
         // the app's early module runs once, from the shared script, before any page's bindings
         const app = appEarly ? `import ${JSON.stringify(appEarly)};\n` : '';
@@ -2519,7 +2522,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // the shared script: every export a page imports, but an export of PAGE_OWN only when every page imports it
         const imported = [...pages.values()].map(runtimeNames);
         const names = [...new Set(imported.flat().filter((n) => !PAGE_OWN.has(n) || imported.every((x) => x.includes(n))))].sort();
-        const sharedKeys = new Set<string>();
         const keeps = [...pages.keys()].some((rel) => tapPages.has(rel));
         // (the shared script is one for every page: it gets the texts only when every page has the same)
         const allPrints = new Set([...pages.keys()].map((rel) => pageTexts(rel)?.print ?? ''));
@@ -2557,34 +2559,31 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           earlyFiles.set(rel, { ...b.out });
         }
         // each page's request script, whole: it runs before the shared one (pages with the same requests share one build)
-        askBuilt.clear();
         const asks = new Map<string, string>(), sources = [...new Set([...askPages].filter(([rel]) => pages.has(rel)).map(([, code]) => code))];
         const askOf = async (src: string, what: string) => { const keys = new Set<string>(); return { ...await bundleEarly(src, keys, null, `the requests of ${what}`), keys }; };
         if (shapesOn()) (await shareOpaque(sources.map((src) => ({ src, extra: '', what: 'a page' })), (src, _, what) => askOf(src, what), (x) => gzipSync(x).length, Object.keys(r.define ?? {}))).forEach((o, i) => asks.set(sources[i]!, o.code));
         else for (const src of sources) asks.set(src, (await askOf(src, 'a page')).code);
         for (const [rel, code] of askPages) if (pages.has(rel)) askBuilt.set(rel, asks.get(code)!);
-        // each page's draw file, with all of the runtime it calls: it may run before the shared script (pages whose draw source is
-        // the same text share one build)
-        drawBuilt.clear();
-        const draws = new Map<string, string>();
-        for (const [rel, code] of drawPages) {
-          if (!pages.has(rel)) continue;
-          // a package's helper: a promise of it, from the chunk the page module has it from too
-          const pkgs = drawPkgs.page.get(rel), from = pkgs ? drawPkgs.files.get(pkgs) : [];
-          if (!from) continue;
-          const id = code + (pkgs ?? '');
-          let out = draws.get(id);
-          if (out === undefined) {
-            const keys = new Set(sharedKeys);
-            out = (await bundleEarly(code, keys, null, `the draw of ${rel}`, [], pageTexts(rel)?.texts ?? null, true)).code;
-            for (const k of keys) earlyKeys.get(rel)?.add(k);
-            // (from the draw file, which is in the assets folder: `chunkFileNames` may put the chunk elsewhere)
-            const beside = (f: string) => { const x = posix.relative(r.build.assetsDir, f); return x.startsWith('.') ? x : `./${x}`; };
-            out = out.replace(/__SN_PKG_(\d+)__/g, (_, i: string) => { const x = from[+i]!; return `import(${JSON.stringify(beside(x.file))}).then(m=>m[${JSON.stringify(x.name)}])`; });
-            draws.set(id, out);
-          }
-          drawBuilt.set(rel, out);
+      }
+      // each page's draw file, with all of the runtime it calls: it may run before the shared script (pages whose draw source is
+      // the same text share one build)
+      const draws = new Map<string, string>();
+      for (const [rel, code] of drawPages) {
+        // a package's helper: a promise of it, from the chunk the page module has it from too
+        const pkgs = drawPkgs.page.get(rel), from = pkgs ? drawPkgs.files.get(pkgs) : [];
+        if (!from) continue;
+        const id = code + (pkgs ?? '');
+        let out = draws.get(id);
+        if (out === undefined) {
+          const keys = new Set(sharedKeys);
+          out = (await bundleEarly(code, keys, null, `the draw of ${rel}`, [], pageTexts(rel)?.texts ?? null, true)).code;
+          for (const k of keys) { if (!earlyKeys.has(rel)) earlyKeys.set(rel, new Set()); earlyKeys.get(rel)!.add(k); }
+          // (from the draw file, which is in the assets folder: `chunkFileNames` may put the chunk elsewhere)
+          const beside = (f: string) => { const x = posix.relative(r.build.assetsDir, f); return x.startsWith('.') ? x : `./${x}`; };
+          out = out.replace(/__SN_PKG_(\d+)__/g, (_, i: string) => { const x = from[+i]!; return `import(${JSON.stringify(beside(x.file))}).then(m=>m[${JSON.stringify(x.name)}])`; });
+          draws.set(id, out);
         }
+        drawBuilt.set(rel, out);
       }
       if ([...tapPages].some((rel) => !earlyPages.has(rel))) {
         const { code } = await bundleEarly(`import { taps } from '${EARLY_PKG}';\ntaps();\n`, new Set(), null, 'a page without early bindings');
@@ -2726,7 +2725,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // an API with a token: the core's calls into the token module (src/token.ts); any API: the request layer's lookup of
         // its settings (`APIS`); a page with a draw: the page module's take of the data the draw read (`DRAW`);
         // one whose early file sends requests: its take of their responses (`EARLY_REQ`), or a swap hands over requests
-        return flagsModule(coreUsed, share, !!options.swap, !!proj().apis?.list.some((a) => a.token), !!proj().apis?.list.length, drawPages.size > 0, !!options.swap || askPages.size > 0 || [...earlyPages.values()].some((code) => runtimeNames(code).includes('requests')), tapPages.size > 0);
+        return flagsModule(coreUsed, share, !!options.swap, !!proj().apis?.list.some((a) => a.token), !!proj().apis?.list.length, drawPages.size > 0, !!options.swap || askPages.size > 0 || drawPages.size > 0 || [...earlyPages.values()].some((code) => runtimeNames(code).includes('requests')), tapPages.size > 0);
       }
       // a helper module the early files share: the stub, which takes their instance (shared-build.ts)
       if (!dev && helperFiles.size && !id.startsWith('\0') && !/[?#]/.test(id) && isAbsolute(id)) {
@@ -2880,7 +2879,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // the page's early file from this compile (with the stylesheets), which wrote the page: its ids are the page's
         if (!dev && firstPaint) { if (out.early) { earlyPages.set(rel, out.early); if (out.earlyRuntime) earlyUsed.set(rel, out.earlyRuntime); else earlyUsed.delete(rel); } else earlyPages.delete(rel); }
         if (!dev && firstPaint && out.taps) tapPages.add(rel); else tapPages.delete(rel);
-        if (!dev && firstPaint && out.early && out.earlyDraw) drawPages.set(rel, out.earlyDraw); else drawPages.delete(rel);
+        if (!dev && firstPaint && out.earlyDraw) drawPages.set(rel, out.earlyDraw); else drawPages.delete(rel);
         if (!dev) drawTakes(rel, drawPages.has(rel) ? out.earlyDrawPackages : undefined);
         if (!dev && firstPaint && out.early && out.earlyAsk) askPages.set(rel, out.earlyAsk); else askPages.delete(rel);
         if (!dev) for (const o of out.unlistedOrigins ?? []) unlisted.add(o);
@@ -3050,10 +3049,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // a page whose head scripts paint first: its bundle's modulepreloads (Vite's, the dictionary's below) at low
         // priority, so the render-blocking stylesheets and head scripts do not share the connection with them (HTTP/2
         // servers send by priority)
-        const low = early ? ' fetchpriority="low"' : '';
+        const dfile = drawFiles.get(rel);
+        const low = early || dfile ? ' fetchpriority="low"' : '';
         // on a page with a draw, the entry too: the draw shows the content first, and the two would share the connection
         // (first here, while the tag is as Vite wrote it: the dictionary's link below goes after it)
-        const dfile = early ? drawFiles.get(rel) : undefined;
         // and on one whose data the server writes into it, which the early script shows
         const shown = !!early && !!embedPages.get(rel)?.data.length && !!earlyUsed.get(rel)?.includes('EMBEDDED');
         if ((dfile || shown) && ctx.chunk) html = html.replace(new RegExp(`<script type="module"(?=[^>]*\\ssrc="${(base + ctx.chunk.fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}")`), '<script type="module" fetchpriority="low"');
@@ -3080,7 +3079,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         const mark = `<!--${headMark}-->`, found = html.indexOf(mark), at = found < 0 ? -1 : found + /^\s*/.exec(html.slice(found + mark.length))![0].length;
         if (found >= 0) html = html.slice(0, found) + html.slice(found + mark.length);
         const keep = !early && tapPages.has(rel) ? tapsFile : null;
-        if (!early && !own && !inline && !keep) return html;
+        if (!early && !own && !inline && !keep && !dfile) return html;
         // a page in one language: the messages its app modules call, before any script that reads them
         const tags: string[] = inline ? [inline] : [];
         // the page's requests, first (`ask`, early.ts): it asks for the draw file too
@@ -3091,8 +3090,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         if (early && sharedHead) tags.push(`<script src="${attr(base + sharedHead.fileName)}"></script>`);
         if (keep) tags.push(`<script src="${attr(base + keep.fileName)}"></script>`);
         if (own) tags.push(`<script src="${attr(base + own)}"></script>`);
-        // the draw of a page without one: after the head scripts, which it needs. At a high priority: Chrome gives an `async` script a low one and
-        // holds those back until the head's blocking files are there, a round trip later
+        // the draw of a page without one: after the head scripts, which it needs (one with no head script needs none).
+        // At a high priority: Chrome gives an `async` script a low one and holds those back until the head's blocking
+        // files are there, a round trip later
         if (draw && !afile) tags.push(draw);
         if (early) report(rel, { fileName: own!, ...early }, null, ctx.bundle ? () => pageModules(ctx.bundle!, rel) : null);
         // first in the head, before the stylesheets (a classic script waits for the stylesheets before it) and the page

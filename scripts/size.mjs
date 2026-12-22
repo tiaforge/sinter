@@ -220,8 +220,11 @@ const entries = {
 // parser's chunk since that one's preload has `data-sn-shared`, and takes in the scripts a page has inlined
 // Raised on 2026-12-22, when a head script kept the taps, typed text and sent forms from before the page mounts
 // (src/taps.ts; before it a tap was lost and a login form was the browser's to send): the shared head script to 2.9375 KB (2,943 B)
+// Raised on 2026-12-22, when a page with nothing early but preloaded data got a draw (one `async` file with the requests in
+// it, no head script: first paint level, the status shown ~465 to ~407 ms at 4x CPU / 1.6 Mbps): the multilingual status
+// page to 12.125 KB (12,305 B)
 const BUDGET = {
-  'multilingual de/status': 9.875 * 1024, 'multilingual de/status, html': 0.875 * 1024,
+  'multilingual de/status': 12.125 * 1024, 'multilingual de/status, html': 0.875 * 1024,
   minimal: 8.375 * 1024, 'minimal, swaps': 10.625 * 1024, 'realworld article': 64.5 * 1024,
   'minimal, link': 9 * 1024, 'minimal, token': 9.75 * 1024, 'minimal, token, early': 1.875 * 1024, 'realworld early, shared': 2.9375 * 1024,
 };
