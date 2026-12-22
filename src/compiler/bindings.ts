@@ -411,6 +411,45 @@ export function action(cx: Compiler, el: P5Element, node: NodeDef, scope: Scope,
   if (attr(el, 'id') != null || attr(el, 'data-sn-attr') != null) cx.twin = true;
   cx.actions.push(def);
   node.b.push(devBinding(cx, { k: 'on', n: trigger, x: cx.actions.length - 1 }));
+  waits(cx, el, trigger);
+  taken(cx, el, trigger);
+}
+
+const isSubmit = (el: P5Element) => (el.tagName === 'button' ? !/^(button|reset)$/i.test(attr(el, 'type') ?? '') : el.tagName === 'input' && /^(submit|image)$/i.test(attr(el, 'type') ?? ''));
+/**
+ * builds with a head script (src/taps.ts): `data-sn-held` on what must not happen before its handler ran, which may prevent
+ * it: a form sent, a link followed, a submit button's click. (A link the browser opens elsewhere or downloads does not wait.)
+ */
+export function waits(cx: Compiler, el: P5Element, event: string) {
+  if (!cx.opts.observe || cx.opts.dev) return;
+  const root = cx.hostUse.get(el)?.root ?? el, has = (n: string) => [el, root].some((e) => attr(e, n) !== undefined);
+  const link = root.tagName === 'a' && !has('download') && !has('target') && (has('href') || has('data-sn-href') || has('data-sn-attr'));
+  // a button in no form sends none (in a template or a component's file, which may be used in one, it is marked)
+  let top: P5Element | null | undefined = el;
+  while (top?.parentNode && top.tagName !== 'form') top = top.parentNode as P5Element;
+  const sends = isSubmit(root) && (has('form') || (top as { nodeName?: string } | undefined)?.nodeName !== '#document');
+  if (event === 'submit' ? root.tagName === 'form' : event === 'click' && (link || sends)) setAttr(root, 'data-sn-held', '');
+}
+/** a handler that prevents its event's default whatever happens before it: `$event.preventDefault()` as a statement of its own */
+export const prevents = (r: ExprResult) => ((r.ast as unknown as acorn.Program | null)?.body ?? []).some((st) => {
+  const c = st.type === 'ExpressionStatement' && st.expression.type === 'CallExpression' ? st.expression.callee : null;
+  return c?.type === 'MemberExpression' && c.object.type === 'Identifier' && c.object.name === '$event' && c.property.type === 'Identifier' && c.property.name === 'preventDefault';
+});
+/**
+ * The page sends what this event would have the browser send: a form (`submit`), or a submit button in one (`click`).
+ * Until the page's script runs, or where it never does, the browser submits the form itself: by default as a GET, with
+ * its fields, a password too, in the URL. `method="post"` (`formmethod` on a button) is written into the HTML, so they
+ * are in the request's body there. Left as written: a form or button that says where or how it is sent.
+ */
+export function taken(cx: Compiler, el: P5Element, event: string) {
+  const root = cx.hostUse.get(el)?.root ?? el, own = (e: P5Element, names: string[]) => names.some((n) => attr(e, n) !== undefined || new RegExp(`\\b${n}\\b`, 'i').test(attr(e, 'data-sn-attr') ?? ''));
+  if (event === 'submit' && root.tagName === 'form') {
+    if (![el, root].some((e) => own(e, ['method', 'action']))) setAttr(root, 'method', 'post');
+  } else if (event === 'click' && isSubmit(root) && ![el, root].some((e) => own(e, ['formmethod', 'formaction', 'form']))) {
+    let f = el.parentNode as P5Element | null | undefined;
+    while (f && f.tagName !== 'form') f = f.parentNode as P5Element | null;
+    if (f && !own(f, ['method', 'action'])) setAttr(root, 'formmethod', 'post');
+  }
 }
 
 /**

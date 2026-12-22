@@ -175,4 +175,6 @@ test('the page module takes the data a draw read only in a build with a page dra
   expect(flagsModule([])).toContain('export const DRAW = false;');
   expect(flagsModule([], false, false, false, false, false, true)).toContain('export const EARLY_REQ = true;');
   expect(flagsModule([])).toContain('export const EARLY_REQ = false;');
+  expect(flagsModule([], false, false, false, false, false, false, true)).toContain('export const TAPS = true;');
+  expect(flagsModule([])).toContain('export const TAPS = false;');
 });

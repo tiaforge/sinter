@@ -218,10 +218,12 @@ const entries = {
 // Raised on 2026-12-22, when the article's draw rendered its title and author before the markdown parser is there (it
 // marks what waits, and covers what follows it until then): the article to 64.5 KB (65,820 B). Its count had left out the
 // parser's chunk since that one's preload has `data-sn-shared`, and takes in the scripts a page has inlined
+// Raised on 2026-12-22, when a head script kept the taps, typed text and sent forms from before the page mounts
+// (src/taps.ts; before it a tap was lost and a login form was the browser's to send): the shared head script to 2.9375 KB (2,943 B)
 const BUDGET = {
   'multilingual de/status': 9.875 * 1024, 'multilingual de/status, html': 0.875 * 1024,
   minimal: 8.375 * 1024, 'minimal, swaps': 10.625 * 1024, 'realworld article': 64.5 * 1024,
-  'minimal, link': 9 * 1024, 'minimal, token': 9.75 * 1024, 'minimal, token, early': 1.875 * 1024, 'realworld early, shared': 2.75 * 1024,
+  'minimal, link': 9 * 1024, 'minimal, token': 9.75 * 1024, 'minimal, token, early': 1.875 * 1024, 'realworld early, shared': 2.9375 * 1024,
 };
 let failed = false;
 const gz = (b) => gzipSync(b, { level: 9 }).length;

@@ -16,6 +16,7 @@ import { results, type ComputeSlots } from './compute-key.js';
 import type { lists } from './runtime/lists.js';
 
 export { lists } from './runtime/lists.js';
+export { taps } from './taps.js';
 /** a numbered list's page (`model`), for a page whose early requests start one at the page its URL names */
 export { toPage } from './runtime/pages.js';
 import type { EarlyIR } from './ir.js';

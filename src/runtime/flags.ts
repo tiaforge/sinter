@@ -67,6 +67,11 @@ export const DRAW = true;
  * early files.
  */
 export const EARLY_REQ = true;
+/**
+ * Not a part of the core: a page of the build keeps what a visitor does before it mounts (src/taps.ts). The page module does
+ * that as it mounts only then. A build decides it from its pages.
+ */
+export const TAPS = true;
 /** `<template data-sn-text>`: text runs (their writer) */
 export const TEXTRUN = true;
 /** `data-sn-show` (its writer) */

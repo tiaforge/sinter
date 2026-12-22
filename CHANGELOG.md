@@ -29,6 +29,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   lazy module, or not pure, is `SN351`
   ([first paint](docs/first-paint.md#helpers-the-server-runs), [the contract for a server layer](docs/compute.md)).
 
+- In builds, what a visitor does between the first paint and the page's script is no longer lost: taps, typed text,
+  checked boxes and sent forms are kept by the head script and handled as the page mounts. A form or link with a handler
+  waits for it instead of loading a page (marked `data-sn-held` in the HTML). `sinter({ firstPaint: false })` turns it
+  off ([taps before the page is ready](docs/first-paint.md#taps-before-the-page-is-ready)).
+
 ### Changed
 
 - On a page in one language, a date in a date style alone (`date(v)`, `date(v, 'long')`) is formatted from patterns the
@@ -53,6 +58,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- A form sent before the page's script ran, or on a page where it never did, was submitted by the browser with its fields
+  in the URL: `/login?email=…&password=…`. The build now writes `method="post"` on a form with an action or a
+  `data-sn-on-submit` that always prevents the default, and `formmethod="post"` on a submit button with its own action. A
+  `method` or `action` of yours is kept; write `method="get"` where the browser's submit is meant to be a GET
+  ([triggers](docs/actions.md#triggers)).
 - With swaps on and `require-trusted-types-for 'script'`, every link loaded its page: the next page's HTML could not be
   parsed. It now is, through a Trusted Types policy named `sinter`; a CSP with a `trusted-types` list needs that name
   ([security](docs/security.md#csp-and-trusted-types)).

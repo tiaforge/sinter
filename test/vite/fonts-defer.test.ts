@@ -273,10 +273,10 @@ test('a page whose early work the build left out (a branch its state closes at f
   expect(html.slice(0, html.indexOf('</head>'))).not.toContain('<nav>menu</nav>');
 });
 
-test('a page that never had anything to run early has no head script, as before: its faces stay in its stylesheet', async () => {
+test('a page that never had anything to run early has no early script (only the one that keeps its taps): its faces stay in its stylesheet', async () => {
   const { read } = await site({ body: '<main data-sn-state="{ n: 0 }"><button data-sn-on-click="n++">+</button><p data-sn-text="n"></p></main>' });
   const l = linksOf(read('index.html'));
-  expect(l.scripts).toEqual([]);
+  expect(l.scripts).toEqual([expect.stringContaining('/sinter-taps-')]);
   expect(l.fonts).toBeNull();
   expect(read(l.sheets[0]!)).toMatch(/swap-400-[\w-]+\.woff2/);
 });

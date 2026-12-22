@@ -6,6 +6,7 @@ import { decode, level as reachLevel, passes, type Reach } from '../paths.js';
 import { config, SinterError, type Middleware } from './config.js';
 import { envOf, type Env } from './env.js';
 import { prefetched, sweepEarly } from './handoff.js';
+import { kept } from '../taps.js';
 import type { Ahead, Asked } from '../ahead.js';
 import { createRequestLayer, isAbort, readBody, toError, tokens, type RequestLayer, type SendInit } from './request.js';
 import { schemesOf, STYLE_BAD, urlAllowed } from './security.js';
@@ -565,8 +566,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
   let streaming = 0, framed = false;
   /** dirty paths of this round that keystrokes in text fields produced */
   const typed = new Set<Dirty>();
-  /** `app.ev`; `synth`: a submit `run()` causes */
-  let ev: Event | null = null, synth = false;
+  /** `app.ev`; `synth`: a submit `run()` causes; `past`: one whose handlers ran already (`retake`) */
+  let ev: Event | null = null, synth = false, past = false;
   /** runs `fn` with `push` as `u`: the context of the event that caused it */
   const as = (u: Event | null, fn: () => void) => { const was = ev; ev = u; try { fn(); } finally { ev = was; } };
 
@@ -1040,6 +1041,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
   flushing = true;
   try { walk(rootRbs, 2); syncSelects(); for (const h of app.afterFlush) h([]); } finally { flushing = false; }
   if (dirty.length) { scheduled = true; env.queueMicrotask(app.flush); }
+  // what the visitor did before now, once what mounted is rendered: no event of theirs comes in between
+  if (F.TAPS && F.EVENTS) env.queueMicrotask(retake);
   return app;
 
   // ---- scopes and bindings
@@ -1713,6 +1716,7 @@ export function mount(root: Document | Element, o: MountOptions): App {
   // ---- events
 
   function dispatch(e: Event) {
+    if (F.TAPS && past) return;
     let el = e.target as Element | null;
     if (el?.nodeType != 1) el = (el as Node | null)?.parentElement ?? null;
     if (!el) return;
@@ -1761,6 +1765,37 @@ export function mount(root: Document | Element, o: MountOptions): App {
       }
     } finally {
       ev = was;
+    }
+  }
+
+  /**
+   * The events from before the mount (src/taps.ts), as if they came now: handlers and models get the browser's own event,
+   * so it is the user's (`$url` writes); one whose default was held goes on afterwards, unless a handler prevented it.
+   */
+  function retake() {
+    for (const { e, v, c, h } of kept()) {
+      const t = e.target as HTMLInputElement;
+      let go = h;
+      if (h) {
+        e.preventDefault = () => { go = false; };
+        Object.defineProperty(e, 'defaultPrevented', { get: () => !go });
+      }
+      // the control as it was then: the mount wrote its model's state over it
+      if (/^(input|change)$/.test(e.type)) {
+        if (t.value != v) t.value = v!;
+        if (t.checked != c) t.checked = c!;
+      }
+      if (destroyed || !ir.ev?.includes(e.type)) continue;
+      dispatch(e);
+      if (!go) continue;
+      const a = t.closest<HTMLAnchorElement | HTMLButtonElement>('a[href],button,input')!;
+      if (e.type == 'submit') {
+        // (its handlers ran: this one is the browser's)
+        past = true;
+        try { (e.target as HTMLFormElement).requestSubmit((e as SubmitEvent).submitter); } finally { past = false; }
+      } else if (a.localName != 'a') (a as HTMLButtonElement).form?.requestSubmit(a);
+      else if (app.go) app.go({ to: (a as HTMLAnchorElement).href, kind: 'push', source: 'call', trigger: a });
+      else env.navigate((a as HTMLAnchorElement).href);
     }
   }
 
