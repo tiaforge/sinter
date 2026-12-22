@@ -33,6 +33,7 @@ import type { Switches } from './compiler/proc.js';
 import { moduleEffect } from './prerender-build.js';
 import { hasCspMeta, movesToDirectory, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
 import { pageFiles, type SwapPage, swapModule } from './swap-build.js';
+import { mergeSheets } from './merge-sheets.js';
 import { filesNamed, pageRoutes, rebaseHtml, redirectHtml, redirectsFile, relocateHtml, type OtherPoint, type PageEntry, type Route } from './page-urls.js';
 import { chain, chooserHtml, hreflangTags, manifestLocales, prefixPaths, segmentOf, type Locales } from './locales.js';
 import { entryChooserPath, listPoints, pointFolder, pointOrigin, pointPrefix, translationKey, type AxisValue, type LanguageUrls, type Point, type Points, type Variant } from './points.js';
@@ -529,7 +530,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    */
   const EARLY_FLAGS = (() => { for (const f of ['./runtime/early-flags.js', './runtime/early-flags.ts']) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; })();
   const earlyUsed = new Map<string, string[]>();
-  const earlyFlags = (draw: boolean) => { const on = new Set([...earlyPages.keys()].flatMap((rel) => earlyUsed.get(rel) ?? EARLY_PARTS)); return EARLY_PARTS.map((p) => `export const ${p} = ${on.has(p)};`).join('\n') + `\nexport const CONFIG = ${!!appEarly};\nexport const OBSERVING = ${!draw};\nexport const DRAWING = ${draw};\n`; };
+  const earlyFlags = (draw: boolean, waits: boolean) => { const on = new Set([...earlyPages.keys()].flatMap((rel) => earlyUsed.get(rel) ?? EARLY_PARTS)); return EARLY_PARTS.map((p) => `export const ${p} = ${on.has(p)};`).join('\n') + `\nexport const CONFIG = ${!!appEarly};\nexport const OBSERVING = ${!draw};\nexport const DRAWING = ${draw};\nexport const WAITING = ${waits};\n`; };
   /**
    * `texts`: builds, the page's entries of the built-in messages in its language, as its dictionary holds them (packed):
    * the early script's modules get the texts in place of the calls (`inlineTexts`); `refs`: a message referenced
@@ -564,7 +565,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
               if (reached && imp && !job.keys.has(KEYS_CLEAN + imp)) { job.keys.add(KEYS_INEXACT); job.keys.add(KEYS_WHY + (uncleanWhy.get(imp) ?? `${relative(root, imp)}: a module the build does not read (a package's, sinter's own)`)); }
               return job.rt && res && job.runtimeId && res.id === job.runtimeId ? RT_ID : null;
             },
-            load: (id) => (id === REF_ID ? { code: 'export const r = (f) => f;\n', moduleSideEffects: false } : !dev && id === EARLY_FLAGS ? earlyFlags(!!job.draw) : id === entryId ? (job.map ? { code: job.code, map: job.map } : job.code) : id === RT_ID ? runtimeStub(job.rt!, job.own) : null),
+            load: (id) => (id === REF_ID ? { code: 'export const r = (f) => f;\n', moduleSideEffects: false } : !dev && id === EARLY_FLAGS ? earlyFlags(!!job.draw, !!job.draw && job.code.includes(' = miss')) : id === entryId ? (job.map ? { code: job.code, map: job.map } : job.code) : id === RT_ID ? runtimeStub(job.rt!, job.own) : null),
             async transform(src, id) {
               // a content namespace the early modules call through its module: its ids (`ns \0 id`), written into the page,
               // and the formatter for one that is not plain text (`withFormatter`)
@@ -2954,6 +2955,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       patchChunkUrls(bundle);
       // (before the url()s below: the copies are stylesheets of the bundle too)
       await deferFonts(this, bundle as never);
+      mergeSheets(bundle as never, { base: (page) => pageBase(resolved!.base, page), emit: (fileName, source) => void this.emitFile({ type: 'asset', fileName, source }), keep: !!(resolved!.build.manifest || resolved!.build.ssrManifest) });
       if (options.swap) namePageFiles(this, bundle as never);
       if (!images) return;
       const img = images, r = resolved!;
@@ -3036,7 +3038,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // on a page with a draw, the entry too: the draw shows the content first, and the two would share the connection
         // (first here, while the tag is as Vite wrote it: the dictionary's link below goes after it)
         const dfile = early ? drawFiles.get(rel) : undefined;
-        if (dfile && ctx.chunk) html = html.replace(new RegExp(`<script type="module"(?=[^>]*\\ssrc="${(base + ctx.chunk.fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}")`), '<script type="module" fetchpriority="low"');
+        // and on one whose data the server writes into it, which the early script shows
+        const shown = !!early && !!embedPages.get(rel)?.data.length && !!earlyUsed.get(rel)?.includes('EMBEDDED');
+        if ((dfile || shown) && ctx.chunk) html = html.replace(new RegExp(`<script type="module"(?=[^>]*\\ssrc="${(base + ctx.chunk.fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}")`), '<script type="module" fetchpriority="low"');
         if (low) html = html.replace(/<link rel="modulepreload" crossorigin href=/g, `<link rel="modulepreload" crossorigin${low} href=`);
         // the packages the draw takes: before the entry, and at the usual priority, since the draw waits for them
         const taken = dfile ? [...new Set((drawPkgs.files.get(drawPkgs.page.get(rel) ?? '') ?? []).map((x) => x.file))] : [];

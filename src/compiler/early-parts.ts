@@ -36,8 +36,10 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
   const read = (n: string) => !!draw.ir.dr![n];
   const all = [...(first.ir.res ?? []).map((r, i) => (read(first.resNames![i]!) ? { ...r, n: first.resNames![i]! } : r)), ...first.preRes!.filter(([n]) => read(n)).map(([n, r]) => ({ ...r, n }))];
   const res = all.length ? all : undefined;
+  // the embedded data the draw reads beside the requests', through the early page's scope: what only the draw reads too
+  const emb = first.ir.emb || draw.ir.emb ? { ...first.ir.emb, ...draw.ir.emb } : undefined;
   return {
-    ...strip(first), ir: { ...first.ir, ...(res ? { res } : {}) },
+    ...strip(first), ir: { ...first.ir, ...(res ? { res } : {}), ...(emb ? { emb } : {}) },
     draw: {
       ir: { roots: draw.ir.roots, templates: draw.ir.templates, dr: draw.ir.dr, ...(draw.ir.cp ? { cp: draw.ir.cp } : {}) }, fns: draw.fns, helpers: draw.helpers, namespaces: draw.namespaces,
       ...(draw.formatters?.length ? { formatters: draw.formatters } : {}), ...(draw.renderers && Object.keys(draw.renderers).length ? { renderers: draw.renderers } : {}),
@@ -81,6 +83,9 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   const fixed = new Map([...embedded].filter(([n, d]) => d.when == null && !d.paginate && !d.each && !d.call && !cx.page.fed.has(n)));
   const known = (deps: string[], status = true) => deps.every((d) => {
     if (d === '$locale') return true;
+    // the clock, for the draw only: the page module evaluates each drawn binding again as it mounts, and writes what differs
+    // (the day has changed since)
+    if (d === '$now') return draw != null;
     // the URL: the browser knows it as the head is parsed
     if (d === '$url' || d.startsWith('$url.')) return (readsUrl = true);
     // with embedded or predictable data, any resource: one the early file cannot tell throws when it is read, which leaves
@@ -620,29 +625,31 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   if (usedDraw.size) ir.dr = Object.fromEntries([...usedDraw].map((n) => { const d = cx.resources.find((r) => r.name === n)!; const t = cx.needsToken.has(n) ? settingsOf(cx, n)?.t : undefined; return [n, { select: d.select ?? null, ...(d.key || d.ls ? { ls: 1 as const } : {}), ...(t ? { t: [t.s, t.k] as ['l' | 's', string] } : {}) }]; }));
   const out = { ir, fns, helpers, namespaces, ...(formatters.length ? { formatters } : {}), ...(Object.keys(renderers).length ? { renderers } : {}), ...(lang ? { lang } : {}) };
   if (draw) return pkgLeft ? { ...out, pkgLeft } : out;
-  // the resources a draw can have the data of: the ones requested early whose state at mount is predictable, and preloaded ones
-  const can = predictable(cx), drawable = [...resNames, ...preRes.map(([n]) => n)].filter((n) => can.has(n));
+  // the resources a draw can have the data of: the ones requested early whose state at mount is predictable, and preloaded ones.
+  // Over state too: a field may have another value at mount than its first one (a persisted one written meanwhile, an
+  // embedded resource's `then`), but the drawn data is handed over by URL, so the page module takes none of it then
+  const can = predictable(cx, true), drawable = [...resNames, ...preRes.map(([n]) => n)].filter((n) => can.has(n));
   return { ...out, resNames, preRes, drawable, ...(pkgLeft ? { pkgLeft } : {}) };
 }
 
 /**
  * The resources whose state when the page module mounts the early file can tell: no data, loading
  * if their `when` holds. Not embedded, `each` or `call`; a `when` only over what the early file
- * knows (`$url`, `$now`, `$locale`, helpers but the built-in formatters; not state),
+ * knows (`$url`, `$now`, `$locale`, helpers but the built-in formatters; not state, but with `state`),
  * in a scope the early file has.
  */
-export function predictable(cx: Compiler): Map<string, ResourceDef> {
+export function predictable(cx: Compiler, state = false): Map<string, ResourceDef> {
   const out = new Map<string, ResourceDef>();
   const userHelpers = new Set(cx.opts.helpers.names);
   const builtin = (code: string) => [...code.matchAll(BUILTIN_CALL())].some((m) => !userHelpers.has(m[1]!));
   for (const def of cx.resources) {
     if (def.call || def.each || def.data != null || cx.embedded.has(def.name)) continue;
     // its URL and its `when` (and the page it starts at) over what the early file knows: then its load starts at mount
-    // exactly when the `when` holds. Not state (its fields at mount may differ from their first values), nor another
+    // exactly when the `when` holds. Not state (its fields at mount may differ from their first values) unless asked for, nor another
     // resource (its data is not there at mount: the load waits for it)
     const codes = [...def.src.filter((x): x is number => typeof x === 'number'), ...(def.when != null ? [def.when] : []), ...(def.paginate?.start != null ? [def.paginate.start] : [])].map((i) => cx.fns[i]!);
     if (codes.some((c) => builtin(c) || /\$(r|meta|el)\b/.test(c))) continue;
-    if (!strs(def.deps).every((d) => d === '$now' || d === '$locale' || d === '$url' || d.startsWith('$url.'))) continue;
+    if (!strs(def.deps).every((d) => d === '$now' || d === '$locale' || d === '$url' || d.startsWith('$url.') || (state && /^\$s\d/.test(d)))) continue;
     out.set(def.name, def);
   }
   return out;

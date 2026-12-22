@@ -7,7 +7,7 @@
 // one chunk, `runtime/security` and `url`, and hold copies of the rest), so what they
 // share goes through a global: `start` (early file) and `rendered` (page module, from the core) meet there.
 import { config, signInTarget } from './runtime/config.js';
-import { CONFIG, DRAWING, EMBEDDED, OBSERVING } from './runtime/early-flags.js';
+import { CONFIG, DRAWING, EMBEDDED, OBSERVING, WAITING } from './runtime/early-flags.js';
 import type { Env } from './runtime/env.js';
 import { handoff, meeting, prefetched, type EarlyApi, type Prefetched } from './runtime/handoff.js';
 import { schemesOf, STYLE_BAD, urlAllowed } from './runtime/security.js';
@@ -433,17 +433,21 @@ const redraw = (start: Comment, br: number): boolean => {
  * It is the page's draw file, an async script with all it needs in it: it may run before the head scripts, and draws
  * once the parse has ended (now, if it has), over the early page's base scope.
  */
-export function dw(page: () => DrawPage): void {
+export function dw(page: () => DrawPage, load?: () => Promise<unknown>): void {
   // the handoff: the requests, where the head script says the parse has ended (`b`), where the draw hands the page module
   // the data it read (`d`), and where the page module says it has mounted (`m`)
   const P = prefetched();
+  if (WAITING && P && load) { P.u = uncover; later(() => load().then(() => { uncover(); P.r?.(); }, () => { uncover(); covered = null; })); }
   if (P?.b) draw(page(), P, ...P.b); else if (P) P.q = (base, doc) => draw(page(), P, base, doc);
 }
 function draw(d: DrawPage, P: Prefetched, base: any, doc: Document): void {
   const got = new Map<string, unknown>(), dr = d.ir.dr ?? {};
   const unknown = () => { throw Error('sinter: not available early'); };
   const scope = Object.create(base, {
-    $r: { value: new Proxy(Object.create(null), { get: (_, n) => (got.has(n as string) ? got.get(n as string) : unknown()) }) },
+    // one time for the whole draw; what reads it is evaluated again as the page module mounts
+    $now: { value: new Date() },
+    // (not drawn: embedded in the page, or it throws there)
+    $r: { value: new Proxy(Object.create(null), { get: (_, n) => (got.has(n as string) ? got.get(n as string) : n in dr ? unknown() : base.$r[n]) }) },
     $meta: { value: new Proxy(Object.create(null), {
       get: (_, n) => (got.has(n as string)
         // (what the page module adds from the response's other fields, a pager's pages or a total, is not known here)
@@ -454,6 +458,7 @@ function draw(d: DrawPage, P: Prefetched, base: any, doc: Document): void {
   const run = () => {
     if (P.m) return;
     drawing = true;
+    if (WAITING) { gap = null; P.r = run; }
     try { d.render(doc, d.scopes(scope), scope); } catch (e) { fail(e); } finally { drawing = false; }
   };
   for (const [n, x] of Object.entries(dr)) {
@@ -471,6 +476,29 @@ function draw(d: DrawPage, P: Prefetched, base: any, doc: Document): void {
     }, () => {});
   }
 }
+
+/**
+ * A draw that calls a package's helpers renders twice (docs/first-paint.md#the-draw): as soon as the data is there, and
+ * again once the package is. Until then `miss` stands for each of its helpers: the binding that calls one is left, and what
+ * comes after it in a branch or a row rendered now is covered (it keeps its place, unseen), so that nothing the visitor sees moves when
+ * the binding is written. `lacks`: a helper was called for the value being read; `gap`: where the pass met the first such
+ * binding; `deep`: a clone is being rendered, not yet in the document
+ */
+let lacks = false, gap: Node | null = null, deep = 0;
+export const miss = (): never => { lacks = true; throw Error('sinter: not loaded yet'); };
+/** what `cover` hid, with its own inline `visibility`; null once the package has failed to load: nothing is covered for it any more */
+let covered: Array<[HTMLElement, string]> | null = [];
+/** covers what comes after `n` in the clone `top` */
+const cover = (n: Node, top: Node) => {
+  for (let p: Node | null = n; p && p != top; p = p.parentNode) for (let x = p.nextSibling; x; x = x.nextSibling) {
+    const css = (x as HTMLElement).style;
+    if (css && covered) { covered.push([x as HTMLElement, css.visibility]); css.visibility = 'hidden'; }
+  }
+};
+const uncover = () => {
+  for (const [el, was] of covered ?? []) { el.style.visibility = was; if (!el.getAttribute('style')) el.removeAttribute('style'); }
+  covered &&= [];
+};
 
 /**
  * a draw that calls a package's helper: `f`, which loads the package, once the first frame is on the screen. On a repeat
@@ -547,7 +575,7 @@ const read = (key: string): unknown => {
 
 /** a state scope over `s`: the state's fields */
 export function st(s: any, init: Fn, sid: number, obj?: any): any {
-  if (!obj) try { obj = init(s); } catch { obj = {}; /* a field that throws: none known */ }
+  if (!obj) try { obj = init(s); } catch { obj = WAITING && lacks ? new Proxy({}, { get: miss }) : {}; /* a field that throws: none known */ }
   return Object.assign(Object.create(s), { ['$s' + sid]: obj });
 }
 
@@ -605,8 +633,13 @@ export function w(el: Node | null, f: Fn, s: any, wr: (el: any, v: any, n: strin
     if (!l.all && content(el, wr) && !ready(el)) { l.held++; return; }
     l.done[i] = true;
   }
-  let v: any;
-  try { v = f(s); } catch { return; }
+  // (past the gap, in what the document already shows: left for the next pass, which has the package)
+  if (WAITING && gap && !deep) return;
+  let v: any, ok = true;
+  if (WAITING) lacks = false;
+  try { v = f(s); } catch { ok = false; }
+  if (WAITING && lacks) { gap ??= el; return; }
+  if (!ok) return;
   // an anchor whose template the parser has not reached yet (one in the head): the next pass tries it again
   if (wr(el, v, n) === WAIT && l) { l.done[i] = false; l.held++; }
 }
@@ -616,17 +649,26 @@ export function w(el: Node | null, f: Fn, s: any, wr: (el: any, v: any, n: strin
  * meanwhile: a clone is whole), then inserted before `end` together: one insertion, whatever the number of rows.
  * `x`: the template's id as the compiler writes it (negative: one inside `<svg>` or `<math>`, see `tplOf`).
  */
-function clones(t: HTMLTemplateElement, x: number, end: Comment, r: Branch | 0 | undefined, scopes: any[]): Node[][] {
+function clones(t: HTMLTemplateElement, x: number, end: Comment, r: Branch | 0 | undefined, scopes: any[], whole?: 1): Node[][] | null {
   const src = x < 0 ? t.content.firstChild! : t.content, all = document.createDocumentFragment(), l = OBSERVING ? live : null;
+  const before = gap;
+  let gaps = false;
   if (OBSERVING) live = null;
   const rows = scopes.map((s) => {
     const c = src.cloneNode(true), nodes = [...c.childNodes];
+    if (WAITING) { gap = null; deep++; }
     if (r) { r(nodes, s); fixer?.(nodes); }
+    if (WAITING) { deep--; if (gap) { gaps = true; if (!whole) cover(gap, c); } }
     // (a fragment gives its children; the clone of the `<svg>` or `<math>` that holds a row is left behind)
     if (x < 0) all.append(...c.childNodes); else all.append(c);
     return nodes;
   });
   if (OBSERVING) live = l;
+  if (WAITING) {
+    gap = before ?? (gaps ? end : null);
+    // (rows are rendered once: a list that calls the package waits for it)
+    if (gaps && whole) return null;
+  }
   end.before(all);
   return rows;
 }
@@ -639,7 +681,7 @@ function branch(start: Comment, br: number, tid: number, r: Branch | 0 | undefin
   // that arrived since, rows inside it), else it goes first
   if (DRAWING && drawing && redraw(start, br)) { if (r) r((start as any)[EARLY].nodes, s); return; }
   if (!t) return WAIT;
-  (start as any)[EARLY] = { br, nodes: clones(t, tid, end, r, [s])[0]!, end } satisfies EarlyBranch;
+  (start as any)[EARLY] = { br, nodes: clones(t, tid, end, r, [s])![0]!, end } satisfies EarlyBranch;
 }
 type Branch = (nodes: Node[], s: any) => void;
 
@@ -690,7 +732,8 @@ export function each(start: Comment, list: unknown, x: number, r: Branch | 0, it
     if (sc) { sc[item] = v; if (item[1] == 'p' && item[0] == '$') sc.$pp = v; if (index) sc[index] = i; }
     scopes.push(sc);
   });
-  (start as any)[EARLY_ROWS] = { rows: clones(t, x, end, r, scopes), end } satisfies EarlyRows;
+  const rows = clones(t, x, end, r, scopes, 1);
+  if (rows) (start as any)[EARLY_ROWS] = { rows, end } satisfies EarlyRows;
 }
 
 /**

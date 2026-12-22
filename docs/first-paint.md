@@ -210,6 +210,22 @@ its defaults, HTTP/2, 1.6 Mbit/s on the path, 150 ms round trip, 4x CPU, cold): 
 where they are. To measure page loads like this, see [bench/realnet](../bench/realnet/README.md): the browser's own
 network throttling hides how a server orders its bytes.
 
+### A page's stylesheets, joined
+
+Each stylesheet blocks the first paint, and Vite writes one for every chunk with CSS a page reaches: Caley's mail page
+had 14. A build joins those a page links one after another, in their order, into one file, `assets/page-<hash>.css`. Where at
+least three in four pages start (or end) with the same stylesheets, these stay apart from the page's others, in a file
+of their own that the browser keeps from page to page. The page's own file is the page's alone: a rule two pages share may be
+in both files. What stays a file of its own:
+
+- a stylesheet that something loaded with `import()` brings, which would otherwise load it a second time;
+- one of another origin, and whatever is on the other side of it or of an inline `<style>`;
+- one with other attributes than its neighbour (`media`, `integrity`);
+- one that starts with `@import`, `@charset` or `@namespace` only starts a new file.
+
+With `build.manifest` the files the manifest names are written too. Measured on Caley's mail page (nginx, HTTP/2, 1.6 Mbit/s,
+150 ms round trip, 4x CPU, cold): first paint 574 → 498 ms, repeat visits unchanged.
+
 ### The packages in one shared chunk
 
 In builds, the modules of packages (`node_modules`, sinter's runtime among them) that several pages import are one
@@ -222,7 +238,8 @@ own. A config that splits chunks itself (`build.rollupOptions.output` with `code
 
 On a page with an early script, the page script's `modulepreload` links (and the dictionary's) have
 `fetchpriority="low"`: the stylesheets and head scripts the first paint waits for go first over the shared
-connection.
+connection. The page script itself has it too where something else shows the content first: on a page with a
+[draw](#the-draw), and on one whose [embedded data](#embedded-data) the early script renders.
 
 ### The page script is `async`
 
@@ -431,18 +448,23 @@ early and its URL is known before the page script runs; not `call`, `each` or a 
 body. One whose API needs a token is drawn with its response, or, with no token stored, as loaded and
 empty. What the draw renders:
 
-- a binding that reads only drawn or embedded data, `$url`, helpers and constants;
+- a binding that reads only drawn or embedded data, `$url`, `$now`, helpers, constants, and state that needs no data
+  (its first value, or the one `data-sn-persist` stored);
 - of a drawn resource's status, `loading` (false), `error` (null) and `loadedAt`: a loading branch
   is taken out and the branch over the data rendered; `total`, `hasNext` and a pager's other
   fields are left to the page script;
 - a list's rows, once, which the page script then adopts, as with embedded data.
 
 The page script takes the drawn data at mount, as data: it sends no second request, and it keeps
-the nodes the draw rendered. A response that is not 2xx, or one that arrives after the page script
+the nodes the draw rendered. It evaluates every drawn binding again, so what changed in between is corrected then: a day
+that ended, or state the request's URL reads (the page script then sends its own request, and shows none of the drawn
+data). A response that is not 2xx, or one that arrives after the page script
 mounted, is not drawn. Your own helpers are drawn, and bundled into the draw file. A helper a package
 provides (`md.parse`, a re-export from `node_modules`) is drawn too: the modules it needs go into a
 chunk of their own, which the draw (once the first frame has painted) and the page script both import, so
-they are fetched and run once.
+they are fetched and run once. The draw does not wait for that chunk with the rest: what needs no package (an
+article's title) is rendered as soon as the data is there, what comes after a binding that waits keeps its place but is
+not visible, and all of it shows once the package is there, so nothing seen moves.
 That cannot be when your config splits chunks itself (`build.rollupOptions.output`), or when the package's
 code imports parts of sinter's runtime; the page then has no draw, since what the helper renders
 at mount would move what the draw rendered after it (an article's body above its comments).

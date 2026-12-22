@@ -60,7 +60,7 @@ test('the build: a draw file for the early-requested and preloaded resources, wh
   expect(draw).toMatch(/"tags":\s*\{\s*"select": "tags"\s*\}/);
   // an app helper, drawn; a package's, not; the blocking head carries none of the draw
   expect(draw).toContain('n * 2');
-  expect(draw).not.toContain('inlineMode');
+  expect(draw).not.toContain('blockquote_open');
   expect(head).not.toContain('"dr"');
   expect(filesOf(off).draw).toBe('');
   expect(filesOf(off).html).not.toMatch(/data-sn-draw|<script type="module" fetchpriority/);
@@ -165,7 +165,7 @@ const PKG = (app: string) => {
   const f = join(app, 'index.html');
   writeFileSync(f, readFileSync(f, 'utf8').replace('<p id="n"', `<p id="m" data-sn-text="md.parse(items.length + ' items').children.length + ' block'"></p>\n  <p id="n"`));
 };
-const MARKDOWN = 'inlineMode';
+const MARKDOWN = 'blockquote_open';
 
 test('a package\'s helper over drawn data: drawn, from a chunk of the package\'s modules the page module has it from too', async () => {
   const text = await headOf('pkg', PKG), o = join(dir, 'pkg'), { html, draw } = filesOf(o);

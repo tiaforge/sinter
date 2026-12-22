@@ -106,10 +106,12 @@ test('the next page\'s fonts after `load` (<noscript data-sn-fonts>): a styleshe
     l.rel = 'stylesheet';
     l.href = new URL('../assets/fonts-a.css', base).href;
     document.head.append(l);
-    const s = { sheets: new Set([l]) } as unknown as SwapState;
+    // (added after the swap read the page's stylesheets: it counts as one of them from the first swap on)
+    const s = { sheets: new Set() } as unknown as SwapState;
     for (let i = 0; i < 3; i++) {
       const d2 = next();
-      fonts(d2, base);
+      fonts(d2, base, s);
+      expect(s.sheets.has(l)).toBe(true);
       const h = heads(s, d2, base)!;
       h.done();
       expect(document.head.querySelectorAll('link[rel=stylesheet][href*="fonts-a"]')).toHaveLength(1);

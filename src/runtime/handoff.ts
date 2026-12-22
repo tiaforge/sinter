@@ -23,6 +23,10 @@ export interface Prefetched {
   q?: (base: any, doc: Document) => void;
   /** set when the page module mounts: the draw renders nothing from then on */
   m?: 1;
+  /** a draw that waits for a package (early.ts `miss`): shows what it covered, which the page module does when it mounts */
+  u?: () => void;
+  /** and renders again, once data has arrived */
+  r?: () => void;
 }
 /**
  * What the early file sends a resource's request with: its API's credentials and static headers, and its token

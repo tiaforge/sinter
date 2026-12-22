@@ -104,6 +104,10 @@ describe('the tree', () => {
     expect(parse('&ThickSpace;&nvlt;&Afr;&fjlig;&AMP;&amp;').children).toEqual([para(t('\u205F\u200A<\u20D2\u{1D504}fj&&'))]);
     const wrong = Object.entries(characterEntities).filter(([name, value]) => text(parse(`x&${name};x`)) !== `x${value}x`);
     expect(wrong).toEqual([]);
+    // and no name but those, where its rules (scripts/unpack-entities.js) could make one
+    const none = ['gcedil', 'circleds', 'idot', 'nAlpha', 'NotAlpha', 'aarr', 'constructor', 'toString', 'Amp', 'nbs', 'Aft'];
+    expect(none.filter((name) => Object.hasOwn(characterEntities, name))).toEqual([]);
+    expect(none.filter((name) => text(parse(`x&${name};x`)) !== `x&${name};x`)).toEqual([]);
   });
 
   test('references are resolved, definitions leave the tree; text runs are merged', () => {
@@ -268,15 +272,15 @@ describe('the modules', () => {
   test('the parser decodes entities with its packed table: no DOM, no innerHTML, no debug', () => {
     const src = readFileSync(join(PKG, 'sinter/parser.js'), 'utf8');
     expect(src).not.toMatch(/innerHTML|document\.createElement|createDebug|localStorage|navigator/);
-    expect(src).toMatch(/var _packed_entities_default = "9:Tab;:NewLine;n:excl;:QUOT,quot;/);
+    expect(src).toMatch(/unpack\("\)Tab!NewLine\+\+!excl!/);
     expect(src).not.toMatch(/decode_data_html|Uint16Array|const characterEntities = \{/);
   });
 
   test('the parser leaves out what md.parse never runs: markdown-it\'s class and presets, linkify-it, the renderer, the typographer, mdurl, punycode', () => {
     const src = readFileSync(join(PKG, 'sinter/parser.js'), 'utf8');
     const modules = [...src.matchAll(/^\/\/ (node_modules\/\S+)$/gm)].map((m) => m[1]);
-    expect(modules.length).toBeGreaterThan(40);
+    expect(modules.length).toBeGreaterThan(15);
     expect(modules.filter((m) => !m.startsWith('node_modules/markdown-it/lib/'))).toEqual([]);
-    expect(modules.filter((m) => /renderer|linkify|smartquotes|replacements|presets\/|\/lib\/index\.mjs$/.test(m))).toEqual([]);
+    expect(modules.filter((m) => /renderer|ruler|linkify|smartquotes|replacements|presets\/|parser_\w+|\/lib\/index\.mjs$/.test(m))).toEqual([]);
   });
 });

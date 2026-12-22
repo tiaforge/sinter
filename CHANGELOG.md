@@ -53,6 +53,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- With swaps on and `require-trusted-types-for 'script'`, every link loaded its page: the next page's HTML could not be
+  parsed. It now is, through a Trusted Types policy named `sinter`; a CSP with a `trusted-types` list needs that name
+  ([security](docs/security.md#csp-and-trusted-types)).
 - With swaps on, hovering a link and then following it sent each of the next page's requests twice, once ahead and once
   as the page mounted. The page now mounts with the data requested ahead, `$meta.<name>.loadedAt` set, or takes over the
   request on its way. It asks again only for data more than 5 seconds old, or changed since by a write or a stream
@@ -76,6 +79,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Performance
 
+- `@tiaforge-ui/sinter-markdown`'s parser is 15.6 kB gzip instead of 20.0 (13.9 kB brotli instead of 17.7), with the same
+  trees, and unpacks its table of named references only for an article that has a rare one.
 - A page's early requests leave from a small script of their own, first in the head (`<page>-ask-<hash>.js`, about
   1 kB), and it asks for the page's draw file; the page script of a page with a draw loads at low priority. On
   RealWorld, cold on a slow phone's connection, the content of the home and profile pages shows about 100 to 140 ms
@@ -86,6 +91,21 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   `token` (drawn from its response; signed out, as empty). On RealWorld's article page, cold on a slow phone's
   connection, the content shows about 210 to 250 ms sooner, signed in or out
   ([first paint](docs/first-paint.md#the-draw)).
+- A draw no longer waits for a package's modules with everything: what needs no package (an article's title and author) is
+  rendered as soon as the data is there, the rest when the package is. RealWorld's article has its largest paint about
+  300 ms sooner, cold on a slow phone's connection ([first paint](docs/first-paint.md#the-draw)).
+- The draw covers what reads the clock or state: a list whose request has a state field in its URL (a remembered mailbox)
+  or whose rows compare a date with `$now` was left to the page script. In Caley, cold on a slow phone's connection, the
+  messages of a mailbox in the URL show about 1,000 ms sooner and the tasks about 400 ms
+  ([first paint](docs/first-paint.md#the-draw)).
+- A build joins a page's stylesheets, in their order: one file for those nearly every page starts or ends with, one for the
+  rest (`assets/page-<hash>.css`), instead of one for each chunk with CSS. Caley's mail page links 2 stylesheets instead of 14; its
+  first paint comes about 75 ms sooner, cold on a slow phone's connection
+  ([first paint](docs/first-paint.md#a-pages-stylesheets-joined)).
+- With `embed: true`, the page script of a page whose data the early script renders loads at low priority, behind the
+  stylesheets, as on a page with a draw. Over HTTP/1.1, with the joined stylesheets, Caley's mail page has its first paint
+  about 190 ms sooner in all, cold on a slow phone's connection
+  ([first paint](docs/first-paint.md#the-packages-in-one-shared-chunk)).
 - With [swaps](docs/navigation.md#before-the-click) on, the next page is prepared before the click. While the pointer
   rests on a link (or it has focus, or a press starts), its HTML, scripts, stylesheets and data are requested side by
   side; what is missing at the click is requested then. In the RealWorld example, with the CPU slowed 4× on a 150 ms
@@ -93,6 +113,13 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   of 650 ms (hovering for 200 ms first). So the server sees a `GET` for pages that are then not opened:
   a page whose `GET` has an effect opts out with `<html data-sn-prefetch="off">`, an app with
   `sinter({ prefetch: { html: false } })`.
+- [Swaps](docs/navigation.md#before-the-click) show the next page sooner: in the RealWorld example (the CPU slowed 4×,
+  150 ms), the article about 200 ms after the click instead of 410 ms. The scripts and stylesheets of the pages that
+  links on the screen lead to are preloaded once the page is idle (about 34 kB there in all, each file once; no HTML and
+  no data), and a pressed link's page is read, and its modules run, before the click. `sinter({ prefetch: { html: false } })`,
+  `<html data-sn-prefetch="off">` on a page, `saveData` and 2g turn both off.
+- A list ordered by a UTC timestamp (`order="-createdAt"`) sorts without an `Intl.Collator`, whose first one costs about
+  30 ms on a slow phone.
 - The early script builds no `Intl` formatter for a date style on a page in one language (above). The first formatter
   a document builds costs the browser about 10 ms, about 40 ms on a CPU slowed 4×, and it was spent before the first
   paint: on the RealWorld example with embedded data, the script that runs before the first paint went from 67 to

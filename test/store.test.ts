@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { createResource } from '../src/runtime/store.js';
 import { reset } from './core-flags.js';
 
@@ -99,4 +99,23 @@ test('a locale change re-sorts strings, and later writes patch the new order', (
   expect(r.all().map((x) => x.id)).toEqual([3, 1, 2]);
   r.upsert({ id: 4, n: 'b' });
   expect(r.all().map((x) => x.id)).toEqual([3, 4, 1, 2]);
+});
+
+test('timestamps sort by their characters, as a collator would, and none is made for them; other strings use one', () => {
+  const made = vi.spyOn(Intl, 'Collator');
+  try {
+    const at = ['2024-01-04T02:22:22.390Z', '2023-12-31T23:59:59.999Z', '2024-01-04T02:22:22.389Z', '2024-10-04T02:22:22.390Z', '2024-01-04T02:22:22.390Z'];
+    const list = (l: string[], locale: string) => {
+      const r = createResource<{ id: number; t: string }>('c', { key: ['id'], order: '-t', locale: () => locale });
+      r.replace(l.map((t, id) => ({ id, t })));
+      return r.all().map((x) => x.t);
+    };
+    expect(list(at, 'en-x-one')).toEqual([at[3], at[0], at[4], at[2], at[1]]);
+    expect(made).not.toHaveBeenCalled();
+    // not all of one form (a fraction of another length, an offset): the collator, as before
+    const mixed = ['2024-01-04T02:22:22.5Z', '2024-01-04T02:22:22.123Z', '2024-01-04T02:22:22+02:00'];
+    expect(list(mixed, 'en-x-two')).toEqual([...mixed].sort(new Intl.Collator('en', { numeric: true }).compare).reverse());
+    expect(list(['a2', 'a10', 'B1'], 'en-x-two')).toEqual(['B1', 'a10', 'a2']);
+    expect(made).toHaveBeenCalled();
+  } finally { made.mockRestore(); }
 });

@@ -69,9 +69,11 @@ sinter/                   the library's source, laid out like an app's src/
   sinter.types.ts         the tree's types: what the components and apps name
   index.ts                the package's entry: the helpers and the types
 scripts/
-  parser-entry.js         what parser.js bundles: markdown-it, configured; it returns tokens
-  autolink.js             GFM's autolinks, a rule parser-entry.js adds to markdown-it
-  entities.js …           what the parser bundles in place of markdown-it's dependencies (README, "The parser")
+  parser-entry.js         what parser.js bundles: markdown-it's rules, driven for md.parse; it returns tokens
+  autolink.js             GFM's autolinks, over the tokens of each text
+  rules-inline.js, state-block.js, state-inline.js, token.js, utils.js   in place of markdown-it's own, smaller
+  edits.mjs               what is cut from the rest of markdown-it's rules (README, "The parser")
+  entities.js, unpack-entities.js, pack-entities.mjs   the named references: their list, how it unpacks, how it is made
   build-parser.mjs        builds parser.js; --check fails when it is out of date
 fixtures/                 pages that use the public components, for the library's own check
   index.html …            an article from a file, every slot filled, comments from an API
@@ -181,7 +183,7 @@ docs/                     the docs page and the recipe
 
 `parser.js` is markdown-it (CommonMark, GFM tables and `~~strikethrough~~`) with GFM's autolinks
 (`scripts/autolink.js`), configured for `md.parse` and bundled into one file by `scripts/build-parser.mjs`:
-20.1 kB minified and gzipped (17.9 kB brotli). It returns markdown-it's tokens, and `parse.ts` builds the
+15.6 kB minified and gzipped (13.9 kB brotli). It returns markdown-it's tokens, and `parse.ts` builds the
 tree from them in one pass, task lists and the options included: there is no intermediate tree (an mdast
 before the library's own, and a walk over it).
 
@@ -190,16 +192,18 @@ before the library's own, and a walk over it).
   markdown-it gives, and GFM's autolinks: `~one tilde~` is not strikethrough. Everything CommonMark
   specifies gives the same tree as micromark did, except a code span's line endings, which are spaces,
   as CommonMark renders them.
-- **What `md.parse` never runs is left out**, so the bundle holds markdown-it's parsers and rules and
-  no more: `scripts/parser-entry.js` drives the parsers itself rather than through `new MarkdownIt()`,
-  whose class brings the presets, the renderer, the plugin API and the default link normalizers (with
-  punycode); the typographer's rules (`typographer` is off) and its linkify are `scripts/unused.js`;
-  mdurl (`scripts/mdurl.js`) is left out because the tree keeps a link's destination as written, so the
-  parser normalizes no URL; uc.micro's
-  tables are two regexes (`scripts/uc-micro.js`: emphasis needs Unicode punctuation and symbols, `\p{P}`
-  and `\p{S}`). The parser was 34.5 kB with them. `test/parse.test.ts` checks which of markdown-it's
-  modules are in it.
-- **Autolinks are GFM's** (`scripts/autolink.js`, a core rule run after markdown-it's): `www.`,
+- **What `md.parse` never runs or reads is left out**: `scripts/parser-entry.js` drives markdown-it's
+  rules itself rather than through `new MarkdownIt()`, whose class brings the presets, the renderer, the
+  plugin API, the rulers and the default link normalizers (with punycode), and it lists neither the
+  typographer's rules nor linkify's. The rules' states, their tokens and helpers, and four inline rules
+  that read tables character by character are the package's own, smaller. In the others,
+  `scripts/edits.mjs` cuts the token fields only a renderer reads, and what is fixed here (`html` is on,
+  a destination stays as written); each edit says how often it applies, so a new markdown-it that reads
+  otherwise fails the build. With all of markdown-it's class the parser was 34.5 kB, with its rulers,
+  states and tokens 20.
+  `test/markdown-it.test.ts` compares the tokens with markdown-it's, over this repository's documents and
+  20,000 random ones.
+- **Autolinks are GFM's** (`scripts/autolink.js`, run after markdown-it's rules): `www.`,
   `http(s)://` and `ftp://` URLs, emails, and `mailto:` and `xmpp:` emails, as github.com finds them.
   A bare domain is not a link (`example.com`, `config.md`), a bare email is
   (`foo@bar.baz`, to `mailto:foo@bar.baz`), and the end of a link is trimmed as GFM specifies: trailing punctuation, a
@@ -211,12 +215,13 @@ before the library's own, and a walk over it).
   takes under 0.1 s).
 - **Entities decode from a table** (`character-entities`, through `scripts/entities.js`), never through
   the DOM, so the parser works under Trusted Types (`require-trusted-types-for 'script'`). It is the
-  table micromark used, packed by `scripts/build-parser.mjs`: the names that share a value grouped, the
-  groups sorted by code point, each its distance from the one before, about 7.3 kB gzip where the table
-  as an object is 11.5 and markdown-it's own (`entities`, a packed trie) 21. The names alone gzip to
-  6.6 kB, so the code points cost under 0.7; generating the regular families instead (`Afr`…`zscr`,
-  the Cyrillic `…cy`, the accented Latin letters) would save under 1 kB before the rules and their
-  exceptions. It is unpacked once, when the parser loads.
+  table micromark used, all 2125 names, about 6 kB gzip with what unpacks it where the table as an object
+  is 11.5 and markdown-it's own (`entities`, a packed trie) 21. `scripts/pack-entities.mjs` lists only the
+  names that do not follow from another by a rule (`scripts/unpack-entities.js`): small letters from
+  capitals, `Afr`…`zscr` counted, `rarr` from `larr`, `sup` from `sub`, `nsub` and `NotTilde` from `sub`
+  and `Tilde` with a combining stroke. It fails if one name or value differs. Nothing is unpacked when
+  the parser loads: only at the first name that is not among the ten most used (`&amp;`, `&nbsp;`,
+  `&mdash;`…), once.
 - sinter's build-time check follows one module that uses no browser global, so `md.parse` folds over
   a `file:` resource.
 
@@ -262,6 +267,7 @@ build` at the root first. CI runs the package's tests in a job of its own, after
 | `test/parse.test.ts` | `md.parse` and its options, `md.headings`, `md.text`; that `tree.ts` imports no parser; that `parser.js` is up to date and decodes entities with its table |
 | `test/check.test.ts` | `sinter check` over the fixture pages: no error, no warning |
 | `test/static.test.ts` | a page with `<sn-resource src="file:./post.md">` built with `sinter({ static })`: no JavaScript, every node type as plain HTML, `html: 'allow'`, the table of contents, a local image optimized |
+| `test/markdown-it.test.ts` | the parser's tokens are markdown-it's, for what `md.parse` reads: this repository's documents, and random ones |
 | `test/parses.test.ts` | the recipe in Chromium with the parser counting what it tokenizes: one parse per distinct source, none after a change elsewhere on the page or for a new comment with a body already parsed |
 | `test/components.test.ts` | the dispatch maps against the `Block` and `Inline` unions and the component files, and the form of every loop over phrasing content |
 | `test/api.test.ts` | the recipe built as an app, served with an API, in Chromium under `script-src 'self'; style-src 'self'; require-trusted-types-for 'script'`, failing on any violation or console error: entities, the user-content policy, the link fill, unsafe URLs, images; with the parser loaded with the page and with it lazy |
