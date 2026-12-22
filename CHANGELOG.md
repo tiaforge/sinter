@@ -63,6 +63,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   `data-sn-on-submit` that always prevents the default, and `formmethod="post"` on a submit button with its own action. A
   `method` or `action` of yours is kept; write `method="get"` where the browser's submit is meant to be a GET
   ([triggers](docs/actions.md#triggers)).
+- A `data-sn-for` or `data-sn-if` nested in a row or a branch inside an `<svg>` or `<math>` rendered nothing in the
+  browser, without an error. Its rows and branches now render.
 - With swaps on and `require-trusted-types-for 'script'`, every link loaded its page: the next page's HTML could not be
   parsed. It now is, through a Trusted Types policy named `sinter`; a CSP with a `trusted-types` list needs that name
   ([security](docs/security.md#csp-and-trusted-types)).
