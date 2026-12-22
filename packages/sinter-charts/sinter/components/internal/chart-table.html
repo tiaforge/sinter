@@ -1,0 +1,10 @@
+<template data-sn-props="{ labels: readonly string[]; rows: readonly Band[] }">
+  <table>
+    <thead><tr><td></td><template data-sn-for="(l, k) in labels" data-sn-key="k"><th data-sn-text="l"></th></template></tr></thead>
+    <tbody><template data-sn-for="(b, i) in rows" data-sn-key="i"><tr><th scope="row" data-sn-text="b.title"></th><template data-sn-for="m in b.marks" data-sn-key="m.series"><td data-sn-text="m.text"></td></template></tr></template></tbody>
+  </table>
+</template>
+
+<style>
+  td, th { padding: 0.125rem 1rem 0.125rem 0; text-align: start; font-variant-numeric: tabular-nums; }
+</style>

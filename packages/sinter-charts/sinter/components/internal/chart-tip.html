@@ -1,0 +1,14 @@
+<!-- One point's crosshair, dots and tooltip, inside an <svg> that covers the plot. -->
+<template data-sn-props="{ band: Band }">
+  <svg class="tip"><template data-sn-if="band.kind === 'line'"><g><line y1="0" y2="100%" data-sn-attr="{ x1: band.at + '%', x2: band.at + '%' }"></line><template data-sn-for="m in band.marks" data-sn-key="m.series"><circle r="4" data-sn-attr="{ cx: band.at + '%', cy: (m.y ?? 0) + '%', fill: 'var(--s' + m.series + ')', visibility: m.y === null ? 'hidden' : null }"></circle></template></g></template><svg class="box" data-sn-attr="{ x: band.at + '%' }"><rect class="card" y="0" rx="4" data-sn-attr="{ x: band.tip.x, width: band.tip.w, height: band.tip.h }"></rect><text class="strong" y="20" data-sn-attr="{ x: band.tip.x + 10 }" data-sn-text="band.title"></text><template data-sn-for="m in band.marks" data-sn-key="m.series"><g><rect width="10" height="3" data-sn-attr="{ x: band.tip.x + 10, y: m.row - 5, fill: 'var(--s' + m.series + ')' }"></rect><text class="strong" data-sn-attr="{ x: band.tip.x + 26, y: m.row }" data-sn-text="m.text"></text><text class="name" text-anchor="end" data-sn-attr="{ x: band.tip.x + band.tip.w - 10, y: m.row }" data-sn-text="m.label"></text></g></template></svg></svg>
+</template>
+
+<style>
+  .tip, .box { overflow: visible; pointer-events: none; }
+  line { stroke: currentColor; opacity: 0.4; }
+  circle { stroke: var(--chart-surface, Canvas); stroke-width: 2px; }
+  .card { fill: var(--chart-surface, Canvas); stroke: color-mix(in srgb, currentColor 25%, transparent); }
+  text { fill: currentColor; }
+  .strong { font-weight: 600; }
+  .name { opacity: 0.7; }
+</style>

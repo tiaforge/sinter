@@ -1,10 +1,9 @@
 // The whole library: rows in, positions out. Pure and with no DOM, so the build runs it for data it knows,
 // the early script for embedded data, and the page for live data.
-import { memo } from '@tiaforge-ui/sinter/memo';
-import type { Bar, Kind, Options, Plot, Tick } from './sinter.types.js';
+import type { Band, Bar, Kind, Options, Plot, Scale, Tick } from './sinter.types.js';
 
-/** Past this many points a tooltip per point costs more nodes than it is worth. */
-const HOVER_MAX = 200;
+/** A chart the build draws has a tooltip per point in its HTML, up to this many. */
+const BANDS_MAX = 200;
 const X_LABELS = 6;
 
 const pct = (n: number) => Math.round(n * 100) / 100;
@@ -16,8 +15,8 @@ export function line<T extends object>(rows: readonly T[] | null | undefined, op
 /** The same as bars, grouped when `y` lists several fields. */
 export function bar<T extends object>(rows: readonly T[] | null | undefined, options: Options<T>): Plot { return prepare(rows, options, 'bar'); }
 
-// A prop is its expression, evaluated at every read, and memo() keys flat lists of primitives only: so the fields
-// the chart reads are copied out of the rows, and what a render reads several times is computed once.
+// A prop is its expression, evaluated at every read (about eight times a render), and rows may be changed in place: so
+// the fields the chart reads are copied out of the rows and compared with those of the last layouts.
 function prepare<T extends object>(rows: readonly T[] | null | undefined, { x, y }: Options<T>, kind: Kind): Plot {
   const series = (Array.isArray(y) ? y : [y]).map((s) => (typeof s === 'object' ? s : { key: s, label: s }));
   const cells: (string | number | null)[] = [];
@@ -28,9 +27,23 @@ function prepare<T extends object>(rows: readonly T[] | null | undefined, { x, y
   return layout(cells, series.map((s) => String(s.label ?? s.key)), kind);
 }
 
-const layout = memo((cells: (string | number | null)[], labels: string[], kind: Kind): Plot => {
+type Layout = (cells: readonly (string | number | null)[], labels: readonly string[], kind: Kind) => Plot;
+
+/** Keeps the last results. memo() would do, but builds a string of all its arguments at every read: 9 ms for 10,000 rows. */
+function recent(compute: Layout, size = 16): Layout {
+  const kept: Plot[] = [];
+  const same = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+  return (cells, labels, kind) => {
+    const i = kept.findIndex(({ scale: s }) => s.kind === kind && same(s.labels, labels) && same(s.cells, cells));
+    const plot = i < 0 ? compute(cells, labels, kind) : kept.splice(i, 1)[0]!;
+    kept.unshift(plot);
+    if (kept.length > size) kept.pop();
+    return plot;
+  };
+}
+
+const layout = recent((cells, labels, kind) => {
   const width = labels.length + 1, n = cells.length / width;
-  const title = (i: number) => cells[i * width] as string;
   const value = (i: number, k: number) => cells[i * width + 1 + k] as number | null;
 
   let min = 0, max = 0;
@@ -40,13 +53,11 @@ const layout = memo((cells: (string | number | null)[], labels: string[], kind: 
   }
   const step = niceStep((max - min) / 4 || 1);
   const low = Math.floor(min / step) * step, high = Math.ceil(max / step) * step || step;
-  const Y = (v: number) => pct(100 - ((v - low) / (high - low)) * 100);
+  const Y = (v: number) => yOf(v, low, high), X = (i: number) => xOf(kind, i, n);
   const slot = n ? 100 / n : 100;
-  // lines run from edge to edge, bars sit in the middle of their slot
-  const X = (i: number) => pct(kind === 'bar' ? (i + 0.5) * slot : n > 1 ? (i / (n - 1)) * 100 : 50);
 
   const zero = Y(0), group = slot * 0.7, one = group / labels.length;
-  const hover = n <= HOVER_MAX;
+  const scale: Scale = { kind, cells, labels, low, high };
   const every = Math.max(1, Math.ceil(n / X_LABELS));
 
   const yTicks: Tick[] = [];
@@ -66,22 +77,36 @@ const layout = memo((cells: (string | number | null)[], labels: string[], kind: 
       return { label, path, bars };
     }),
     yTicks,
-    xTicks: Array.from({ length: Math.ceil(n / every) }, (_, j) => ({ at: X(j * every), text: title(j * every) })),
-    hover,
-    bands: !hover ? [] : Array.from({ length: n }, (_, i) => {
-      const marks = labels.map((label, k) => {
-        const v = value(i, k);
-        return { series: k, label, text: v === null ? '–' : format(v), y: v === null ? null : Y(v), row: 40 + k * 18 };
-      });
-      // no text measuring without a browser: a width that fits the longest line at 12px
-      const w = 40 + Math.ceil(7 * Math.max(title(i).length, ...marks.map((m) => m.label.length + m.text.length + 2)));
-      const at = X(i);
-      const left = kind === 'bar' ? i * slot : Math.max(0, at - 50 / Math.max(1, n - 1));
-      const right = kind === 'bar' ? (i + 1) * slot : Math.min(100, at + 50 / Math.max(1, n - 1));
-      return { x: pct(left), w: pct(right - left), at, title: title(i), marks, tip: { x: at > 50 ? -w - 10 : 10, w, h: 30 + marks.length * 18 } };
-    }),
+    xTicks: Array.from({ length: Math.ceil(n / every) }, (_, j) => ({ at: X(j * every), text: cells[j * every * width] as string })),
+    bands: n > BANDS_MAX ? [] : Array.from({ length: n }, (_, i) => band(scale, i)),
+    scale,
   };
 });
+
+/** The point under the pointer: `at` from 0 (the plot's left edge) to 1 */
+export function indexAt({ kind, cells, labels }: Scale, at: number): number {
+  const n = cells.length / (labels.length + 1);
+  return Math.max(0, Math.min(n - 1, kind === 'bar' ? Math.floor(at * n) : Math.round(at * (n - 1))));
+}
+
+/** One point's tooltip and table row */
+export function band({ kind, cells, labels, low, high }: Scale, i: number): Band {
+  const width = labels.length + 1, n = cells.length / width, title = cells[i * width] as string;
+  const marks = labels.map((label, k) => {
+    const v = cells[i * width + 1 + k] as number | null;
+    return { series: k, label, text: v === null ? '–' : format(v), y: v === null ? null : yOf(v, low, high), row: 40 + k * 18 };
+  });
+  // no text measuring without a browser: a width that fits the longest line at 12px
+  const w = 40 + Math.ceil(7 * Math.max(title.length, ...marks.map((m) => m.label.length + m.text.length + 2)));
+  const at = xOf(kind, i, n), half = 50 / Math.max(1, n - 1);
+  const left = kind === 'bar' ? (i * 100) / n : Math.max(0, at - half);
+  const right = kind === 'bar' ? ((i + 1) * 100) / n : Math.min(100, at + half);
+  return { kind, x: pct(left), w: pct(right - left), at, title, marks, tip: { x: at > 50 ? -w - 10 : 10, w, h: 30 + marks.length * 18 } };
+}
+
+// lines run from edge to edge, bars sit in the middle of their slot
+const xOf = (kind: Kind, i: number, n: number) => pct(kind === 'bar' ? ((i + 0.5) * 100) / n : n > 1 ? (i / (n - 1)) * 100 : 50);
+const yOf = (v: number, low: number, high: number) => pct(100 - ((v - low) / (high - low)) * 100);
 
 /** 1, 2, 2.5 or 5 times a power of ten */
 function niceStep(raw: number): number {

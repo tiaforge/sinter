@@ -1,5 +1,5 @@
 // Loads and updates the pages of both apps in Chromium and prints the medians (and out/results.json).
-//   node compare/measure.mjs [runs]
+//   node compare/measure.mjs [runs]   (0: the updates only)
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
@@ -69,7 +69,7 @@ async function load(url) {
 
 const results = { load: {}, update: {} };
 for (const [name, path, data] of [['static', '/static/', false], ['API', '/remote/', false], ['API, embedded by the server', '/remote/', true]]) {
-  for (const app of ['sinter', 'chartjs']) {
+  if (RUNS) for (const app of ['sinter', 'chartjs']) {
     const s = await serve(app, data), runs = [];
     for (let i = 0; i < RUNS; i++) runs.push(await load(s.url + path));
     s.close();
