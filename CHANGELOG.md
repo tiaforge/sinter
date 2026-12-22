@@ -78,7 +78,7 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 - `sinter({ firstPaint: { inline: true } })`: the stylesheets and scripts a page's first paint waits for, and its draw, go
   into the HTML, so the first paint and the page's API requests need one round trip and not two. On RealWorld, cold on
-  a slow phone's connection, the first paint comes about 170 to 210 ms sooner and the content about 130 to 180 ms sooner. Off by
+  a slow phone's connection, the first paint and the content come about 160 to 200 ms sooner. Off by
   default: it needs a Content Security Policy that allows inline scripts and styles
   ([first paint](docs/first-paint.md#inlined)).
 - A page whose [draw](docs/first-paint.md#the-draw) calls a package's helper shows what needs no package as soon as the

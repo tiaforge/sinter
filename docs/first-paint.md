@@ -464,8 +464,8 @@ on as it is, and only changes errors, as RealWorld's do, turn the draw on with
 `sinter({ firstPaint: { inline: true } })` (builds, off by default) writes what a page's first paint waits for into its
 HTML: its stylesheets, the request script, the head scripts, and the draw at the end of the body. The first
 paint and the page's API requests then need the HTML alone, where they need a second round trip for those files
-otherwise. On RealWorld, cold on a slow phone's connection (150 ms round trips), the first paint comes about 170 to 210 ms
-sooner and the API's content 130 to 180 ms sooner.
+otherwise. On RealWorld, cold on a slow phone's connection (150 ms round trips), the first paint and the API's content come about
+160 to 200 ms sooner, a repeat visit is as fast as before.
 
 What it costs, and what to check first:
 

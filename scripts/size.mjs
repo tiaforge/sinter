@@ -272,7 +272,7 @@ try {
     // each file once: the early file's shared chunk is preloaded with it and for the page bundle; the
     // classic head scripts (sinter's early script, the page's early chunk) count too, each on its own where the
     // page has them inlined (`firstPaint.inline`), and a draw's packages (`data-sn-shared`)
-    const srcs = [...new Set([...html.matchAll(/<script\b[^>]* src="([^"]+)"|<link(?: data-sn-shared)? rel="modulepreload"[^>]* href="([^"]+)"/g)].map((m) => m[1] ?? m[2]))];
+    const srcs = [...new Set([...html.matchAll(/<script\b[^>]* src="([^"]+)"|<link(?: data-sn-shared)? rel="(?:modulepreload"|preload" as="script")[^>]* href="([^"]+)"/g)].map((m) => m[1] ?? m[2]))];
     let raw = 0, size = 0;
     for (const [, code] of html.matchAll(/<script(?: nonce="[^"]*")?>([\s\S]*?)<\/script>/g)) { raw += code.length; size += gz(code); }
     for (const s of srcs) {

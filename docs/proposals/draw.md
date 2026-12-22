@@ -58,6 +58,28 @@ Tried and dropped before (each measured with the gate):
   (`vendor`, the parser), home and profile lose the gain, the article +184 ms;
 - script priorities (the page module's preloads at normal priority): content sooner, FCP +30..+52 ms.
 
+On 2026-12-22, against main 9c9dea9 (the row above, medians of 5 runs; "mounted": the page script has taken the page over):
+
+| ms | home | article | profile | login |
+|---|---:|---:|---:|---:|
+| first paint | 472 → 280 | 476 → 268 | 436 → 280 | 464 → 280 |
+| content shown | 591 → 406 | 716 → 557 | 598 → 436 | 451 → 267 |
+| largest paint | 592 → 408 | 720 → 428 | 600 → 440 | 464 → 280 |
+| mounted | 793 → 611 | 821 → 768 | 772 → 611 | 724 → 537 |
+
+What did it: every page needed two round trips before its first paint, the HTML and then its stylesheet and head
+scripts. `firstPaint: { inline: true }` ([first paint](../first-paint.md#inlined)) puts those in the HTML. Only all of it pays:
+with the scripts inlined and the stylesheet a file, the first paint came 100 ms later. The article's draw no longer waits for the
+markdown parser with its title. Measured and dropped, or kept to where they pay:
+
+- the page script's preloads from the first bytes of every page: mounted 17 to 39 ms sooner, content 17 to 20 ms later. Kept for
+  pages that draw nothing (login, mounted 41 ms sooner);
+- a draw on a page whose only data is preloaded: as files 47 ms later, in the page 133 ms sooner. So only there;
+- a `modulepreload` that the draw adds: Chrome compiles the module on the main thread, 25 ms on a repeat visit. A
+  `preload` as a script does not;
+- the parser without its table of named entities (7.3 of 23.4 KB): the article's body 49 ms sooner. Not done: an entity
+  that is not in a smaller table needs the whole one at once, and `md.parse` is synchronous.
+
 ## Still ahead in next
 
 - **The first frame.** Next paints static HTML with CSS variants of the facts known early (signed in or out) from a
