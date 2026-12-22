@@ -465,6 +465,8 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
    * `closedAsWritten`, a request whose `when` is closed): a page with nothing else early keeps an early file, empty (below)
    */
   let left = false;
+  /** a model with a stored value (`data-sn-persist`): the draw's state starts with it, as the head script's does and the page module's will */
+  const keptModel = (b: Binding) => b.k === 'model' && b.p !== undefined;
   /**
    * Whether a binding reads what the draw brings: its own function, or one in a template it shows. The early pass wrote
    * every other binding of the page's top level, over the same scope: the draw would write the same again
@@ -473,7 +475,7 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
     || (b.k === 'if' ? [b.x, b.z] : b.k === 'for' ? [b.x] : b.c ?? []).some((x) => x !== undefined && !seen.has(x) && (seen.add(x), cx.templates[x]!.nodes.some((nd) => nd.b.some((y) => readsDrawn(y, seen)))));
   const list = (defs: NodeDef[]): NodeDef[] => {
     // a dialog's bindings wait until it opens (as in the runtime): nothing of a closed dialog is painted
-    const bs = defs.map((nd) => (nd.dl || cx.lateNodes.has(nd) ? [] : nd.b.filter((b) => !draw || defs !== cx.roots || readsDrawn(b)).filter(eligible).filter((b) => !closedAtMount(b)).filter((b) => !(closedByState(b) || closedAsWritten(b)) || !(left = true))));
+    const bs = defs.map((nd) => (nd.dl || cx.lateNodes.has(nd) ? [] : nd.b.filter((b) => !draw || defs !== cx.roots || readsDrawn(b) || keptModel(b)).filter(eligible).filter((b) => !closedAtMount(b)).filter((b) => !(closedByState(b) || closedAsWritten(b)) || !(left = true))));
     // (reported once: by the early parts, not again by the draw's)
     if (!draw) for (const nd of defs) if (!nd.dl && !cx.lateNodes.has(nd)) for (const b of nd.b) unrendered(b);
     const keep = new Map<number, number>();
@@ -490,6 +492,8 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
         if (nd.persist) o.persist = nd.persist;
       }
       for (const b of bs[i]!) {
+        // (its stored value only: the control has it from the head script)
+        if (draw && defs === cx.roots && keptModel(b) && !readsDrawn(b)) { reads.push(...strs(b.w)); o.b.push({ k: 'model', a: fn(cx.fns[b.a!]!), p: b.p! }); continue; }
         reads.push(...strs(b.d), ...strs(b.w));
         const nb: Binding = { k: b.k, f: fn(status(cx.fns[b.f!]!)) };
         if (b.n !== undefined) nb.n = b.n;

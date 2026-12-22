@@ -45,7 +45,22 @@ beforeAll(async () => {
 </body>
 </html>
 `);
-  await build({ root, logLevel: 'silent', plugins: [sinter()], resolve: { alias }, build: { outDir: out, emptyOutDir: true, minify: false } });
+  // a model kept in storage, over a value no response brings: which branch over the data shows
+  writeFileSync(join(root, 'kept.html'), `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Kept</title></head>
+<body>
+<main data-sn-state="{ view: 'week' }">
+  <sn-resource name="rows" src="/api/rows?box=a&view={view}" select="rows" key="id" type="any"></sn-resource>
+  <label><input type="radio" name="v" value="week" data-sn-model="view" data-sn-persist="mode">Week</label>
+  <label><input type="radio" name="v" value="month" data-sn-model="view" data-sn-persist="mode">Month</label>
+  <template data-sn-if="view === 'week'"><p id="week"><template data-sn-for="r in rows"><b data-sn-text="r.name"></b></template></p></template>
+  <template data-sn-else><p id="month"><template data-sn-for="r in rows"><i data-sn-text="r.name"></i></template></p></template>
+</main>
+</body>
+</html>
+`);
+  await build({ root, logLevel: 'silent', plugins: [sinter()], resolve: { alias }, build: { outDir: out, emptyOutDir: true, minify: false, rollupOptions: { input: [join(root, 'index.html'), join(root, 'kept.html')] } } });
   site = http(async (req, res) => {
     const u = new URL(req.url!, 'http://x');
     if (u.pathname === '/api/rows') {
@@ -55,8 +70,8 @@ beforeAll(async () => {
       return res.end(JSON.stringify({ rows: ROWS[box] }));
     }
     try {
-      const body = readFileSync(join(out, u.pathname === '/' ? 'index.html' : u.pathname));
-      if (/\/index-(?!ask|head|draw)[\w-]+\.js$/.test(u.pathname)) await gate;
+      const body = readFileSync(join(out, u.pathname.endsWith('/') ? `${u.pathname}index.html` : u.pathname));
+      if (/\/(?:index|kept)-(?!ask|head|draw)[\w-]+\.js$/.test(u.pathname)) await gate;
       res.setHeader('Content-Type', u.pathname.endsWith('.js') ? 'text/javascript' : 'text/html');
       res.end(body);
     } catch { res.statusCode = 404; res.end(); }
@@ -144,3 +159,22 @@ test('a day that ends between the draw and the mount: the page module corrects w
     expect(await seen(tab)).toMatchObject({ on: `2 on ${day(Date.now() + 2 * DAY)}`, rows: ['One Mail late', 'Two Task late'], kept: [true, true] });
   } finally { await browser.close(); }
 }, 30_000);
+
+test('in every engine: a model\'s stored value decides what the draw shows, as at the mount', async () => {
+  for (const engine of await engines()) {
+    const browser = await engine.type.launch(engine.executablePath ? { executablePath: engine.executablePath } : {});
+    try {
+      const tab = await browser.newPage(); tab.setDefaultTimeout(5000);
+      const shown = () => tab.evaluate(() => ['#week', '#month'].map((x) => document.querySelector(x)?.textContent ?? null).concat(document.querySelector<HTMLInputElement>('input:checked')!.value));
+      for (const [value, want] of [[null, ['OneTwo', null, 'week']], ['"month"', [null, 'OneTwo', 'month']]] as const) {
+        await tab.addInitScript((v) => { if (v) localStorage.setItem('sn:mode', v); }, value);
+        hold();
+        await tab.goto(`${base}kept/`, { waitUntil: 'commit' });
+        await tab.waitForFunction(() => document.querySelector('b, i'));
+        expect(await shown(), engine.name).toEqual(want);
+        await mounted(tab);
+        expect(await shown(), engine.name).toEqual(want);
+      }
+    } finally { await browser.close(); }
+  }
+}, 120_000);

@@ -6,7 +6,12 @@ Attribute names, function names and diagnostic codes are public API. Before
 How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 - Put it under `## Unreleased`, in one of these subsections, in this order: `### Breaking`, `### Added`,
-  `### Changed`, `### Fixed`, `### Performance`. Leave out the ones a release does not need.
+  `### Changed`, `### Fixed`, `
+- The draw starts with the stored value of a model with `data-sn-persist`, as the page script does. A page that remembers
+  its view in a radio or a select showed the default view until the page script ran
+  ([first paint](docs/first-paint.md#the-draw)).
+
+### Performance`. Leave out the ones a release does not need.
 - One bullet per change, for someone upgrading: a sentence or two on what changed and what to do, with the
   option, attribute, default or diagnostic code it concerns, and a link to the doc that has the details.
 - A Breaking bullet says how to migrate (`npx sinter migrate --write` where it writes the change).

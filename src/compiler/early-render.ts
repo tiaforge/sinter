@@ -87,6 +87,8 @@ export function earlyRender(ir: EarlyIR, fns: string[] = []): EarlyRender {
     const out: string[] = [];
     defs.forEach((nd, i) => {
       for (const b of nd.b) {
+        // (a stored model whose control is not written, `scopeOf` reads its value)
+        if (b.f == null) continue;
         const call = (wr: string, name?: string) => `${use('w')}(n[${i}], f[${b.f}], ${sc[i]}, ${wr}${name !== undefined ? `, ${str(name)}` : ''});`;
         if (b.k == 'if') out.push(call(`(t, v) => ${use('iff')}(t, v, ${tid(b.x!)}, ${b.z != null ? tid(b.z) : 'null'}, ${branch(b.x!)}, ${b.z != null ? branch(b.z) : '0'}, ${sc[i]})`));
         // a `data-sn-for` over embedded data: a row per item, its bindings over the row's scope
