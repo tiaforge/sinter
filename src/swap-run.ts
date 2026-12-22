@@ -612,7 +612,7 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
       try { old = instance(document); } catch { /* not mounted */ }
       give(old, to);
       if (old) try {
-        handOver(old.rbs, kept.map(([o]) => o));
+        if (kept.length) handOver(old.rbs, kept.map(([o]) => o));
         old.destroy();
         // what the old app set on the elements that stay (`<html>`, `<body>`, the kept elements): gone with it
         // (a destroyed app no longer reads them; the next page's code sets its own)

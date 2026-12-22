@@ -330,12 +330,20 @@ requested side by side, and kept for one page at a time, the last one pointed at
   about a second after the first page's `load`, or when the pointer or the focus first moves;
 - its [data](#next-page-data).
 
+As the link is pressed, the page is read and its code runs (it is not mounted), so the click has only the swap left. A
+press that ends elsewhere has run that page's modules: as each runs once per document, they do not run again later.
+
+The scripts and stylesheets do not wait for the pointer: once a page has been idle for a while (from about 1.5 seconds
+after the first page's `load`, half a second after a swap), those of the pages that links on the screen lead to are
+preloaded at low priority, each file once per document. A page with a large module of its own is then there at the first
+click too. No HTML and no data is requested for this.
+
 What has not been requested by the click is requested then, also side by side. The next page mounts with the data that
 is there and takes over the requests still on their way, so each is sent once. It asks again for data more than 5
 seconds old at the click, and for data that a [stream](sync.md#connection-rules)'s events have changed since. Any
 mutation discards the HTML and the data requested before it, and data is also dropped when the app clears what it stored (a sign-out).
 
-Nothing is requested before the click with `navigator.connection.saveData` or on 2g, nor for a page with
+Nothing is requested or run before the click with `navigator.connection.saveData` or on 2g, nor for a page with
 `<html data-sn-prefetch="off">`. Only the data is requested for a link that loads its page (`data-sn-swap="off"`) or is
 `rel="nofollow"`; for a page in another language, which is always loaded, the data and the files.
 To turn it off for the app:
