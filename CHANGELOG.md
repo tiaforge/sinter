@@ -53,6 +53,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- A `data-sn-for` or `data-sn-if` nested in a row or a branch inside an `<svg>` or `<math>` rendered nothing in the
+  browser, without an error. Its rows and branches now render.
 - With swaps on and `require-trusted-types-for 'script'`, every link loaded its page: the next page's HTML could not be
   parsed. It now is, through a Trusted Types policy named `sinter`; a CSP with a `trusted-types` list needs that name
   ([security](docs/security.md#csp-and-trusted-types)).

@@ -1604,8 +1604,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
     const content: Node = t.w ? tpl.content.firstChild! : tpl.content, one = t.o;
     const top: Node = pre ? (one ? pre[0]! : content) : one ? content.firstChild!.cloneNode(true) : content.cloneNode(true);
     const first = pre ? pre[0] ?? null : one ? top : top.firstChild;
-    // (never with `pre`; foreign content's rows are the children of the clone, inserted by the caller)
-    if (at && !t.w) (at as ChildNode).before(top); else at = undefined;
+    // (never with `pre`; foreign content of several nodes: the children of the cloned `<svg>` or `<math>`)
+    if (at) (at as ChildNode).before(...(t.w && !one ? top.childNodes : [top]));
     const defs = t.nodes, rbs: RB[] = [];
     // A node and what the early script rendered after it: a nested anchor's branch or rows, up to its end comment.
     const extent = (n: Node): Node => ((n as any)[EARLY] ?? (n as any)[EARLY_ROWS])?.end ?? (isStart(n) ? endOf(n) ?? n : n);

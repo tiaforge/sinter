@@ -125,6 +125,18 @@ describe('the runtime', () => {
     expect(circles.every((c) => c.namespaceURI === 'http://www.w3.org/2000/svg')).toBe(true);
   });
 
+  test('lists and branches nested in a row or branch of an <svg> render, on the first render and after a change', async () => {
+    const page = `<div data-sn-state="{ gs: [{ id: 1, on: true, ps: [1, 2] }] }"><button id="w" data-sn-on-click="gs = [{ id: 1, on: false, ps: [3] }, { id: 2, on: true, ps: [4, 5] }]"></button>
+      <svg viewBox="0 0 10 10"><template data-sn-for="g in gs" data-sn-key="g.id"><g><template data-sn-for="p in g.ps"><circle data-sn-attr="{ cx: p }"></circle><line data-sn-attr="{ x1: p }"></line></template><template data-sn-if="g.on"><g><template data-sn-for="p in g.ps"><rect data-sn-attr="{ x: p }"></rect></template></g></template><template data-sn-else><path></path></template></g></template></svg></div>`;
+    const { root, flush } = await render(page);
+    const rows = () => [...root.querySelectorAll('svg > g')].map((g) => [...g.querySelectorAll('*')].map((e) => e.localName + (e.getAttribute('cx') ?? e.getAttribute('x1') ?? e.getAttribute('x') ?? '')).join(' '));
+    expect(rows()).toEqual(['circle1 line1 circle2 line2 g rect1 rect2']);
+    toggle(root, 'w');
+    await flush();
+    expect(rows()).toEqual(['circle3 line3 path', 'circle4 line4 circle5 line5 g rect4 rect5']);
+    expect([...root.querySelectorAll('svg *')].every((c) => c.namespaceURI === 'http://www.w3.org/2000/svg')).toBe(true);
+  });
+
   test('a list inside a closed dialog renders when it opens', async () => {
     const { root } = await render(`<div data-sn-state="{ xs: [1, 2] }">${W('xs = []')}<dialog id="d"><ul><template data-sn-for="x in xs" data-sn-key="x"><li data-sn-text="x"></li></template></ul></dialog></div>`);
     const d = root.querySelector('dialog') as HTMLDialogElement;
