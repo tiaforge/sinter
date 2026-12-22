@@ -463,6 +463,8 @@ function draw(d: DrawPage, P: Prefetched, base: any, doc: Document): void {
     if (x.t && token({ s: x.t[0], k: x.t[1], h: '', p: '' }) == null) { got.set(n, x.ls ? [] : null); continue; }
     const u = P.n?.get(n), res = u != null ? P.s.get(u)?.res : undefined;
     if (!res) continue;
+    // (the page module's imports, held back from the packages' files: `firstPaint.inline`, inline-build.ts)
+    if (WAITING) res.then(() => { const t = doc.querySelector<HTMLTemplateElement>('template[data-sn-later]'); t?.replaceWith(t.content); }, () => {});
     res.then((r) => (r.ok && !P.m ? r.clone().json() : undefined)).then((j) => {
       if (j === undefined || P.m) return;
       (P.d ??= Object.create(null))[u!] = j;

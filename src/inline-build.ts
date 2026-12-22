@@ -73,6 +73,7 @@ export function inlinePage(html: string, p: InlinePage): { html: string; gzip: n
   });
   if (why) return { why };
   const drawn = p.draw !== undefined ? p.read(p.draw) : null;
+  let drawing = false;
   if (drawn !== null) {
     // the draw at the end of the body: it draws once the page is parsed. Its packages' chunks, by a URL from the page
     const tag = new RegExp(`[ \\t]*<template data-sn-draw><script\\b[^>]*\\ssrc="${esc(p.base + p.draw!)}"[^>]*></script></template>\\n?`).exec(head)?.[0];
@@ -81,18 +82,25 @@ export function inlinePage(html: string, p: InlinePage): { html: string; gzip: n
       const dir = posix.dirname(p.draw!);
       const code = drawn.replace(/\bimport\((["'`])(\.[^"'`]*)\1\)/g, (_, q: string, u: string) => `import(${q}${p.base}${posix.join(dir, u)}${q})`);
       head = head.replace(tag, '');
+      drawing = true;
       rest = `${rest.slice(0, at)}<script${keep(tag, ['nonce'])}>${scriptText(code)}</script>${rest.slice(at)}`;
     }
   }
-  // Nothing in the page blocks rendering any more, so the browser holds no low-priority file back behind it. The packages
-  // the draw waits for (an article's markdown parser): asked for from the first bytes of the page, and the page module's
-  // other modules not beside them but once the page module names them, a round trip later
+  // Nothing in the page blocks rendering any more, so the browser holds no low-priority file back behind it
+  const take = (re: RegExp) => { const links: string[] = []; head = head.replace(re, (_, tag: string) => { links.push(tag); return ''; }); return links.join(''); };
   let first = '';
-  for (const f of p.taken) head = head.replace(new RegExp(`[ \\t]*(<link\\b[^>]*\\srel="modulepreload"[^>]*\\shref="${esc(p.base + f)}"[^>]*>)\\n?`), (_, link: string) => { first += link; return ''; });
+  for (const f of p.taken) first += take(new RegExp(`[ \\t]*(<link\\b[^>]*\\srel="modulepreload"[^>]*\\shref="${esc(p.base + f)}"[^>]*>)\\n?`));
+  const low = /[ \t]*(<link rel="modulepreload"[^>]*\sfetchpriority="low"[^>]*>)\n?/g;
   if (first) {
-    head = head.replace(/[ \t]*<link rel="modulepreload"[^>]*\sfetchpriority="low"[^>]*>\n?/g, '');
-    head = /<meta\b[^>]*\scharset\b[^>]*>/i.test(head) ? head.replace(/<meta\b[^>]*\scharset\b[^>]*>/i, (m) => m + first) : head.replace(/<head\b[^>]*>/i, (m) => m + first);
+    // The packages the draw waits for (an article's markdown parser) are asked for from the first bytes of the page. What
+    // the page module imports is not asked for beside them: the draw asks for it once the page's data is there (early.ts
+    // `draw`), and by the time it arrives the packages have. Without a draw, the page module does
+    const later = take(low);
+    if (later && drawing) head += `<template data-sn-later>${later}</template>`;
   }
+  // a page that draws nothing has no data its scripts could delay: they are asked for from the first bytes
+  else if (!drawing) first = take(/[ \t]*(<script type="module"[^>]*\sfetchpriority="low"[^>]*\ssrc="[^"]*"[^>]*><\/script>)\n?/g) + take(low);
+  if (first) head = /<meta\b[^>]*\scharset\b[^>]*>/i.test(head) ? head.replace(/<meta\b[^>]*\scharset\b[^>]*>/i, (m) => m + first) : head.replace(/<head\b[^>]*>/i, (m) => m + first);
   const out = head + rest, gzip = gzipSync(out).length - gzipSync(html).length;
   return gzip > INLINE_MAX ? { why: `they are ${Math.round(gzip / 1000)} kB gzip, over ${Math.round(INLINE_MAX / 1000)}` } : { html: out, gzip };
 }
