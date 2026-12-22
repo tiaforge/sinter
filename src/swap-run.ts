@@ -309,7 +309,7 @@ function wanted(held: CSSStyleSheet[]): boolean {
   return false;
 }
 
-/** moves the kept element `o` to where `n` is, keeping what a move would reset (without `moveBefore`: scroll, focus, selection) */
+/** moves the kept element `o` to where `n` is, keeping what a move would reset (without `moveBefore`: focus, selection; its scroll positions: the commit, `scrolled`) */
 function keepAt(o: Element, n: Element) {
   const p = n.parentNode as Element & { moveBefore?: (a: Node, b: Node | null) => void };
   if (p.moveBefore && p.isConnected && o.isConnected) {
@@ -320,11 +320,9 @@ function keepAt(o: Element, n: Element) {
       if (m instanceof HTMLMediaElement && m.controls) { m.controls = false; m.controls = true; }
     }
   } else {
-    const scrolled = [o, ...o.querySelectorAll('*')].filter((x) => x.scrollTop || x.scrollLeft).map((x) => [x, x.scrollTop, x.scrollLeft] as const);
     const f = document.activeElement as (HTMLElement & Partial<HTMLInputElement>) | null, inside = !!f && o.contains(f);
     const sel = inside && typeof f!.selectionStart == 'number' ? [f!.selectionStart!, f!.selectionEnd ?? null, f!.selectionDirection] as const : null;
     p.insertBefore(o, n);
-    for (const [x, t, l] of scrolled) { x.scrollTop = t; x.scrollLeft = l; }
     if (inside) {
       f!.focus({ preventScroll: true });
       try { if (sel) f!.setSelectionRange!(sel[0], sel[1], sel[2] ?? undefined); } catch { /* not a text control */ }
@@ -631,6 +629,9 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
       return booted;
     };
     const swap = () => {
+      // where the kept elements are scrolled to, read while the page is laid out as it was. Set again once they are moved:
+      // `insertBefore` loses it, and so does Firefox's `moveBefore` (155, not 162) when what stood around the element went first
+      const scrolled = kept.flatMap(([o]) => [o, ...o.querySelectorAll('*')]).filter((x) => x.scrollTop || x.scrollLeft).map((x) => [x, x.scrollTop, x.scrollLeft] as const);
       // the browser made the entry (`intercept()`); a redirect gives it another URL
       if (final.href != location.href) history.replaceState(history.state, '', final.href);
       // the old page's open streams park instead of closing, for the next page to take over
@@ -667,6 +668,8 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
       body.append(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
       for (const [o, n] of kept) keepAt(o, n);
       for (const n of was) if (!stay.has(n)) n.remove();
+      // (`instant`: no animation under `scroll-behavior: smooth`)
+      for (const [x, top, left] of scrolled) x.scrollTo({ top, left, behavior: 'instant' });
       s.shown = final.pathname;
       s.kept = page!.kept;
       // the top, as after a load, or the entry's position; then a link's `#hash` target, if the page has it
