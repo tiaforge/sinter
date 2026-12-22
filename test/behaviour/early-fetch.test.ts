@@ -9,6 +9,7 @@ import { defaultEnv } from '../../src/runtime/env.js';
 import { createRequestLayer } from '../../src/runtime/request.js';
 import { retry } from '../../src/retry.js';
 import type { EarlyIR } from '../../src/ir.js';
+import { sweepEarly } from '../../src/runtime/handoff.js';
 
 const sent: Request[] = [];
 const fetch = async (r: Request) => {
@@ -64,7 +65,7 @@ test('what no resource took is aborted after mount (sweep)', async () => {
   earlyFile([['days', ['/api/days'], null]], []);
   const signal = sent[0]!.signal;
   expect(signal.aborted).toBe(false);
-  (globalThis as any)[Symbol.for('sinter.prefetched')].sweep();
+  sweepEarly();
   expect(signal.aborted).toBe(true);
 });
 

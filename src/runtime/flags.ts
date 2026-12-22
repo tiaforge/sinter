@@ -61,6 +61,12 @@ export const APIS = true;
  * the draw read, at mount, only then. A build decides it from the pages it drew.
  */
 export const DRAW = true;
+/**
+ * Not a part of the core: a page of the build sends requests before its module runs (docs/first-paint.md#requests-start-early).
+ * The request layer looks for their responses, and mount drops those not taken, only then. A build decides it from its
+ * early files.
+ */
+export const EARLY_REQ = true;
 /** `<template data-sn-text>`: text runs (their writer) */
 export const TEXTRUN = true;
 /** `data-sn-show` (its writer) */

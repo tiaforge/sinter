@@ -194,6 +194,11 @@ export interface CompileOptions {
   /** with `observe`: the early file draws what its requests' data shows before the page module mounts (`EarlyParts.draw`); default true */
   draw?: boolean;
   /**
+   * with `draw`: a helper a package provides (`md.parse`) may be drawn too. The draw then takes it from outside
+   * (`CompileResult.earlyDrawPackages`), as the page module's own copy; else no draw calls one
+   */
+  drawPackages?: boolean;
+  /**
    * builds: the text of a comment (`<!--headMark-->`) the compiler writes in the head where the head scripts go,
    * which the Vite plugin replaces with them (src/vite.ts) once the bundle names them: after the leading `<meta>`s,
    * the values the early script reads and the preconnect and preload links, before the first stylesheet, module
@@ -348,6 +353,11 @@ export interface CompileResult {
   html: string;
   /** the parts of the core its page module uses (`coreParts`, src/core-parts.ts); absent for a static page */
   core?: string[];
+  /**
+   * builds: the page's request module (early.ts `ask`), where its early requests can leave from a script of their own; `early`
+   * then holds none of them
+   */
+  earlyAsk?: string;
   /** the parts of the early runtime its early file uses (`earlyRuntimeParts`, src/runtime/early-flags.ts); absent without an early file */
   earlyRuntime?: string[];
   /** the page loads query-links: its Speculation Rules leave out its own URLs with another query */
@@ -394,6 +404,11 @@ export interface CompileResult {
   early?: string | null;
   /** with `early`: the page's draw module (docs/first-paint.md#the-draw), an `async` script after the head scripts; absent when none */
   earlyDraw?: string;
+  /**
+   * with `drawPackages`: what `earlyDraw` takes from packages. The code names the n-th `__SN_PKG_<n>__`, which the build
+   * writes as a promise of that export
+   */
+  earlyDrawPackages?: Array<{ module: string; name: string }>;
   /** the built-in message keys the page calls (markup only; modules are collected by the adapter); absent without built-in messages */
   messages?: string[];
   /** with `images` */
@@ -452,7 +467,7 @@ export interface EarlyParts {
    * requests (`ir.dr`) once their responses arrive, before the page module mounts: rows, the branches over that data;
    * with the helpers, formatters and renderers it calls
    */
-  draw?: { ir: Pick<EarlyIR, 'roots' | 'templates' | 'dr'>; fns: string[]; helpers: string[]; namespaces: Record<string, string[]>; formatters?: string[]; renderers?: Record<string, string> };
+  draw?: { ir: Pick<EarlyIR, 'roots' | 'templates' | 'dr' | 'cp'>; fns: string[]; helpers: string[]; namespaces: Record<string, string[]>; formatters?: string[]; renderers?: Record<string, string> };
 }
 
 /**

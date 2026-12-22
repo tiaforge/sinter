@@ -13,12 +13,18 @@ the compiled version.
 ## What it does
 
 A second early pass compiles the bindings over the data of the resources the early file requests (or preloads) into a
-page's draw file: an `async` script after the head scripts. When a response arrives before the page module mounts, it
+page's draw file: an `async` script. When a response arrives before the page module mounts, it
 renders the rows and the branches over that data, on the anchors the early script leaves, and hands the data to the page
-module, which takes it at mount as embedded data (no second request) and keeps the nodes. The blocking head scripts get
-only the `drawn` hook (+127 B gzip on RealWorld); each draw file bundles the rest of the early renderer it calls.
+module, which takes it at mount as embedded data (no second request) and keeps the nodes. The file bundles all of the
+early renderer it calls and meets the head scripts on the handoff object (`Prefetched`, src/runtime/handoff.ts), so it
+may arrive before them.
 
-Not drawn: a helper a package provides (it would put the package in the draw file); a page where such a helper reads
+A helper a package provides is drawn from outside the draw file: the package's modules it reaches go into a chunk of
+their own (a `codeSplitting` group), which the page module imports and the draw `import()`s, so it is fetched and run once.
+The draw does so after the first frame (`later`): on a repeat visit the package would otherwise run before it (FCP +36 ms).
+A swap to the page fetches the chunk beside the page module (`<link data-sn-shared>`), or it would find it one round trip
+later (+215 ms).
+Where that cannot be (the config splits chunks, the package's code shares sinter's runtime) a page whose helper reads
 drawn data gets no draw (what it fills at mount would move what the draw rendered after it).
 
 ## Measured
@@ -33,10 +39,21 @@ the page's content on screen.
 | **async draw file, default priority (shipped; 5 runs)** | **−140** | **−143** | ±0 | **+0..+4** | **passes** |
 | next (9e5b9b2, 9 runs) | −248 | −271 | −169 | −36..−68 | |
 
-Tried and dropped (each measured with the gate):
+Later the same day (medians of 5 runs against main with the draw above, 254534b):
 
-- a tiny early-request script before the shared head script: no gain, FCP +12..+20 ms;
-- the article's body drawn: its draw file holds a second markdown parser (28 KB), body shown 133 ms later;
+| shown, ms (FCP) | home | profile | article | login |
+|---|---:|---:|---:|---:|
+| main with the draw | 741 (516) | 712 (488) | 954 (488) | 485 (488) |
+| next (9e5b9b2) | 639 (460) | 606 (448) | 761 (488) | 452 (452) |
+| **request script, page module at low priority, package helpers and token resources drawn** | **606 (480)** | **627 (452)** | **742 (488)** | **490 (492)** |
+
+What made the request script pay this time: it is one packet (a 1.9 KB first version lost 90 ms to the second one), and
+it asks for the draw file too. Tried and dropped then: the shared and the page's head script merged into one (nothing on
+top of the priorities), renders batched per frame (+15 to +19 ms), only the CSS the first screen needs up front (±0).
+
+Tried and dropped before (each measured with the gate):
+
+- the article's body drawn with a second markdown parser in the draw file (28 KB): body shown 133 ms later;
 - the draw as an ES module sharing the parser's chunk with the page module: it waits for the same chunks
   (`vendor`, the parser), home and profile lose the gain, the article +184 ms;
 - script priorities (the page module's preloads at normal priority): content sooner, FCP +30..+52 ms.

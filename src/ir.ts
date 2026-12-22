@@ -244,9 +244,10 @@ export interface EarlyIR {
   }>;
   /**
    * the draw's resources (`EarlyParts.draw`): the data of each, taken from its early request's response by its `select`
-   * path (`ls`: a list, `[]` when the path holds nothing)
+   * path (`ls`: a list, `[]` when the path holds nothing); `t`: the token its API needs, as storage and key: with
+   * none stored it has no request, and is loaded, empty
    */
-  dr?: Record<string, { select: string | null; ls?: 1 }>;
+  dr?: Record<string, { select: string | null; ls?: 1; t?: ['l' | 's', string] }>;
   /** the request settings of the page's APIs, once each: credentials, static headers, its token's storage and header */
   as?: Array<{ c?: RequestCredentials; h?: Record<string, string>; t?: { s: 'l' | 's'; k: string; h: string; p: string } }>;
   /** `data-sn-signed-in`: with no token stored (and `f` true), the early script sends the visitor to sign in (index into the early table) */

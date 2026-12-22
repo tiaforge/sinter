@@ -7,9 +7,9 @@
 // one chunk, `runtime/security` and `url`, and hold copies of the rest), so what they
 // share goes through a global: `start` (early file) and `rendered` (page module, from the core) meet there.
 import { config, signInTarget } from './runtime/config.js';
-import { CONFIG, EMBEDDED } from './runtime/early-flags.js';
+import { CONFIG, DRAWING, EMBEDDED, OBSERVING } from './runtime/early-flags.js';
 import type { Env } from './runtime/env.js';
-import { meeting, prefetched, setPrefetched, type EarlyApi, type Prefetched } from './runtime/handoff.js';
+import { handoff, meeting, prefetched, type EarlyApi, type Prefetched } from './runtime/handoff.js';
 import { schemesOf, STYLE_BAD, urlAllowed } from './runtime/security.js';
 import { readUrl } from './runtime/url.js';
 import { results, type ComputeSlots } from './compute-key.js';
@@ -37,7 +37,7 @@ export const configured = (): EarlyEnv => {
 
 export { $k } from './runtime/keys.js';
 /** for a page whose early requests include a paginated resource's first page (the compiler passes it to `requests`) */
-export { withParams } from './runtime/url.js';
+export { $rq, withParams } from './runtime/url.js';
 /** a URL template (`data-sn-href`, an early request's `src`) the early file fills, compiled (compile.ts `urlCode`) */
 export { $href, $hq, $hv } from './runtime/url.js';
 
@@ -199,7 +199,7 @@ export function observe(page: EarlyPage | null, req: EarlyRequests | null = null
     pass(true);
     ended = true;
     m.finish();
-    // the draw: what the requests' data shows, once it is there and the page module has not mounted yet (`drawn`)
+    // the draw: what the requests' data shows, once it is there and the page module has not mounted yet (`dw`)
     try { prep.drawAt(doc); } catch (e) { fail(e); }
   };
   if (doc.readyState != 'loading') end(); else doc.addEventListener('DOMContentLoaded', end, { once: true });
@@ -213,8 +213,7 @@ export function observe(page: EarlyPage | null, req: EarlyRequests | null = null
  */
 let live: { pick: Map<number, Node>; all: boolean; done: boolean[]; i: number; held: number } | null = null;
 /** a content binding (text, a control's value, an anchor) waits for the parser to close its element, or to parse the anchor's end */
-const content = (el: Node, wr: unknown) => el.nodeType == 8 || wr === text || wr === model || !!(wr as { c?: 1 }).c;
-/** the bindings skipped for a missing dictionary, tried again when it arrives */
+const content = (el: Node, wr: unknown) => el.nodeType == 8 || !!(wr as { c?: 1 }).c;
 
 /** whether the parser has moved past `el`: it, or an ancestor, has a following node */
 const closed = (el: Node): boolean => {
@@ -328,63 +327,87 @@ export function requests(envOf: () => EarlyEnv = browser): EarlyRequests {
      * Each URL's origin is the build's: a path, or an origin of `sinter({ origins })` (compile.ts `earlyOrigin`)
      */
     send(req, scopes, base) {
-      const here = env().href();
-      req((u, a, r, lo, n) => {
-        try {
-          const x = u();
-          if (!x) return;
-          const h = new URL(x, here).href;
-          (prefetched() ?? own(pending(env()))).add(h, lo || undefined, a, r as 1 | undefined);
-          // a resource the draw reads: its URL by its name
-          if (n != null) sent.set(n, h);
-        } catch { /* not known early: the page module requests it */ }
-      }, scopes, base);
+      const e = env();
+      send((u, i) => e.fetch(new Request(u, i)), e.href(), req, scopes, base);
     },
   };
+}
+
+/** a GET: the page's own `fetch`, or the environment's (`configured`) */
+type Go = (url: string, init: RequestInit) => Promise<Response>;
+/** starts the requests whose URL is known; `here`: the page's */
+function send(go: Go, here: string, req: Requests, scopes: any[], base: any): void {
+  const P = handoff();
+  req((u, a, r, lo, n) => {
+    try {
+      const x = u();
+      if (!x) return;
+      const h = new URL(x, here).href;
+      add(P.s, go, h, lo, a, r);
+      // a resource the draw reads: its URL by its name
+      if (n != null) (P.n ??= new Map()).set(n, h);
+    } catch { /* not known early: the page module requests it */ }
+  }, scopes, base);
 }
 
 /**
- * The resource requests the early file started, by URL: each sent as the request layer sends a GET
- * with no middleware (Accept JSON, its API's credentials and static headers, `a`), taken once by a
- * request that is the same at the end of the middleware chain.
+ * What a page's request script does (`ask`), compiled: `q` once per request, over the base scope (`$url`, `$now`): its
+ * URL (throws, or false: not known early, or its `when` is false), its headers, the name of a resource the draw reads,
+ * low priority, credentials. True: nothing was asked for, since the head script sends the visitor to sign in
  */
-function pending(env: EarlyEnv): Prefetched {
-  const started = new Map<string, { res: Promise<Response>; c: AbortController; cr: RequestCredentials; h: Headers }>();
-  return {
-    add(url, lo, a, need) {
-      if (started.has(url)) return;
-      const h = new Headers(a?.h), cr = a?.c ?? 'same-origin', t = a?.t, v = t ? token(t) : null;
-      // signed out: an operation that needs the token is not requested (the page module reads it as signed out)
-      if (t && v == null && need) return;
-      h.has('Accept') || h.set('Accept', 'application/json');
-      // the API's token, as the request layer adds it: the page's request is then the same, and takes this response
-      if (v != null) h.has(t!.h) || h.set(t!.h, t!.p + v);
-      const c = new AbortController(), res = env.fetch(new Request(url, { headers: h, credentials: cr, signal: c.signal, ...(lo ? { priority: 'low' } : {}) } as RequestInit));
-      res.catch(() => {});
-      started.set(url, { res, c, cr, h });
-    },
-    take(req: Request, signal: AbortSignal) {
-      const e = started.get(req.url), h = [...req.headers];
-      if (!e) return undefined;
-      // a middleware that changed the request (a header, credentials) gets a request of its own
-      if (req.method != 'GET' || req.credentials != e.cr || h.length != [...e.h].length || h.some(([k, v]) => e.h.get(k) !== v)) return null;
-      started.delete(req.url);
-      const abort = () => e.c.abort(signal.reason);
-      signal.aborted ? abort() : signal.addEventListener('abort', abort, { once: true });
-      return e.res;
-    },
-    sweep() {
-      for (const e of started.values()) e.c.abort();
-      started.clear();
-    },
-    peek: (url) => started.get(url)?.res,
-  };
+export type Ask = (q: (u: () => string | false, h: Record<string, string>, n?: string | 0, lo?: 0 | 1, cr?: RequestCredentials) => void, base: any) => true | void;
+/**
+ * A page's request script in builds (compiler/index.ts `askLines`): a classic script of its own, first in the head and
+ * small, so the page's requests leave before the head scripts that render are there. For a page whose requests read only
+ * the URL, the clock and constants, in an app without an early module; any other page's leave from its head script
+ * (`observe`). It also asks for the page's draw file (in a `<template data-sn-draw>` before it): from here that arrives with the data,
+ * and shares the connection with none of what the first paint waits for. For a
+ * visitor the head script sends to sign in it asks for nothing.
+ */
+export function ask(req: Ask, path?: string[], more?: typeof lists, arrays?: string[]): void {
+  const here = location.href, s = handoff().s, u = readUrl(here, path);
+  try {
+    if (req((u, h, n, lo, cr = 'same-origin') => {
+      try {
+        const x = u(), c = new AbortController();
+        if (!x) return;
+        const url = new URL(x, here).href, H = new Headers(h);
+        // (each URL once, as `add`)
+        if (!s.has(url)) {
+          const res = fetch(url, { headers: H, credentials: cr, signal: c.signal, priority: lo ? 'low' : 'auto' });
+          res.catch(() => {});
+          s.set(url, { res, c, cr, h: H });
+        }
+        if (n) (handoff().n ??= new Map()).set(n, url);
+      } catch { /* not known early: the page module requests it */ }
+    }, { $url: more ? more(here, arrays!, u) : u, $now: new Date() })) return;
+  } catch { /* the guard's condition is not known early: the page module's requests */ }
+  // nothing for the draw to wait for (signed out, on a page that reads the user alone)
+  if (!handoff().n) return;
+  // the draw's script, out of its template: a node the parser made, so no URL is written here (Trusted Types), and with
+  // the nonce the server gave it
+  const t = document.querySelector<HTMLTemplateElement>('template[data-sn-draw]');
+  t?.replaceWith(t.content);
 }
 
-const own = (s: Prefetched) => (setPrefetched(s), s);
+/**
+ * Starts the request for a URL (once), as the request layer sends a GET with no middleware (Accept JSON, its API's
+ * credentials and static headers, `a`, and its token): taken once by a request that is the same at the end of the
+ * middleware chain (handoff.ts `takeEarly`). `lo`: with low priority; `need`: the operation needs the token.
+ */
+function add(s: Prefetched['s'], go: Go, url: string, lo?: 0 | 1, a?: EarlyApi, need?: 0 | 1): void {
+  if (s.has(url)) return;
+  const h = new Headers(a?.h), cr = a?.c ?? 'same-origin', t = a?.t, v = t ? token(t) : null;
+  // signed out: an operation that needs the token is not requested (the page module reads it as signed out)
+  if (t && v == null && need) return;
+  h.has('Accept') || h.set('Accept', 'application/json');
+  // the API's token, as the request layer adds it: the page's request is then the same, and takes this response
+  if (v != null) h.has(t!.h) || h.set(t!.h, t!.p + v);
+  const c = new AbortController(), res = go(url, { headers: h, credentials: cr, signal: c.signal, ...(lo ? { priority: 'low' } : {}) } as RequestInit);
+  res.catch(() => {});
+  s.set(url, { res, c, cr, h });
+}
 
-/** the URLs of the early requests the draw reads, by resource name (`requests`' `send`) */
-const sent = new Map<string, string>();
 /** set while the draw renders: branches and rows the early pass left are kept or replaced, not rendered over */
 let drawing = false;
 /**
@@ -395,52 +418,52 @@ const redraw = (start: Comment, br: number): boolean => {
   const pre = (start as any)[EARLY] as EarlyBranch | undefined;
   if (!pre) return false;
   if (pre.br == br) return true;
-  for (const n of pre.nodes) (n as ChildNode).remove();
+  // (its nodes, and what was rendered at the anchors among them, up to its end comment)
+  for (let n = pre.nodes[0] as ChildNode | null | undefined, x; n && n != pre.end; n = x) { x = n.nextSibling; n.remove(); }
   delete (start as any)[EARLY];
   return false;
 };
-/** the parse has ended: the page's base scope and document, for the draw (`drawn`); a draw file that ran before, waiting */
-let drawing0: { base: any; doc: Document } | null = null, queued: [() => DrawPage, typeof dw] | null = null;
-/**
- * The page's draw file (an `async` script after the head scripts, docs/first-paint.md#the-draw): its draw runs once the
- * parse has ended (now, if it has), over the early page's base scope and the URLs of its requests. `run` is the draw
- * file's own `dw`, with the renderer's functions: the shared head script holds only this hook
- */
-export function drawn(d: () => DrawPage, run: typeof dw): void {
-  if (drawing0) run(d(), drawing0.base, drawing0.doc, sent);
-  else queued = [d, run];
-}
-
 /**
  * The draw (docs/first-paint.md#the-draw): when the response of an early request the page's draw reads arrives, before
  * the page module mounts, its data is read (a copy of the response, which the page module still takes), handed over
  * for the page module to mount with, and the draw's bindings render again over what has arrived: the rows of its lists,
  * the branches over its data and status. A binding over data not there yet throws, and waits for a later response or the
  * page module. Each row list renders once; a branch the early pass rendered stays when it is the one to show.
+ *
+ * It is the page's draw file, an async script with all it needs in it: it may run before the head scripts, and draws
+ * once the parse has ended (now, if it has), over the early page's base scope.
  */
-export function dw(d: DrawPage, base: any, doc: Document, sent: Map<string, string>): void {
-  // the handoff: where the draw hands the page module the data it read (`d`), and where the page module says it has mounted (`m`)
-  const P = prefetched(), got = new Map<string, unknown>(), dr = d.ir.dr ?? {};
+export function dw(page: () => DrawPage): void {
+  // the handoff: the requests, where the head script says the parse has ended (`b`), where the draw hands the page module
+  // the data it read (`d`), and where the page module says it has mounted (`m`)
+  const P = prefetched();
+  if (P?.b) draw(page(), P, ...P.b); else if (P) P.q = (base, doc) => draw(page(), P, base, doc);
+}
+function draw(d: DrawPage, P: Prefetched, base: any, doc: Document): void {
+  const got = new Map<string, unknown>(), dr = d.ir.dr ?? {};
   const unknown = () => { throw Error('sinter: not available early'); };
   const scope = Object.create(base, {
     $r: { value: new Proxy(Object.create(null), { get: (_, n) => (got.has(n as string) ? got.get(n as string) : unknown()) }) },
     $meta: { value: new Proxy(Object.create(null), {
       get: (_, n) => (got.has(n as string)
-        ? { loading: false, error: null, loadedAt: new Date(), get total() { return unknown(); }, get live() { return unknown(); }, get page() { return unknown(); }, get pages() { return unknown(); }, get from() { return unknown(); }, get to() { return unknown(); }, get hasPrev() { return unknown(); }, get hasNext() { return unknown(); } }
+        // (what the page module adds from the response's other fields, a pager's pages or a total, is not known here)
+        ? new Proxy({ loading: false, error: null, loadedAt: new Date() } as Record<PropertyKey, unknown>, { get: (o, k) => (k in o ? o[k] : unknown()) })
         : unknown()),
     }) },
   });
   const run = () => {
-    if (P?.m) return;
+    if (P.m) return;
     drawing = true;
     try { d.render(doc, d.scopes(scope), scope); } catch (e) { fail(e); } finally { drawing = false; }
   };
   for (const [n, x] of Object.entries(dr)) {
-    const u = sent.get(n), res = u != null ? P?.peek?.(u) : undefined;
+    // signed out: loaded, empty, with no request, as at mount
+    if (x.t && token({ s: x.t[0], k: x.t[1], h: '', p: '' }) == null) { got.set(n, x.ls ? [] : null); continue; }
+    const u = P.n?.get(n), res = u != null ? P.s.get(u)?.res : undefined;
     if (!res) continue;
-    res.then((r) => (r.ok && !P!.m ? r.clone().json() : undefined)).then((j) => {
-      if (j === undefined || P!.m) return;
-      (P!.d ??= Object.create(null))[u!] = j;
+    res.then((r) => (r.ok && !P.m ? r.clone().json() : undefined)).then((j) => {
+      if (j === undefined || P.m) return;
+      (P.d ??= Object.create(null))[u!] = j;
       let v = j;
       for (const k of x.select ? x.select.split('.') : []) v = v?.[k];
       got.set(n, v ?? (x.ls ? [] : v));
@@ -449,9 +472,18 @@ export function dw(d: DrawPage, base: any, doc: Document, sent: Map<string, stri
   }
 }
 
+/**
+ * a draw that calls a package's helper: `f`, which loads the package, once the first frame is on the screen. On a repeat
+ * visit all of it is in the browser's cache, and the package would run before that frame (its page module may have
+ * mounted by then, and nothing is left to draw)
+ */
+export const later = (f: () => void): void => { requestAnimationFrame(() => setTimeout(() => { if (!prefetched()?.m) f(); })); };
+
 /** whether no token is stored under `k` (`s`: `l`ocal or `s`ession storage): the resources that need it are loaded, empty, at mount */
 export const $so = (s: 'l' | 's', k: string): boolean => token({ s, k, h: '', p: '' }) == null;
 
+/** the token stored under `k`, for a page's request script (`ask`); null when none is */
+export const $tk = (s: 'l' | 's', k: string): string | null => token({ s, k, h: '', p: '' });
 /** an API's token, from its storage (`setEnv()`'s in tests), as the request layer reads it; null when none is stored */
 const token = (t: NonNullable<EarlyApi['t']>): string | null => {
   // (`CONFIG`: off in a build of an app without an early module, where nothing can have configured an environment)
@@ -499,7 +531,7 @@ function prepare(o: ReturnType<EarlyPage>, req: EarlyRequests | null) {
   return {
     fetch() { if (o.req) req?.send(o.req, roots, base); },
     render(doc: Document) { o.render(doc, roots, base); },
-    drawAt(doc: Document) { drawing0 = { base, doc }; const q = queued; queued = null; if (q) q[1](q[0](), base, doc, sent); },
+    drawAt(doc: Document) { const P = prefetched(); if (P) { P.b = [base, doc]; P.q?.(base, doc); } },
   };
 }
 
@@ -536,7 +568,7 @@ export function pm(s: any, key: string, set: Fn): void {
 
 /** the roots by id (`data-sn` elements, anchors' start comments), in the order given */
 export function byId(doc: Document, ids: Array<number | undefined>): Array<Node | null> {
-  if (live) {
+  if (OBSERVING && live) {
     // observing: the roots seen so far. The last pass looks through the whole document when one is missing: a node
     // the parser moved to before the place the iterator had reached (an element it put in front of its table)
     const l = live.pick;
@@ -548,12 +580,17 @@ export function byId(doc: Document, ids: Array<number | undefined>): Array<Node 
   return ids.map((i) => m.get(i!) ?? null);
 }
 
+/**
+ * one step of a path among siblings: an anchor's start and end are a node each, what is rendered between them none (as
+ * app.ts `step`). The draw walks a branch again, whose anchors the early pass or an earlier response filled
+ */
+const step = (n: Node): Node | null => (DRAWING && isStart(n) ? endOf(n) ?? n.nextSibling : n.nextSibling);
 /** a branch's node: the runtime's path walk (path[0] a node of the clone, the rest descend), checked against its tag (`#`: an anchor's start comment) */
 export function at(nodes: Node[], path: number[], tag: string): Node | null {
   let n: Node | null = nodes[path[0]!] ?? null;
   for (let k = 1; k < path.length && n; k++) {
     n = n.firstChild;
-    for (let c = path[k]!; c-- && n;) n = n.nextSibling;
+    for (let c = path[k]!; c-- && n;) n = step(n);
   }
   return n && (n.nodeType == 8 ? '#' : (n as Element).localName) == tag ? n : null;
 }
@@ -562,7 +599,7 @@ export function at(nodes: Node[], path: number[], tag: string): Node | null {
 export function w(el: Node | null, f: Fn, s: any, wr: (el: any, v: any, n: string) => unknown, n = ''): void {
   // observing: each binding once (the renderer calls `w` for the same bindings in the same order in every pass); a
   // content binding of an element the parser has not closed yet waits
-  const l = live, i = l ? l.i++ : 0;
+  const l = OBSERVING ? live : null, i = l ? l.i++ : 0;
   if (!el || (l && l.done[i])) return;
   if (l) {
     if (!l.all && content(el, wr) && !ready(el)) { l.held++; return; }
@@ -580,8 +617,8 @@ export function w(el: Node | null, f: Fn, s: any, wr: (el: any, v: any, n: strin
  * `x`: the template's id as the compiler writes it (negative: one inside `<svg>` or `<math>`, see `tplOf`).
  */
 function clones(t: HTMLTemplateElement, x: number, end: Comment, r: Branch | 0 | undefined, scopes: any[]): Node[][] {
-  const src = x < 0 ? t.content.firstChild! : t.content, all = document.createDocumentFragment(), l = live;
-  live = null;
+  const src = x < 0 ? t.content.firstChild! : t.content, all = document.createDocumentFragment(), l = OBSERVING ? live : null;
+  if (OBSERVING) live = null;
   const rows = scopes.map((s) => {
     const c = src.cloneNode(true), nodes = [...c.childNodes];
     if (r) { r(nodes, s); fixer?.(nodes); }
@@ -589,7 +626,7 @@ function clones(t: HTMLTemplateElement, x: number, end: Comment, r: Branch | 0 |
     if (x < 0) all.append(...c.childNodes); else all.append(c);
     return nodes;
   });
-  live = l;
+  if (OBSERVING) live = l;
   end.before(all);
   return rows;
 }
@@ -600,7 +637,7 @@ function branch(start: Comment, br: number, tid: number, r: Branch | 0 | undefin
   if (!end) return;
   // the draw: a branch rendered before stays when it is the one to show (its bindings render again over its nodes: data
   // that arrived since, rows inside it), else it goes first
-  if (drawing && redraw(start, br)) { if (r) r((start as any)[EARLY].nodes, s); return; }
+  if (DRAWING && drawing && redraw(start, br)) { if (r) r((start as any)[EARLY].nodes, s); return; }
   if (!t) return WAIT;
   (start as any)[EARLY] = { br, nodes: clones(t, tid, end, r, [s])[0]!, end } satisfies EarlyBranch;
 }
@@ -612,7 +649,7 @@ type Branch = (nodes: Node[], s: any) => void;
  * render the branch's bindings over its nodes.
  */
 export function iff(start: Comment, v: unknown, x: number, z: number | null, a: Branch | 0, b: Branch | 0, s: any): void | typeof WAIT {
-  if (drawing && !v && z == null) { redraw(start, 0); return; }
+  if (DRAWING && drawing && !v && z == null) { redraw(start, 0); return; }
   if (v || z != null) return branch(start, v ? 1 : 2, v ? x : z!, v ? a : b, Object.create(s));
 }
 
@@ -622,7 +659,7 @@ export function iff(start: Comment, v: unknown, x: number, z: number | null, a: 
  * `item[case]`, and left on the start for the runtime to adopt (`br`: the case + 1).
  */
 export function ch(start: Comment, v: [number, unknown] | null, ts: number[], items: string[], rs: Array<Branch | 0>, s: any): void | typeof WAIT {
-  if (!v || ts[v[0]] == null) { if (drawing) redraw(start, 0); return; }
+  if (!v || ts[v[0]] == null) { if (DRAWING && drawing) redraw(start, 0); return; }
   const k = v[0], sc = Object.create(s);
   // a case is a shared definition: its props also as `$pp`, as the page module's rows have them
   sc[items[k]!] = sc.$pp = v[1];
@@ -641,7 +678,7 @@ export interface EarlyRows { rows: Node[][]; end: Comment }
  */
 export function each(start: Comment, list: unknown, x: number, r: Branch | 0, item: string, index: string | null, s: any): void | typeof WAIT {
   // the draw: rows once (the early pass renders none over data it does not have)
-  if (drawing && (start as any)[EARLY_ROWS]) return;
+  if (DRAWING && drawing && (start as any)[EARLY_ROWS]) return;
   const end = endOf(start);
   if (!Array.isArray(list) || !list.length || !end) return;
   const t = tplOf(x);
@@ -673,7 +710,8 @@ const fix = (nodes: Node[]) => {
 };
 
 // the writers, as the runtime's first write
-export const text = (el: HTMLElement, v: any) => { el.textContent = '' + (v ?? ''); };
+/** (a content binding, `c`: `content`) */
+export const text = /* @__PURE__ */ Object.assign((el: HTMLElement, v: any) => { el.textContent = '' + (v ?? ''); }, { c: 1 as const });
 /** `<template data-sn-text>` (a content binding, `c`): the text node after `el` (the start of its anchor, or the node before it in a row), in place of its empty comment */
 export const slot = /* @__PURE__ */ Object.assign((el: ChildNode, v: any) => {
   fixer = fix;
@@ -688,11 +726,19 @@ export const show = (el: HTMLElement, v: any) => { el.hidden = !v; };
  * the components feature reads it when it creates the instance (`this.early`), and leaves the root to it
  */
 export const EARLY_CMP = Symbol.for('sinter.early.cmp');
+/** the props each root was filled from (`cr`, the draw's) */
+const given = /* @__PURE__ */ new WeakMap<Element, any>();
 /**
  * A component's early renderer `r` as a writer: it fills the root (a content binding: once the parser has closed it) from
  * the use's props. One that returns `false` (it left something out) or throws (reported) leaves the root to the script.
  */
 export const cr = (r: (root: Element, props: any) => unknown) => Object.assign((el: Element, v: any) => {
+  // the draw renders again for each response: the same props again, and what they made stays
+  if (DRAWING) {
+    const was = given.get(el);
+    if (was && v && Object.keys(v).every((k) => Object.is(v[k], was[k]))) return;
+    if (v) given.set(el, v);
+  }
   try { if (r(el, v) !== false) (el as any)[EARLY_CMP] = true; } catch (e) { fail(e); }
 }, { c: 1 as const });
 export const cls = (el: HTMLElement, v: any, n: string) => { if (v || el.hasAttribute('class')) el.classList.toggle(n, !!v); };
@@ -712,13 +758,14 @@ export const style = (el: HTMLElement, v: any, n: string) => {
   if (v == null || v === false) el.style.removeProperty(n);
   else if (!STYLE_BAD.test(v)) el.style.setProperty(n, v);
 };
-export const model = (el: HTMLInputElement & HTMLSelectElement, v: any, n: string) => {
+/** (a content binding, `c`: a select's options, a control's value) */
+export const model = /* @__PURE__ */ Object.assign((el: HTMLInputElement & HTMLSelectElement, v: any, n: string) => {
   const has = (x: string) => Array.isArray(v) && v.map(String).includes(x);
   if (n == 'checkbox') el.checked = Array.isArray(v) ? has(el.value) : !!v;
   else if (n == 'radio') el.checked = v != null && '' + v == el.value;
   else if (n == 'multi') for (const opt of el.options) opt.selected = has(opt.value);
   else if (el.value != (v ?? '')) el.value = v ?? '';
-};
+}, { c: 1 as const });
 
 /**
  * Web fonts after the window's `load` (docs/first-paint.md#fonts-after-the-load): the build moved the page's

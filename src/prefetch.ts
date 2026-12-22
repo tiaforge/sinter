@@ -4,17 +4,22 @@
 // revalidates, as with `cache`. The compiler describes each page (its `data-sn-path` patterns and
 // the resources whose request only the URL decides); the build puts every page's description in
 // one module, which every page gets.
+//
+// With swaps on, a page that is swapped in needs no second request: what was requested for it, on hover or as the swap
+// starts (`ahead`), is what it mounts with (ahead.ts).
 import type { ResourceDef } from './ir.js';
 import type { App, Feature } from './runtime/app.js';
 import { PREFETCH_MARK, PREFETCH_PREFIX } from './runtime/config.js';
 import { clean, pick } from './runtime/store.js';
 import { readEntry, writeEntry } from './back.js';
+import { type Ahead, type Asked, aim } from './ahead.js';
+import { SWAP } from './runtime/flags.js';
 import { readUrl, segments, segsMatch } from './runtime/url.js';
 import type { lists } from './runtime/lists.js';
 
 export { lists } from './runtime/lists.js';
 /** what the prefetch module's URL functions call (compile.ts `requestUrl`), each imported only where one does */
-export { $hq, $hv, $href, withParams } from './runtime/url.js';
+export { $hq, $hv, $href, $rq, withParams } from './runtime/url.js';
 export { toPage } from './runtime/pages.js';
 
 /** One page of the app, as the build describes it. */
@@ -38,6 +43,8 @@ export interface PrefetchPage {
 export const MAX_AGE = 30_000;
 /** how long the pointer rests on a link (or a link has focus) before its page's data is requested */
 export const HOVER = 65;
+/** a swapped-in page starts with data at most this old when the swap starts (older: shown, and requested again, as on a load) */
+export const FRESH = 5000;
 
 const keyOf = (url: string, select?: string | null, total?: string | null) => PREFETCH_PREFIX + JSON.stringify([url, select, total]);
 
@@ -47,6 +54,13 @@ export function prefetch(pages: PrefetchPage[], l?: typeof lists): Feature {
     name: 'prefetch',
     install(app: App) {
       const env = app.env, busy = new Set<string>();
+      // with swaps on, what was requested for the next page (swap-run.ts gives it what is still good)
+      let log: Ahead = { to: '', q: new Map() };
+      const good = (x?: Asked) => !!x && env.now() - x.t < FRESH && x.w == app.req.writes && !app.req.writing;
+      if (SWAP) app.req.ahead = (req, res, c) => {
+        const a = log.q.get(req.url);
+        if (a && !a.req) { Object.assign(a, { req, c, res: res.then((r) => r.clone()) }); a.res!.catch(() => {}); }
+      };
       // what an earlier page prefetched and no page took
       try {
         const s = env.session(), old: string[] = [];
@@ -64,6 +78,7 @@ export function prefetch(pages: PrefetchPage[], l?: typeof lists): Feature {
           try { env.session()?.removeItem(key); } catch { /* ignored */ }
           return env.now() - e.t <= MAX_AGE ? e : null;
         },
+        ...(SWAP ? { ahead(u: URL) { if (app.ext.swaps) request(u, true); }, log: () => log, good } : {}),
       };
 
       /** requests the data of the page `href` leads to, unless it is this page, another site, or not one of the app's pages */
@@ -77,28 +92,42 @@ export function prefetch(pages: PrefetchPage[], l?: typeof lists): Feature {
         if (u.pathname == here.pathname && u.search == here.search) return;
         const net = (globalThis as any).navigator?.connection;
         if (net?.saveData || /2g/.test(net?.effectiveType ?? '')) return;
+        request(u);
+      };
+      /** `now`: a swap to `u` starts, so what its page loads is requested unless it has just been */
+      const request = (u: URL, now?: boolean) => {
         const segs = segments(u.pathname), page = pages.find((p) => p.m.some((m) => segsMatch(segments(m), segs)));
         if (!page) return;
+        // (a hover while a swap is under way does not take its page's place)
+        const to = u.href.split('#')[0]!, mine = SWAP && !!app.ext.swaps && (now || log.to == to || app.ext.swaps());
+        if (mine) {
+          if (log.to != to) log = { to, q: new Map() };
+          aim(to);
+        }
         const scope = { $url: l && page.a ? l(u.href, page.a, readUrl(u.href, page.m)) : readUrl(u.href, page.m) };
         const g = page.g;
         if (g) try { if (!(g.t.s == 's' ? env.session() : env.storage())?.getItem(g.t.k) && (g.f == null || page.f[g.f]!(scope))) return; } catch { return; }
         // resources that read different parts of one response (`select`) share its request, as on the page
-        const sent = new Map<string, Promise<unknown>>();
+        const reqs = new Map<string, Promise<unknown>>(), q = log.q;
         for (const r of page.r) {
           // the request its first load sends, as the pager writes it (keyset and append: the first page)
           let url: string | false;
           try { url = page.f[r.u]!(scope); } catch { continue; }
           if (!url) continue;
-          const key = keyOf(url, r.i, r.t), had = readEntry(env, key);
-          if (busy.has(key) || (had && env.now() - had.t < MAX_AGE / 3)) continue;
+          const key = keyOf(url, r.i, r.t), had = readEntry(env, key), abs = mine ? new URL(url, u).href : '';
+          if (now ? !reqs.has(url) && good(q.get(abs)) : busy.has(key) || (had && env.now() - had.t < MAX_AGE / 3)) continue;
           // data this page has loaded from the same request: handed over, no request
           const own = app.ir.resources.find((d) => !d.paginate && d.select == r.i && d.total == r.t && app.resource(d.name).loader?.url?.() == url && app.resource(d.name).meta.loadedAt != null);
-          if (own) { const b = app.resource(own.name).base(); writeEntry(env, key, b.items, b.total); continue; }
+          if (own) { const b = app.resource(own.name).base(); writeEntry(env, key, b.items, b.total); if (!now) continue; }
           busy.add(key);
           const w = app.req.writes;
-          let req = sent.get(url);
-          if (!req) sent.set(url, req = app.req.send(url, { priority: 'low', retry: false, headers: { [PREFETCH_MARK]: '1' } }));
+          let req = reqs.get(url), a = mine ? req && q.get(abs) : undefined;
+          if (a) a.n++;
+          else if (mine) q.set(abs, a = { t: env.now(), w, n: 1, k: key });
+          if (!req) reqs.set(url, req = app.req.send(abs || url, { ...(now ? {} : { priority: 'low' as const }), retry: false, headers: { [PREFETCH_MARK]: '1' } }));
           req.then((body) => {
+            // (the page it is for has mounted: it took the response)
+            if (a?.x) return;
             // a mutation ran meanwhile: the response may predate it
             if (app.req.writing || app.req.writes != w) return;
             let items = pick(r.i, body);
@@ -107,7 +136,8 @@ export function prefetch(pages: PrefetchPage[], l?: typeof lists): Feature {
             const t = r.t ? pick(r.t, body) : null;
             // not written when the storage is full: next-page data is a hint, not worth evicting the cache for
             writeEntry(env, key, items, t == null ? null : +t);
-          }, () => {}).finally(() => busy.delete(key));
+            if (a) { a.v = body; a.ok = true; }
+          }, () => { if (q.get(abs) === a) q.delete(abs); }).finally(() => busy.delete(key));
         }
       };
 

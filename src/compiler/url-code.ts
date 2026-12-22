@@ -71,6 +71,33 @@ export function urlCode(full: UrlTemplate, vals: string[]): string | null {
 }
 
 /**
+ * A template whose query is plain parameters alone (`?tag={t}&sort=new`: a whole value, or a literal that is written as
+ * it stands), none of them one of `taken` or twice: its path as code and its parameters as `[key, value]` pairs (`$rq`).
+ * Null for any other
+ */
+function wholeQuery(src: UrlTemplate, vals: string[], taken: string[]): { path: string; parts: string[] } | null {
+  const q = src.findIndex((p) => typeof p === 'string' && p.includes('?'));
+  if (q < 0 || src.some((p) => typeof p === 'string' && p.includes('#'))) return null;
+  const lit = src[q] as string, path = urlCode([...src.slice(0, q), lit.slice(0, lit.indexOf('?'))], vals);
+  if (path == null) return null;
+  const keys = new Set(taken), parts: string[] = [], rest: UrlTemplate = [lit.slice(lit.indexOf('?') + 1), ...src.slice(q + 1)];
+  // literal text and the value it ends in, if one does
+  for (let i = 0; i < rest.length; i += 2) {
+    const t = rest[i], v = rest[i + 1];
+    if (typeof t !== 'string' || (v !== undefined && typeof v !== 'number') || (i && t && t[0] !== '&')) return null;
+    const ps = (i ? t.slice(1) : t).split('&');
+    if (i && !t) break;
+    for (const [j, p] of ps.entries()) {
+      const m = /^([\w.-]+)=([\w.-]*)$/.exec(p), value = j === ps.length - 1 && v !== undefined;
+      if (!m || keys.has(m[1]!) || (value && m[2])) return null;
+      keys.add(m[1]!);
+      parts.push(`[${JSON.stringify(m[1])}, ${value ? vals[v as number] : JSON.stringify(m[2])}]`);
+    }
+  }
+  return { path, parts };
+}
+
+/**
  * A resource's request URL as code: its template (`urlCode`; `$href` for a template of another shape) and a paginated
  * list's first-page parameters after it (`q`), as the pager adds them: literal text in the order `URLSearchParams` writes
  * them, a numbered list's page (`sp`: `code` reads it) an expression; `withParams` when the template has a query or a
@@ -81,12 +108,16 @@ export function requestUrl(src: UrlTemplate, vals: string[], q: Record<string, s
   const call = (name: string) => (uses.add(name), name);
   let u = urlCode(src, vals);
   if (u == null) u = `${call('$href')}(${JSON.stringify(src.map((p) => (typeof p === 'number' ? nums.indexOf(p) : p)))}, [${nums.map((p) => vals[p]).join(', ')}])`;
+  // (a query of plain parameters: the page's go after them, in one call)
+  const w = q ? wholeQuery(src, vals, [...Object.keys(q), ...(sp ? [sp.k] : [])]) : null;
+  if (w) u = w.path;
   for (const h of ['$hv', '$hq']) if (u.includes(`${h}(`)) uses.add(h);
   if (!q) return u;
   // page n of a numbered list, from what the URL says (the pager's pageParams): the first page's with it set
   const page = sp ? (sp.o ? `(${call('toPage')}(${sp.code}) - 1) * ${sp.s}` : `${call('toPage')}(${sp.code})`) : null;
   const ps: Array<[string, string | null]> = Object.entries(q).map(([k, v]) => [k, page != null && k === sp!.k ? null : v]);
   if (page != null && !(sp!.k in q)) ps.push([sp!.k, null]);
+  if (w) return `${call('$rq')}(${u}, [${[...w.parts, ...ps.map(([k, v]) => `[${JSON.stringify(k)}, ${v == null ? page : JSON.stringify(v)}]`)].join(', ')}])`;
   if (src.some((p) => typeof p === 'string' && /[?#]/.test(p)) || u.startsWith('$href(')) {
     return `${call('withParams')}(${u}, { ${ps.map(([k, v]) => `${JSON.stringify(k)}: ${v == null ? `String(${page})` : JSON.stringify(v)}`).join(', ')} })`;
   }

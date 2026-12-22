@@ -11,7 +11,8 @@ import { compactIR } from '../../src/ir.js';
 import { type App, instance, mount } from '../../src/runtime/app.js';
 import { defaultEnv } from '../../src/runtime/env.js';
 import sse from '../../src/sse.js';
-import { streamWindow, streamsFrom } from '../../src/swap-run.js';
+import { streamWindow } from '../../src/swap-run.js';
+import { aim } from '../../src/ahead.js';
 import type { Transport } from '../../src/runtime/app.js';
 
 const STREAMS = Symbol.for('sinter.streams');
@@ -453,7 +454,7 @@ test('an event the page shown applies while the next page\'s HTML is fetched: th
   const t = await onA();
   const c = t.made[0]!;
   // the swap's fetch starts; the page shown applies an event meanwhile
-  streamsFrom();
+  aim('http://localhost/next');
   c.emit('item', { id: 7 });
   c.emit('note', { text: 'n' });
   await settle();
@@ -462,7 +463,7 @@ test('an event the page shown applies while the next page\'s HTML is fetched: th
   await settle();
   expect(fetched).toEqual(['/api/other']);
   // without such an event: no refetch
-  streamsFrom();
+  aim('http://localhost/next');
   fetched = [];
   await swapTo(embedded);
   await settle();
@@ -479,7 +480,7 @@ test('from a page that does not listen to an event the next page maps: its data 
   show(notes);
   await settle();
   t.made[0]!.open();
-  streamsFrom();
+  aim('http://localhost/next');
   fetched = [];
   await swapTo(embedded);
   await settle();
@@ -489,7 +490,7 @@ test('from a page that does not listen to an event the next page maps: its data 
 
 test('an event the page shown applied while the HTML was fetched: a resource the next page loads at mount is not asked twice', async () => {
   const t = await onA();
-  streamsFrom();
+  aim('http://localhost/next');
   t.made[0]!.emit('item', { id: 7 });
   fetched = [];
   await swapTo(B);

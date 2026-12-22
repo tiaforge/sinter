@@ -16,7 +16,7 @@ import type { EarlyParts, CompiledParts, PrefetchParts } from './types.js';
 import { inline } from './walk.js';
 import { requestUrl } from './url-code.js';
 import type { Compiler } from './compile.js';
-import { EARLY_FORMATTERS, isContentNsModule } from './markup-names.js';
+import { EARLY_FORMATTERS, isContentNsModule, isPackageModule } from './markup-names.js';
 import { startOf, strs } from './ir-pieces.js';
 
 /**
@@ -39,7 +39,7 @@ export function earlyParts(cx: Compiler): EarlyParts | null {
   return {
     ...strip(first), ir: { ...first.ir, ...(res ? { res } : {}) },
     draw: {
-      ir: { roots: draw.ir.roots, templates: draw.ir.templates, dr: draw.ir.dr }, fns: draw.fns, helpers: draw.helpers, namespaces: draw.namespaces,
+      ir: { roots: draw.ir.roots, templates: draw.ir.templates, dr: draw.ir.dr, ...(draw.ir.cp ? { cp: draw.ir.cp } : {}) }, fns: draw.fns, helpers: draw.helpers, namespaces: draw.namespaces,
       ...(draw.formatters?.length ? { formatters: draw.formatters } : {}), ...(draw.renderers && Object.keys(draw.renderers).length ? { renderers: draw.renderers } : {}),
     },
   };
@@ -329,11 +329,12 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   // file knows); one whose every call of such a helper is one the server runs is (`$.$q`, compute.ts): its result is
   // in the page or the let is `undefined`, early as at mount
   const deps = (b: Binding) => { const d = strs(b.d); return cx.fns[b.f!]!.includes('$.$z(') ? d : d.filter((x) => !x.startsWith('$lz.')); };
-  // the draw calls no helper a package provides (a namespace or a re-export of one, `md.parse`): that would put the
-  // package in the page's early file, which blocks the parser; the page module renders those bindings
-  const bare = (m: string) => !isContentNsModule(m) && (/[\\/]node_modules[\\/]/.test(m) || (!/^[./\0]/.test(m) && !/^[A-Za-z]:/.test(m)));
+  // the draw calls a helper a package provides (a namespace or a re-export of one, `md.parse`) only where the build can
+  // share the package's modules with it (`drawPackages`): bundled in, they would make the draw file as late as the page
+  // module, which else renders those bindings
+  const bare = isPackageModule;
   const { from = {}, namespaces: nss } = cx.opts.helpers;
-  const pkg = drawn.size ? [...cx.opts.helpers.names.filter((n) => from[n] && bare(from[n]!.module)),
+  const pkg = drawn.size && !cx.opts.drawPackages ? [...cx.opts.helpers.names.filter((n) => from[n] && bare(from[n]!.module)),
     ...Object.entries(nss).flatMap(([ns, v]) => v.members.filter((m) => bare(v.from?.[m]?.module ?? v.module)).map((m) => nsLocal(ns, m)))] : [];
   // one such binding over drawn data, left to the page module, would move what the draw rendered after it when it fills at
   // mount (an article's body above its comments): then the page has no draw (`pkgLeft`)
@@ -455,9 +456,15 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
    * `closedAsWritten`, a request whose `when` is closed): a page with nothing else early keeps an early file, empty (below)
    */
   let left = false;
+  /**
+   * Whether a binding reads what the draw brings: its own function, or one in a template it shows. The early pass wrote
+   * every other binding of the page's top level, over the same scope: the draw would write the same again
+   */
+  const readsDrawn = (b: Binding, seen = new Set<number>()): boolean => strs(b.d).some((d) => drawn.has(/^\$(?:r|meta)\.([^.]+)/.exec(d)?.[1] ?? ''))
+    || (b.k === 'if' ? [b.x, b.z] : b.k === 'for' ? [b.x] : b.c ?? []).some((x) => x !== undefined && !seen.has(x) && (seen.add(x), cx.templates[x]!.nodes.some((nd) => nd.b.some((y) => readsDrawn(y, seen)))));
   const list = (defs: NodeDef[]): NodeDef[] => {
     // a dialog's bindings wait until it opens (as in the runtime): nothing of a closed dialog is painted
-    const bs = defs.map((nd) => (nd.dl || cx.lateNodes.has(nd) ? [] : nd.b.filter(eligible).filter((b) => !closedAtMount(b)).filter((b) => !(closedByState(b) || closedAsWritten(b)) || !(left = true))));
+    const bs = defs.map((nd) => (nd.dl || cx.lateNodes.has(nd) ? [] : nd.b.filter((b) => !draw || defs !== cx.roots || readsDrawn(b)).filter(eligible).filter((b) => !closedAtMount(b)).filter((b) => !(closedByState(b) || closedAsWritten(b)) || !(left = true))));
     // (reported once: by the early parts, not again by the draw's)
     if (!draw) for (const nd of defs) if (!nd.dl && !cx.lateNodes.has(nd)) for (const b of nd.b) unrendered(b);
     const keep = new Map<number, number>();
@@ -610,11 +617,11 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   if ((url || readsUrl) && arrays.length) ir.urlArrays = arrays;
   // an app that sets no locale: the page's literal `<html lang>`, for the formatters and `$locale` (`$lang`)
   const lang = ownLang(cx);
-  if (usedDraw.size) ir.dr = Object.fromEntries([...usedDraw].map((n) => { const d = cx.resources.find((r) => r.name === n)!; return [n, { select: d.select ?? null, ...(d.key || d.ls ? { ls: 1 as const } : {}) }]; }));
+  if (usedDraw.size) ir.dr = Object.fromEntries([...usedDraw].map((n) => { const d = cx.resources.find((r) => r.name === n)!; const t = cx.needsToken.has(n) ? settingsOf(cx, n)?.t : undefined; return [n, { select: d.select ?? null, ...(d.key || d.ls ? { ls: 1 as const } : {}), ...(t ? { t: [t.s, t.k] as ['l' | 's', string] } : {}) }]; }));
   const out = { ir, fns, helpers, namespaces, ...(formatters.length ? { formatters } : {}), ...(Object.keys(renderers).length ? { renderers } : {}), ...(lang ? { lang } : {}) };
   if (draw) return pkgLeft ? { ...out, pkgLeft } : out;
   // the resources a draw can have the data of: the ones requested early whose state at mount is predictable, and preloaded ones
-  const can = predictable(cx), drawable = [...resNames, ...preRes.map(([n]) => n)].filter((n) => can.has(n) && !cx.needsToken.has(n));
+  const can = predictable(cx), drawable = [...resNames, ...preRes.map(([n]) => n)].filter((n) => can.has(n));
   return { ...out, resNames, preRes, drawable, ...(pkgLeft ? { pkgLeft } : {}) };
 }
 

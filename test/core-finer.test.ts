@@ -173,4 +173,6 @@ test('`emit()` in a handler on a component\'s tag (`emitAt`) keeps FN_EMIT too',
 test('the page module takes the data a draw read only in a build with a page drawn', () => {
   expect(flagsModule([], false, false, false, false, true)).toContain('export const DRAW = true;');
   expect(flagsModule([])).toContain('export const DRAW = false;');
+  expect(flagsModule([], false, false, false, false, false, true)).toContain('export const EARLY_REQ = true;');
+  expect(flagsModule([])).toContain('export const EARLY_REQ = false;');
 });

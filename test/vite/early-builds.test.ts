@@ -54,7 +54,7 @@ const PAGES: Record<string, string> = {
   s6: page('/api/item-ff'), t: page('/api/item-gg').replace('?q={$url.q}', '?q={$url.q}&amp;r={$url.r}'),
 };
 
-/** builds `names` of PAGES in one app; each page's head scripts (shared, own) by name, and the nested early builds it ran */
+/** builds `names` of PAGES in one app; each page's own head script and request script by name, and the nested early builds it ran */
 async function site(names: string[], tag = '') {
   const root = join(tmp, names.join('') + tag);
   mkdirSync(root, { recursive: true });
@@ -67,45 +67,52 @@ async function site(names: string[], tag = '') {
     const own = [...html.matchAll(/<script src="\/assets\/([\w-]+-head-[\w-]+\.js)">/g)].map((m) => m[1]!).find((f) => !f.startsWith('sinter-head-'))!;
     return [n, { file: own, code: readFileSync(join(root, 'dist/assets', own), 'utf8') }];
   }));
+  const asks = Object.fromEntries(names.map((n) => {
+    const file = /<script src="\/assets\/([\w-]+-ask-[\w-]+\.js)">/.exec(readFileSync(join(root, 'dist', n, 'index.html'), 'utf8'))![1]!;
+    return [n, { file, code: readFileSync(join(root, 'dist/assets', file), 'utf8') }];
+  }));
   const files = Object.fromEntries(walk(join(root, 'dist')).map((f) => [relative(root, f), readFileSync(f, 'utf8')]));
-  return { heads, files, builds: early.n - before, builders: early.builders - builders, shared: assets.find((f) => f.startsWith('sinter-head-')) };
+  return { heads, asks, files, builds: early.n - before, builders: early.builders - builders, shared: assets.find((f) => f.startsWith('sinter-head-')) };
 }
 
 test('pages with the same early source share one build, with the bytes each has built alone; another source builds apart', async () => {
   const all = await site(['a', 'b', 'c']);
-  // the shared head script, a's and b's (one build), c's; and the draw file every page has the same of (a draw names no
-  // URL: docs/first-paint.md#the-draw)
-  expect(all.builds).toBe(4);
+  // the shared head script; the pages' render code (the same) and their request scripts, a's and b's (one build) and
+  // c's; and the draw file every page has the same of (a draw names no URL: docs/first-paint.md#the-draw)
+  expect(all.builds).toBe(5);
   expect(all.builders).toBe(1);
   expect(all.heads.a!.code).toBe(all.heads.b!.code);
-  expect(all.heads.a!.code).not.toBe(all.heads.c!.code);
-  expect(all.heads.c!.code).toContain('/api/other');
+  expect(all.asks.a!.code).toBe(all.asks.b!.code);
+  expect(all.asks.a!.code).not.toBe(all.asks.c!.code);
+  expect(all.asks.c!.code).toContain('/api/other');
   for (const n of ['a', 'c']) {
     const alone = await site([n]);
-    expect(alone.builds).toBe(3);
+    expect(alone.builds).toBe(4);
     expect(alone.heads[n]).toEqual(all.heads[n]);
+    expect(alone.asks[n]).toEqual(all.asks[n]);
   }
 }, 120_000);
 
 test('pages whose early sources differ in one literal share one build of their shape, each with the bytes of its own', async () => {
   const names = ['s1', 's2', 's3', 's4', 's5', 's6', 't'];
   const all = await site(names);
-  // the shared head script; the shape once (a free identifier for the literal) and its literals printed once; t apart
-  // (and the pages' one draw file)
-  expect(all.builds).toBe(5);
+  // the shared head script; of the request scripts the shape once (a free identifier for the literal) and its literals
+  // printed once; t's apart; the render code, t's apart (and the pages' one draw file)
+  expect(all.builds).toBe(7);
   expect(all.builders).toBe(1);
-  expect(all.heads.s1!.code).toContain('/api/item-aa');
-  expect(all.heads.s6!.code).toContain('/api/item-ff');
+  expect(all.asks.s1!.code).toContain('/api/item-aa');
+  expect(all.asks.s6!.code).toContain('/api/item-ff');
   for (const n of ['s3', 's6', 't']) {
     const alone = await site([n]);
-    expect(alone.builds).toBe(3);
+    expect(alone.builds).toBe(4);
     expect(alone.heads[n]).toEqual(all.heads[n]);
+    expect(alone.asks[n]).toEqual(all.asks[n]);
   }
   // with the sharing off, a build of its own per source and the same files (and the one draw file)
   process.env.SN_EARLY_SHAPES = '0';
   try {
     const off = await site(names, '-off');
-    expect(off.builds).toBe(9);
+    expect(off.builds).toBe(11);
     expect(off.files).toEqual(all.files);
   } finally {
     delete process.env.SN_EARLY_SHAPES;
