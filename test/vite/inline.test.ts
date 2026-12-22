@@ -72,7 +72,7 @@ test('the build: nothing the first paint waits for is a file; a page with a poli
   expect(html).toMatch(/<style data-sn-href="\/assets\/[\w-]+\.css">h1/);
   // the parser first, by the draw and by the page; the page module's own imports with the data
   expect(html).toMatch(/<meta charset="utf-8"><link data-sn-shared rel="modulepreload" crossorigin href="\/assets\/drawn-[\w-]+\.js">/);
-  expect(html).toMatch(/<template data-sn-later>(<link rel="modulepreload"[^>]*>)+<\/template>/);
+  expect(html).toMatch(/<template data-sn-later>(<link rel="preload" as="script" crossorigin[^>]*>)+<\/template>/);
   expect(html).toMatch(/import\("\/assets\/drawn-[\w-]+\.js"\)/);
   expect(read(out, 'strict/index.html')).toMatch(/<link rel="stylesheet"/);
   expect(read(out, 'strict/index.html')).not.toContain('data-sn-href');
@@ -117,7 +117,9 @@ test('in every engine: what needs no package is drawn while the package is on it
       expect(await tab.evaluate(() => [(document.querySelector('h1') as any).drawn, document.querySelector('hr')!.hasAttribute('style'), document.querySelector('#tag')!.getAttribute('style')]), name).toEqual([true, false, 'color: red;']);
       expect(await tab.evaluate(() => getComputedStyle(document.querySelector('h1')!).color), name).toBe('rgb(1, 2, 3)');
       const of = (re: RegExp) => s.asked.filter((x) => re.test(x));
-      expect([of(/^\/api\//).length, of(/drawn-/).length, of(/vendor-/).length], name).toEqual([2, 1, 1]);
+      expect([...new Set(of(/^\/api\//))].sort(), name).toEqual(['/api/item', '/api/notes']);
+      // each once (WebKit takes no `<link rel="preload" as="fetch">` for a fetch: draw.test.ts)
+      if (engine.name === 'chromium') expect([of(/^\/api\//).length, of(/drawn-/).length, of(/vendor-/).length], name).toEqual([2, 1, 1]);
       if (d === out) expect(of(/\.css$|-(ask|head|draw)-/), name).toEqual([]);
       expect(errors, name).toEqual([]);
     } finally { await browser.close(); s.close(); }

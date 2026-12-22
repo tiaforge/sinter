@@ -39,7 +39,7 @@ test('the head scripts, the stylesheets and the draw go into the page; the packa
   expect(out).not.toMatch(/src="\/assets\/(ask|head|draw)\.js"|<link rel="stylesheet"/);
   expect(out).toContain('<meta charset="utf-8"><link data-sn-shared rel="modulepreload" crossorigin href="/assets/drawn-0.js"><title>');
   expect(out).toContain('<script>(function(){ask()})();</script><script nonce="n1">head();</script><style data-sn-href="/assets/app.css">b{background:url("/assets/x.svg")}</style>');
-  expect(out).toContain(`<template data-sn-later>${LOW}</template></head>`);
+  expect(out).toContain(`<template data-sn-later>${LOW.replace('modulepreload"', 'preload" as="script"')}</template></head>`);
   // (the draw's own folder is not the page's)
   expect(out).toContain('<p>x</p><script>import("/assets/drawn-0.js").then(go)</script></body>');
   expect(out.indexOf(PAGE)).toBeGreaterThan(0);

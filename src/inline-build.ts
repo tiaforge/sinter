@@ -94,8 +94,10 @@ export function inlinePage(html: string, p: InlinePage): { html: string; gzip: n
   if (first) {
     // The packages the draw waits for (an article's markdown parser) are asked for from the first bytes of the page. What
     // the page module imports is not asked for beside them: the draw asks for it once the page's data is there (early.ts
-    // `draw`), and by the time it arrives the packages have. Without a draw, the page module does
-    const later = take(low);
+    // `draw`), and by the time it arrives the packages have. Without a draw, the page module does. As a script, not a
+    // module: Chrome compiles a module preload that is added to the page at once, on the main thread, where the module
+    // the page asks for itself is compiled off it (25 ms of a repeat visit, on a CPU slowed 4x)
+    const later = take(low).replace(/ rel="modulepreload"/g, ' rel="preload" as="script"');
     if (later && drawing) head += `<template data-sn-later>${later}</template>`;
   }
   // a page that draws nothing has no data its scripts could delay: they are asked for from the first bytes

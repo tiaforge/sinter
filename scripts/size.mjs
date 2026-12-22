@@ -208,9 +208,6 @@ const entries = {
 // request moved from there into the page module (`EARLY_REQ`), which is not on the way to the first paint. The minimal
 // page with a token, which sends one, to 9.75 KB (9,966 B; its early file went from 1,831 to 1,636 B); the shared head
 // script's budget from 3.375 down to 2.75 KB (2,602 B)
-// Raised on 2026-12-22, when the article's draw rendered its title and author before the markdown parser is there (it
-// marks what waits, and covers what follows it until then): the article to 64.5 KB (65,820 B). Its count had left out the
-// parser's chunk since that one's preload has `data-sn-shared`, and takes in the scripts a page has inlined
 // Raised on 2026-12-21, when the article got a draw (its body is a package's helper, whose modules went into a chunk the
 // draw and the page module share): the draw file's 5.3 KB, for the article's content ~210-250 ms sooner. The article to
 // 63.5 KB (64,875 B)
@@ -218,6 +215,9 @@ const entries = {
 // #before-the-click; RealWorld's home to article shown ~840 to ~320 ms after the click at 4x CPU / 1.6 Mbps): next-page
 // data keeps what it requested for the swap to hand over, the stub loads the rest ahead. The minimal page with swaps to
 // 10.625 KB (10,703 B), the article, with the draw above, to 64.25 KB
+// Raised on 2026-12-22, when the article's draw rendered its title and author before the markdown parser is there (it
+// marks what waits, and covers what follows it until then): the article to 64.5 KB (65,820 B). Its count had left out the
+// parser's chunk since that one's preload has `data-sn-shared`, and takes in the scripts a page has inlined
 const BUDGET = {
   'multilingual de/status': 9.875 * 1024, 'multilingual de/status, html': 0.875 * 1024,
   minimal: 8.375 * 1024, 'minimal, swaps': 10.625 * 1024, 'realworld article': 64.5 * 1024,
