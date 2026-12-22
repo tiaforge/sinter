@@ -58,6 +58,9 @@ const strip = (p: Parts): EarlyParts => { const { drawable: _d, resNames: _r, pr
 function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   const drawn = draw ?? new Set<string>();
   const usedDraw = new Set<string>();
+  // for the draw: the resources with a `for`, empty lists as the page module mounts (a source's items come when it has
+  // answered). Read beside drawn data (a calendar's week: the months kept loaded, else the week's own response), they are that
+  const fans = new Set(draw ? cx.resources.filter((r) => r.each && r.data == null).map((r) => r.name) : []), usedFans = new Set<string>();
   const userHelpers = new Set(cx.opts.helpers.names);
   const BUILTIN = BUILTIN_CALL();
   // for requests: no formatter (their URLs and `when`s stay as before)
@@ -92,6 +95,7 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
     // that binding to the page module (`($url.feed ? feed : articles)`)
     const r = /^\$r\.([^.]+)/.exec(d);
     if (r && drawn.has(r[1]!)) { usedDraw.add(r[1]!); return true; }
+    if (r && fans.has(r[1]!)) { usedFans.add(r[1]!); return true; }
     if (r) { if (!embedded.size && !(status && pre.size)) return false; if (embedded.has(r[1]!)) usedEmb.add(r[1]!); return true; }
     // a status field, or the whole status (a `data-sn-let` of it); another resource's throws early
     const mt = /^\$meta\.([^.]+)(?:\.([^.]+))?$/.exec(d);
@@ -299,7 +303,7 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
       if (n.type !== 'MemberExpression' || n.object.type !== 'MemberExpression' || n.object.computed || n.object.object.type !== 'Identifier' || n.object.object.name !== '$') return false;
       const kind = n.object.property.name, name = n.computed ? (n.property.type === 'Literal' ? n.property.value : null) : n.property.name;
       if (typeof name !== 'string') return false;
-      if (kind === '$r') return !embedded.has(name) && !pre.has(name) && !drawn.has(name);
+      if (kind === '$r') return !embedded.has(name) && !pre.has(name) && !drawn.has(name) && !fans.has(name);
       if (kind === '$meta') return !fixed.has(name) && !pre.has(name) && !drawn.has(name);
       return false;
     };
@@ -622,7 +626,7 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   if ((url || readsUrl) && arrays.length) ir.urlArrays = arrays;
   // an app that sets no locale: the page's literal `<html lang>`, for the formatters and `$locale` (`$lang`)
   const lang = ownLang(cx);
-  if (usedDraw.size) ir.dr = Object.fromEntries([...usedDraw].map((n) => { const d = cx.resources.find((r) => r.name === n)!; const t = cx.needsToken.has(n) ? settingsOf(cx, n)?.t : undefined; return [n, { select: d.select ?? null, ...(d.key || d.ls ? { ls: 1 as const } : {}), ...(t ? { t: [t.s, t.k] as ['l' | 's', string] } : {}) }]; }));
+  if (usedDraw.size) ir.dr = Object.fromEntries([...[...usedFans].map((n) => [n, { e: 1 as const }] as const), ...[...usedDraw].map((n) => { const d = cx.resources.find((r) => r.name === n)!; const t = cx.needsToken.has(n) ? settingsOf(cx, n)?.t : undefined; return [n, { select: d.select ?? null, ...(d.key || d.ls ? { ls: 1 as const } : {}), ...(t ? { t: [t.s, t.k] as ['l' | 's', string] } : {}) }] as const; })]);
   const out = { ir, fns, helpers, namespaces, ...(formatters.length ? { formatters } : {}), ...(Object.keys(renderers).length ? { renderers } : {}), ...(lang ? { lang } : {}) };
   if (draw) return pkgLeft ? { ...out, pkgLeft } : out;
   // the resources a draw can have the data of: the ones requested early whose state at mount is predictable, and preloaded ones.
