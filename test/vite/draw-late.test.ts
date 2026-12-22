@@ -107,8 +107,10 @@ for (const [first, part, then] of [['/api/events', events, '/api/tasks'], ['/api
         expect(await seen(tab), engine.name).toEqual(all);
         expect(await tab.evaluate(() => [...document.querySelectorAll('section, p')].every((x) => (x as any).drawn)), engine.name).toBe(true);
         // (`near`'s own request, once the page module runs)
-        await expect.poll(() => asked.length, { timeout: 3000 }).toBe(3);
-        expect(asked.sort(), engine.name).toEqual(['/api/events', '/api/near', '/api/tasks']);
+        await expect.poll(() => asked.includes('/api/near'), { timeout: 3000, message: engine.name }).toBe(true);
+        // each once; WebKit takes no `<link rel="preload" as="fetch">` for a fetch, so it asks for the preloaded ones again
+        expect([...new Set(asked)].sort(), engine.name).toEqual(['/api/events', '/api/near', '/api/tasks']);
+        if (engine.name !== 'webkit') expect(asked.length, engine.name).toBe(3);
         gates['/api/near']!.open();
         await tab.waitForFunction(() => document.querySelectorAll('.event').length === 4);
         expect(await seen(tab), engine.name).toEqual([all[0], 'tue, event Trip, task Call, =2', all[2]]);
