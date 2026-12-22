@@ -182,9 +182,12 @@ test('a text font without font-display, self-hosted, is deferred as swap with a 
   // the fitted family: a system font per face, scaled to the web font's advance (0.4 and 0.45 em against Arial's)
   expect(sheet).toMatch(/@font-face\{font-family:"Text Sans Fallback";font-style:normal;font-weight:400;src:local\("Arial"\),local\("ArialMT"\),local\("Liberation Sans"\);size-adjust:91%;ascent-override:98\.91%;descent-override:32\.97%;line-gap-override:0%\}/);
   expect(sheet).toMatch(/@font-face\{font-family:"Text Sans Fallback";font-style:normal;font-weight:700;src:local\("Arial Bold"\)/);
+  // the same fitted to Android's font, in a family of its own (0.4 em against Roboto's 0.44102)
+  expect(sheet).toMatch(/@font-face\{font-family:"Text Sans Fallback Android";font-style:normal;font-weight:400;src:local\("Roboto"\),local\("Roboto Regular"\),local\("Roboto-Regular"\);size-adjust:90\.7%;ascent-override:99\.23%;/);
+  expect(sheet).toMatch(/@font-face\{font-family:"Text Sans Fallback Android";font-style:normal;font-weight:700;src:local\("Roboto Bold"\)/);
   // named after the web font in the lists that name it: a declaration, the shorthand, a custom property
-  expect(sheet).toMatch(/font:\s*700 2rem\/1\.2 ["']?Text Sans["']?,\s*"Text Sans Fallback",\s*sans-serif/i);
-  expect(sheet).toMatch(/--ui:\s*Text Sans,\s*"Text Sans Fallback",\s*sans-serif/);
+  expect(sheet).toMatch(/font:\s*700 2rem\/1\.2 ["']?Text Sans["']?,\s*"Text Sans Fallback",\s*"Text Sans Fallback Android",\s*sans-serif/i);
+  expect(sheet).toMatch(/--ui:\s*Text Sans,\s*"Text Sans Fallback",\s*"Text Sans Fallback Android",\s*sans-serif/);
   // the swap faces' garbage files cannot be read: no fitted family for them
   expect(sheet).not.toContain('Swap Sans Fallback');
 });
@@ -210,19 +213,23 @@ test('textFamilies and deferredFaces: a family is text by its Latin face\'s file
   expect(isTextFont(new Uint8Array(64))).toBeNull();
 });
 
-test('fallbackFaces: one fitted system face per Latin face of a family, weight and style; none for monospace or an unread file', async () => {
+test('fallbackFaces: two fitted system faces (one of Arial or Times New Roman, one of the Android fonts) per Latin face of a family, weight and style; none for monospace or an unread file', async () => {
   const face = (family: string, weight: number, style: string, range: string) => `@font-face{font-family:'${family}';font-style:${style};font-weight:${weight};font-display:swap;src:url(https://x/${family.replace(' ', '')}-${weight}.woff2);unicode-range:${range}}`;
   const faces = [face('Text Sans', 400, 'normal', 'U+0100-02BA'), face('Text Sans', 400, 'normal', 'U+0000-00FF'), face('Text Sans', 700, 'italic', 'U+0000-00FF'), face('Book', 400, 'normal', 'U+0000-00FF'), face('Code', 400, 'normal', 'U+0000-00FF'), face('Gone', 400, 'normal', 'U+0000-00FF'), face('Unlisted', 400, 'normal', 'U+0000-00FF')];
   const css = `body{font-family:text sans,sans-serif}h1{font:700 2rem/1 "Book",serif}pre{font-family:Code,monospace}i{font-family:Gone,sans-serif}`;
   const seen: string[] = [];
   const out = await fallbackFaces(faces, css, (f) => f != 'Unlisted', async (url) => { seen.push(url); return url.includes('Gone') ? null : { ascent: 0.984, descent: 0.273, lineGap: 0, avg: 0.43958 * 0.9 }; });
   const rules = out.css.match(/@font-face\{[^}]*\}/g)!;
-  expect(rules).toHaveLength(3);
+  expect(rules).toHaveLength(6);
   expect(out.families).toEqual(['Text Sans', 'Book']);
   // the web font is 0.9 of Arial's width: the system font scaled to it, its lines the web font's
   expect(rules[0]).toBe('@font-face{font-family:"Text Sans Fallback";font-style:normal;font-weight:400;src:local("Arial"),local("ArialMT"),local("Liberation Sans");size-adjust:90%;ascent-override:109.33%;descent-override:30.33%;line-gap-override:0%}');
-  expect(rules[1]).toMatch(/font-family:"Text Sans Fallback";font-style:italic;font-weight:700;src:local\("Arial Bold Italic"\)/);
-  expect(rules[2]).toMatch(/font-family:"Book Fallback";font-style:normal;font-weight:400;src:local\("Times New Roman"\)/);
+  // Android's, scaled from its own width
+  expect(rules[1]).toBe('@font-face{font-family:"Text Sans Fallback Android";font-style:normal;font-weight:400;src:local("Roboto"),local("Roboto Regular"),local("Roboto-Regular");size-adjust:89.71%;ascent-override:109.69%;descent-override:30.43%;line-gap-override:0%}');
+  expect(rules[3]).toMatch(/font-family:"Text Sans Fallback Android";font-style:italic;font-weight:700;src:local\("Roboto Bold Italic"\)/);
+  expect(rules[5]).toMatch(/font-family:"Book Fallback Android";font-style:normal;font-weight:400;src:local\("Noto Serif"\)/);
+  expect(rules[2]).toMatch(/font-family:"Text Sans Fallback";font-style:italic;font-weight:700;src:local\("Arial Bold Italic"\)/);
+  expect(rules[4]).toMatch(/font-family:"Book Fallback";font-style:normal;font-weight:400;src:local\("Times New Roman"\)/);
   // the Latin files only, and not the monospace family's
   expect(seen).toEqual(['https://x/TextSans-400.woff2', 'https://x/TextSans-700.woff2', 'https://x/Book-400.woff2', 'https://x/Gone-400.woff2']);
   expect(fitMetrics(font(TEXT, 400))).toEqual({ ascent: 0.9, descent: 0.3, lineGap: 0, avg: 0.4 });
@@ -235,7 +242,7 @@ test('fallbackFaces: a fitted face for each weight of the family that stays in t
   const seen: string[] = [];
   const out = await fallbackFaces([face('Source Sans Pro', 700)], css, () => true, async (url) => { seen.push(url); return { ascent: 0.984, descent: 0.273, lineGap: 0, avg: 0.43958 * 0.9 }; });
   const rules = out.css.match(/@font-face\{[^}]*\}/g)!;
-  expect(rules.map((r) => /font-weight:(\d+);src:local\("([^"]+)"/.exec(r)!.slice(1).join(' '))).toEqual(['700 Arial Bold', '300 Arial', '400 Arial']);
+  expect(rules.map((r) => /font-weight:(\d+);src:local\("([^"]+)"/.exec(r)!.slice(1).join(' '))).toEqual(['700 Arial Bold', '700 Roboto Bold', '300 Arial', '300 Roboto', '400 Arial', '400 Roboto']);
   expect(out.families).toEqual(['Source Sans Pro']);
   expect(seen).toEqual(['https://x/SourceSansPro-700.woff2', 'https://x/SourceSansPro-300.woff2', 'https://x/sourcesanspro-400.woff2']);
 });
@@ -244,13 +251,13 @@ test('fallbackFaces: the weights of the family in another stylesheet get a fitte
   const face = (weight: number, url: string) => `@font-face{font-family:Sans;font-weight:${weight};font-display:swap;src:url(${url})}`;
   const seen: string[] = [];
   const out = await fallbackFaces([face(700, 'b.woff2')], `${face(400, 'r.woff2')}body{font-family:Sans,sans-serif}`, () => true, async (url) => { seen.push(url); return { ascent: 1, descent: 0.25, lineGap: 0, avg: 0.43958 }; }, [face(400, 'other-r.woff2'), face(300, '../fonts/l.woff2'), face(700, 'other-b.woff2')]);
-  expect(out.css.match(/font-weight:\d+/g)).toEqual(['font-weight:700', 'font-weight:400', 'font-weight:300']);
+  expect(out.css.match(/font-weight:\d+/g)).toEqual(['700', '700', '400', '400', '300', '300'].map((w) => `font-weight:${w}`));
   expect(seen).toEqual(['b.woff2', 'r.woff2', '../fonts/l.woff2']);
 });
 
-test('withFallbackFamilies: the fitted family after the web font in font lists, shorthands and custom properties; faces and other lists untouched', () => {
+test('withFallbackFamilies: the fitted families after the web font in font lists, shorthands and custom properties; faces and other lists untouched', () => {
   const css = `@font-face{font-family:"Inter";src:url(a.woff2)}body{font-family:Inter,sans-serif}h1{font:italic 700 2rem/1.2 "Inter", serif}:root{--f: 'inter' ;--g:Inter Tight,serif}p{font-family:Inter!important}code{font-family:"Inter","Inter Fallback",monospace}a{font-family:Arial}`;
-  expect(withFallbackFamilies(css, ['Inter'])).toBe(`@font-face{font-family:"Inter";src:url(a.woff2)}body{font-family:Inter,"Inter Fallback",sans-serif}h1{font:italic 700 2rem/1.2 "Inter","Inter Fallback", serif}:root{--f: 'inter' ,"Inter Fallback";--g:Inter Tight,serif}p{font-family:Inter,"Inter Fallback"!important}code{font-family:"Inter","Inter Fallback",monospace}a{font-family:Arial}`);
+  expect(withFallbackFamilies(css, ['Inter'])).toBe(`@font-face{font-family:"Inter";src:url(a.woff2)}body{font-family:Inter,"Inter Fallback","Inter Fallback Android",sans-serif}h1{font:italic 700 2rem/1.2 "Inter","Inter Fallback","Inter Fallback Android", serif}:root{--f: 'inter' ,"Inter Fallback","Inter Fallback Android";--g:Inter Tight,serif}p{font-family:Inter,"Inter Fallback","Inter Fallback Android"!important}code{font-family:"Inter","Inter Fallback",monospace}a{font-family:Arial}`);
   expect(withFallbackFamilies(css, [])).toBe(css);
 });
 

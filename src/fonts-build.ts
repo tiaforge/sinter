@@ -349,8 +349,7 @@ export function rebaseFace(face: string, from: string, to: string): string {
 /**
  * The system fonts a fallback face is made of, by generic family and bold: their names for `local()` (Arial and
  * Times New Roman on Windows, macOS and iOS; Liberation, with the same metrics, on Linux) and their metrics as
- * `fitMetrics` reads them from Liberation's files. Android has neither (Roboto, Noto Serif): the face does not
- * apply there, and text waits in the plain generic font.
+ * `fitMetrics` reads them from Liberation's files. Android has none of them: its faces are `ANDROID_FIT`'s.
  */
 const SYSTEM_FIT: Record<'sans-serif' | 'serif', Array<{ local: string[]; avg: number }>> = {
   'sans-serif': [
@@ -367,13 +366,38 @@ const SYSTEM_FIT: Record<'sans-serif' | 'serif', Array<{ local: string[]; avg: n
   ],
 };
 
+/**
+ * The same for Android, whose system fonts are Roboto and Noto Serif (metrics from their files). A family of its own
+ * (`androidFamily`), named after the first: `size-adjust` holds for a whole face, whichever `local()` it finds, so
+ * one face cannot be fitted to Arial and to Roboto. Where a name finds no font, the face does not apply and the next
+ * font in the list is used.
+ */
+const ANDROID_FIT: typeof SYSTEM_FIT = {
+  'sans-serif': [
+    { local: ['Roboto', 'Roboto Regular', 'Roboto-Regular'], avg: 0.44102 },
+    { local: ['Roboto Bold', 'Roboto-Bold'], avg: 0.44694 },
+    { local: ['Roboto Italic', 'Roboto-Italic'], avg: 0.42869 },
+    { local: ['Roboto Bold Italic', 'Roboto-BoldItalic'], avg: 0.43441 },
+  ],
+  'serif': [
+    { local: ['Noto Serif', 'Noto Serif Regular', 'NotoSerif', 'NotoSerif-Regular'], avg: 0.47685 },
+    { local: ['Noto Serif Bold', 'NotoSerif-Bold'], avg: 0.50592 },
+    { local: ['Noto Serif Italic', 'NotoSerif-Italic'], avg: 0.46277 },
+    { local: ['Noto Serif Bold Italic', 'NotoSerif-BoldItalic'], avg: 0.51047 },
+  ],
+};
+
 /** the family of a web font's fitted fallback faces */
 export const fallbackFamily = (family: string) => `${family} Fallback`;
+/** the family of those made of Android's fonts */
+export const androidFamily = (family: string) => `${fallbackFamily(family)} Android`;
+/** both, as a font list names them */
+const fallbackList = (family: string) => `${JSON.stringify(fallbackFamily(family))},${JSON.stringify(androidFamily(family))}`;
 
 /**
  * Builds (docs/first-paint.md#fonts-after-the-load): a fallback face for each deferred face of Latin text, of the
  * face's weight and style, in a family of its own (`fallbackFamily`: `Inter Fallback`), made of a system font
- * (`local()`) fitted to the web font's metrics: the text that paints before the font arrives takes the lines and
+ * (`local()`) fitted to the web font's metrics, and one of Android's in a second family (`androidFamily`): the text that paints before the font arrives takes the lines and
  * nearly the width it will have, so the swap moves little. `withFallbackFamilies` names the family after the web
  * font's in the stylesheets' font lists: the text is in it until the web font's face has loaded, and where it
  * never loads. (A face of the web font's own family would do in Chromium and WebKit, which use a family's loaded
@@ -420,17 +444,20 @@ export async function fallbackFaces(faces: string[], css: string, listed: (famil
     const m = await metrics(url).catch(() => null);
     if (!m || !m.avg) continue;
     const w = /^\d+$/.test(weight) ? Number(weight) : /^bold$/i.test(weight) ? 700 : 400;
-    const sys = SYSTEM_FIT[g][(w >= 600 ? 1 : 0) + (style.startsWith('normal') ? 0 : 2)]!, adjust = m.avg / sys.avg;
+    const at = (w >= 600 ? 1 : 0) + (style.startsWith('normal') ? 0 : 2);
     families.add(family);
-    out.push(`@font-face{font-family:${JSON.stringify(fallbackFamily(family))};font-style:${style};font-weight:${weight};src:${sys.local.map((l) => `local(${JSON.stringify(l)})`).join(',')};size-adjust:${pct(adjust)};ascent-override:${pct(m.ascent / adjust)};descent-override:${pct(m.descent / adjust)};line-gap-override:${pct(m.lineGap / adjust)}}`);
+    for (const [name, sys] of [[fallbackFamily(family), SYSTEM_FIT[g][at]!], [androidFamily(family), ANDROID_FIT[g][at]!]] as const) {
+      const adjust = m.avg / sys.avg;
+      out.push(`@font-face{font-family:${JSON.stringify(name)};font-style:${style};font-weight:${weight};src:${sys.local.map((l) => `local(${JSON.stringify(l)})`).join(',')};size-adjust:${pct(adjust)};ascent-override:${pct(m.ascent / adjust)};descent-override:${pct(m.descent / adjust)};line-gap-override:${pct(m.lineGap / adjust)}}`);
+    }
   }
   return { css: out.join(''), families: [...families] };
 }
 
 /**
- * Builds: a stylesheet with each of `families`' fitted fallback family (`fallbackFamily`) named right after it
+ * Builds: a stylesheet with each of `families`' fitted fallback families (`fallbackFamily`, `androidFamily`) named right after it
  * wherever a `font-family` or `font` declaration, or a custom property's value, lists the family (quoted or not,
- * any case): `font-family: Inter, sans-serif` becomes `font-family: Inter, "Inter Fallback", sans-serif`.
+ * any case): `font-family: Inter, sans-serif` becomes `font-family: Inter, "Inter Fallback", "Inter Fallback Android", sans-serif`.
  * `@font-face` rules, and a list that names the fallback already, are left as they are.
  */
 export function withFallbackFamilies(css: string, families: string[]): string {
@@ -445,7 +472,7 @@ export function withFallbackFamilies(css: string, families: string[]): string {
       const fam = by.get(unquote(bare.trim()).toLowerCase()) ?? (name.toLowerCase() == 'font' && i == 0 ? [...by].find(([k]) => new RegExp(`\\d[\\w%.]*(?:\\/[\\w%.]+)?\\s+["']?${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']?\\s*$`, 'i').test(bare))?.[1] : undefined);
       if (!fam) return item;
       changed = true;
-      return `${bare},${JSON.stringify(fallbackFamily(fam))}${imp}`;
+      return `${bare},${fallbackList(fam)}${imp}`;
     });
     return changed ? `${pre}${name}${colon}${items.join(',')}` : m;
   });

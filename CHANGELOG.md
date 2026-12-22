@@ -59,6 +59,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- On Android, text moved when its web font arrived: the fitted fallback was made only of Arial or Times New Roman, which
+  Android does not have. A second fallback family (`Inter Fallback Android`), made of Roboto or Noto Serif, now follows
+  the first in the font lists. Nothing to do
+  ([fonts after the load](docs/first-paint.md#fonts-after-the-load)).
+
 - In an app whose `package.json` has `sideEffects: false`, or a list that does not name them, a build silently dropped
   `src/sinter.config` and `src/sinter.early`, and with them the app's request middleware. Both now always run; the list
   need not name them.
