@@ -390,13 +390,13 @@ const elsewhere = (s: SwapState, page: SwapPage | undefined) => { const l = know
 const asked = new Set<string>();
 
 /** Requests the files of `page` (module preloads: fetched and parsed, not run; stylesheets), each once per document. */
-async function files(s: SwapState, page: SwapPage | undefined) {
+async function files(s: SwapState, page: SwapPage | undefined, fetchPriority: 'auto' | 'low' = 'auto') {
   const l = await list(), nonce = document.querySelector<HTMLMetaElement>('meta[name=csp-nonce]')?.content;
   for (const i of l?.p[s.list.indexOf(page!)] ?? []) {
     const href = new URL(l!.f[i]!, l!.at).href, css = /\.css$/.test(href);
     if (asked.has(href) || (css && [...document.styleSheets].some((x) => x.href == href))) continue;
     asked.add(href);
-    const x = Object.assign(document.createElement('link'), css ? { rel: 'preload', as: 'style', crossOrigin: '' } : { rel: 'modulepreload' }, { href, ...(nonce ? { nonce } : {}) });
+    const x = Object.assign(document.createElement('link'), css ? { rel: 'preload', as: 'style', crossOrigin: '' } : { rel: 'modulepreload' }, { href, fetchPriority, ...(nonce ? { nonce } : {}) });
     // (the head is left as it was)
     x.onload = () => x.remove();
     x.onerror = () => { asked.delete(href); x.remove(); };
@@ -413,19 +413,58 @@ export function intent(s: SwapState, e: Event) {
   if (over) press ? go(s, over, true) : timer = setTimeout(go, HOVER, s, over, e.type == 'pointerdown');
 }
 
-/** `down`: the link is pressed, so the click is a moment away: the page is read, and its code run, while the finger is down */
-function go(s: SwapState, a: Element, down?: boolean) {
-  if (leaving()) return;
+/** whether something may be requested for a next page now */
+function able(s: SwapState) {
   const net = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   // (a swap under way has the connection; a page with nothing to run loads the next one)
-  if (net?.saveData || /2g/.test(net?.effectiveType ?? '') || s.bare || !free(s)) return;
+  return !leaving() && !net?.saveData && !/2g/.test(net?.effectiveType ?? '') && !s.bare && free(s);
+}
+
+/** the page `a` leads to by a swap, unless nothing of it is to be fetched before the click: its URL (no fragment) and its place in the list */
+function leads(s: SwapState, a: Element) {
   // (`nofollow`: as the Speculation Rules leave it out)
   if (a.matches('[download],[target]:not([target=_self]),[rel~=external],[rel~=nofollow],[data-sn-swap=off]')) return;
   let u: URL;
   try { u = new URL(a.getAttribute('href')!, document.baseURI); } catch { return; }
   u.hash = '';
   const page = u.origin == location.origin && u.pathname != s.shown ? pageAt(s.list, u.pathname) : undefined;
-  if (!page || page.o) return;
+  return page && !page.o ? { u, page } : undefined;
+}
+
+let near: ReturnType<typeof setTimeout> | undefined;
+/**
+ * The files (not the HTML, not the data) of the pages that links on the screen lead to, at low priority, once the page
+ * shown is done: a large one (an article's markdown parser) is not there yet when a click follows the pointer. Each
+ * once per document. Called a while after the first page's `load` (swap.ts, unless nothing is fetched before the click), and
+ * by itself after each swap; `tries`: how often it still looks again for links a page renders from data on its way.
+ */
+export function around(s: SwapState, tries = 10) {
+  clearTimeout(near);
+  near = setTimeout(async () => {
+    if (!able(s) || !await list()) return;
+    const seen = new Set<SwapPage>();
+    try {
+      const app = instance(document);
+      if (tries && app.ir.resources.some((r) => app.resource(r.name).meta.loading)) return around(s, tries - 1);
+    } catch { /* not mounted: the links its HTML has */ }
+    for (const a of document.querySelectorAll('a[href]')) {
+      const page = leads(s, a)?.page;
+      if (!page || seen.has(page)) continue;
+      const b = a.getBoundingClientRect();
+      if (!b.width || b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth) continue;
+      seen.add(page);
+      void files(s, page, 'low');
+    }
+  }, LOOK);
+}
+/** how long after the page is there, and between looks */
+const LOOK = 500;
+
+/** `down`: the link is pressed, so the click is a moment away: the page is read, and its code run, while the finger is down */
+function go(s: SwapState, a: Element, down?: boolean) {
+  const to = able(s) && leads(s, a);
+  if (!to) return;
+  const { u, page } = to;
   // (for a load too: they are in the browser's cache then)
   void files(s, page);
   if (elsewhere(s, page)) return;
@@ -663,6 +702,7 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
     try { app = await booted; } catch { failed = true; }
     if (failed || (page.boot && !app)) { if (i.kind == 'traverse') back(); location.reload(); return; }
     document.dispatchEvent(new CustomEvent('sn-page', { detail: { from: i.from, to: final.href, kind: i.kind } }));
+    if (near) around(s);
     // the next page has taken over the streams it declares (its sse feature, in a microtask of the mount), and
     // what `sn-page` listens to is listening: the rest closes, the events held meanwhile are replayed
     if (streams) setTimeout(streams, 0);

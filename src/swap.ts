@@ -91,7 +91,8 @@ function state(list: SwapPage[], ahead: boolean): SwapState {
     if (s.bare && e.canIntercept && e.navigationType == 'traverse') e.intercept({ async handler() { back(); location.reload(); } });
   });
   // the rest, once the page is done loading: nothing of the page waits behind it; or sooner, at the first sign of a link
-  const idle = () => setTimeout(() => rest().catch(() => {}), IDLE);
+  // (then the files of the pages its links lead to)
+  const idle = () => setTimeout(() => rest().then((m) => { if (ahead) m.around(s); }).catch(() => {}), IDLE);
   document.readyState == 'complete' ? idle() : addEventListener('load', idle, { once: true });
   if (ahead) for (const t of ['pointerover', 'pointerdown', 'pointercancel', 'focusin']) document.addEventListener(t, (e) => { rest().then((m) => m.intent(s, e)).catch(() => {}); }, { passive: true });
   // per-page app code listens for `sn-page`: after each mount, the first one included
