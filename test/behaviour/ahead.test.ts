@@ -215,6 +215,47 @@ test('HTML fetched before a write is not used; nor for another page', async () =
   expect(got.slice(2)).toEqual(['/a/one', '/a/two']);
 });
 
+test('the pressed link\'s page is read before the click, once, and again if that failed; a hover reads nothing', async () => {
+  const got = html(), s = state(), read = vi.spyOn(DOMParser.prototype, 'parseFromString');
+  try {
+    await (async () => { intent(s, { type: 'pointerover', target: document.querySelector('a') } as unknown as Event); await new Promise((r) => setTimeout(r, HOVER + 20)); })();
+    expect([got.length, read.mock.calls.length]).toEqual([1, 0]);
+    press(s, 'a');
+    await settle();
+    expect(read).toHaveBeenCalledTimes(1);
+    press(s, 'a');
+    expect(typeof await prepare(s, '/a/one')).toBe('function');
+    expect([got.length, read.mock.calls.length]).toEqual([1, 1]);
+    // what was read before a write is not shown
+    press(s, 'a');
+    await settle();
+    await app!.req.send('/api/x', { method: 'POST' });
+    await prepare(s, '/a/one');
+    expect([got.length, read.mock.calls.length]).toEqual([3, 3]);
+    // it could not be read as the link was pressed: once more at the click
+    read.mockImplementationOnce(() => { throw Error('no'); });
+    press(s, 'a');
+    await settle();
+    expect(typeof await prepare(s, '/a/one')).toBe('function');
+    expect([got.length, read.mock.calls.length]).toEqual([4, 5]);
+  } finally { read.mockRestore(); }
+});
+
+test('a press that opens no page here (another button, a modifier key) fetches the HTML, as before, and runs nothing of it', async () => {
+  const got = html(), s = state(), read = vi.spyOn(DOMParser.prototype, 'parseFromString');
+  const down = async (o: object) => { intent(s, { type: 'pointerdown', pointerType: 'mouse', button: 0, target: document.querySelector('a'), ...o } as unknown as Event); await settle(); };
+  try {
+    for (const o of [{ button: 1 }, { button: 2 }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }]) {
+      await down(o);
+      expect([o, s.doc!.plan, read.mock.calls.length]).toEqual([o, undefined, 0]);
+    }
+    expect(got).toEqual(['/a/one']);
+    // the plain press after them reads it
+    await down({});
+    expect([got.length, read.mock.calls.length]).toEqual([1, 1]);
+  } finally { read.mockRestore(); }
+});
+
 test('nothing is fetched ahead for a page out of the list, one that opts out, a link that loads, or a touch that scrolls', async () => {
   const got = html(), s = state();
   document.body.insertAdjacentHTML('beforeend', '<i><a href="/off"></a></i><i><a href="/logout"></a></i><i><a href="/a/3" data-sn-swap="off"></a></i><i><a href="/a/3" target="_blank"></a></i><i><a href="/a/3" download></a></i><i><a href="https://elsewhere.example/a/3"></a></i><i><a href="/?q=1"></a></i><i><a href="/a/3" rel="noopener nofollow"></a></i>');
@@ -271,6 +312,48 @@ test('a page in another language: its files are fetched ahead, its HTML never, a
     expect(got).toEqual(['/assets/pages-x.json', '/a/one']);
   } finally {
     document.documentElement.removeAttribute('lang');
+    for (const x of document.head.querySelectorAll('link')) x.remove();
+  }
+});
+
+test('the files of the pages that links on the screen lead to are fetched once the page is idle: at low priority, each once', async () => {
+  document.head.insertAdjacentHTML('beforeend', '<link data-sn-pages href="/assets/pages-x.json">');
+  const got: string[] = [], net = { saveData: true };
+  vi.stubGlobal('fetch', async (u: string | URL) => {
+    got.push(new URL(u, ORIGIN).pathname);
+    return new Response(JSON.stringify({ f: ['a.js', 'off.js', 'far.js', 'a.css'], p: [[], [0, 3], [1], [2]] }));
+  });
+  Object.defineProperty(navigator, 'connection', { value: net, configurable: true });
+  vi.resetModules();
+  document.body.insertAdjacentHTML('beforeend', '<i><a href="/off">off</a><a href="/far">far</a></i>');
+  // (happy-dom lays nothing out: every link is on the screen, but the one to /far)
+  const box = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const top = this.getAttribute('href') == '/far' ? innerHeight + 1 : 10;
+    return { width: 50, top, bottom: top + 10, left: 0, right: 50 } as DOMRect;
+  });
+  const links = () => [...document.head.querySelectorAll<HTMLLinkElement>('link:not([data-sn-pages])')].map((x) => [x.rel, x.href.slice(ORIGIN.length), x.fetchPriority ?? x.getAttribute('fetchpriority')]);
+  const look = () => new Promise((r) => setTimeout(r, 560));
+  try {
+    const run = await import('../../src/swap-run.js'), s = state();
+    s.list.push({ m: ['/far'] });
+    run.around(s);
+    await look();
+    expect(links()).toEqual([]);
+    net.saveData = false;
+    run.around(s);
+    await look();
+    const all = [['modulepreload', '/assets/a.js', 'low'], ['preload', '/assets/a.css', 'low']];
+    expect(links()).toEqual(all);
+    // no HTML, no data; and nothing twice, on hover or by the next look
+    run.around(s);
+    run.intent(s, { type: 'pointerover', target: document.querySelector('a') } as unknown as Event);
+    await look();
+    expect(links()).toEqual(all);
+    expect(got).toEqual(['/assets/pages-x.json', '/a/one']);
+    expect(sent).toEqual([]);
+  } finally {
+    box.mockRestore();
+    delete (navigator as { connection?: unknown }).connection;
     for (const x of document.head.querySelectorAll('link')) x.remove();
   }
 });

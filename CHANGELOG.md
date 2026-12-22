@@ -95,6 +95,13 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   of 650 ms (hovering for 200 ms first). So the server sees a `GET` for pages that are then not opened:
   a page whose `GET` has an effect opts out with `<html data-sn-prefetch="off">`, an app with
   `sinter({ prefetch: { html: false } })`.
+- [Swaps](docs/navigation.md#before-the-click) show the next page sooner: in the RealWorld example (the CPU slowed 4×,
+  150 ms), the article about 200 ms after the click instead of 410 ms. The scripts and stylesheets of the pages that
+  links on the screen lead to are preloaded once the page is idle (about 34 kB there in all, each file once; no HTML and
+  no data), and a pressed link's page is read, and its modules run, before the click. `sinter({ prefetch: { html: false } })`,
+  `<html data-sn-prefetch="off">` on a page, `saveData` and 2g turn both off.
+- A list ordered by a UTC timestamp (`order="-createdAt"`) sorts without an `Intl.Collator`, whose first one costs about
+  30 ms on a slow phone.
 - The early script builds no `Intl` formatter for a date style on a page in one language (above). The first formatter
   a document builds costs the browser about 10 ms, about 40 ms on a CPU slowed 4×, and it was spent before the first
   paint: on the RealWorld example with embedded data, the script that runs before the first paint went from 67 to

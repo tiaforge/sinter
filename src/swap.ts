@@ -8,6 +8,7 @@
 // Navigation API, or one without `sourceElement` (Chromium 102 to 134, links.ts), it does nothing: every navigation
 // stays a page load.
 import { INFO, RANK, api, ask, asked, chain } from './links.js';
+import type { Plan } from './swap-run.js';
 import type { App, Feature, Intent } from './runtime/app.js';
 import { segments, segsMatch } from './runtime/url.js';
 
@@ -39,8 +40,8 @@ export interface SwapState {
   held?: { to: string; c: AbortController; p: Promise<Prepared> };
   /** a page with nothing to run is shown (swapped in, no app mounted): Back and Forward load their entry */
   bare?: boolean;
-  /** the HTML of a page a link is about to lead to: its URL (no fragment), when, the writes before it, what aborts it */
-  doc?: { u: string; t: number; w: number; c: AbortController; p: Promise<[Response, string]> };
+  /** the HTML of a page a link is about to lead to: its URL (no fragment), when, the writes before it, what aborts it; once the link is pressed, the page read (`plan`) */
+  doc?: { u: string; t: number; w: number; c: AbortController; p: Promise<[Response, string]>; plan?: Promise<Plan | false | null> };
 }
 
 /** what the stub reads of a `navigate` event */
@@ -90,7 +91,8 @@ function state(list: SwapPage[], ahead: boolean): SwapState {
     if (s.bare && e.canIntercept && e.navigationType == 'traverse') e.intercept({ async handler() { back(); location.reload(); } });
   });
   // the rest, once the page is done loading: nothing of the page waits behind it; or sooner, at the first sign of a link
-  const idle = () => setTimeout(() => rest().catch(() => {}), IDLE);
+  // (then the files of the pages its links lead to)
+  const idle = () => setTimeout(() => rest().then((m) => { if (ahead) m.around(s); }).catch(() => {}), IDLE);
   document.readyState == 'complete' ? idle() : addEventListener('load', idle, { once: true });
   if (ahead) for (const t of ['pointerover', 'pointerdown', 'pointercancel', 'focusin']) document.addEventListener(t, (e) => { rest().then((m) => m.intent(s, e)).catch(() => {}); }, { passive: true });
   // per-page app code listens for `sn-page`: after each mount, the first one included

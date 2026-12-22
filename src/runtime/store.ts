@@ -102,9 +102,11 @@ import * as F from './flags.js';
 
 const NONE: readonly never[] = Object.freeze([]);
 
-/** One collator per locale: constructing one is costly in some engines. */
+/** One collator per locale: constructing one is costly in some engines (Chromium, the first: about 30 ms on a slow phone). */
 const collators = new Map<string, Intl.Collator>();
 const collator = (l = '') => collators.get(l) ?? (collators.set(l, new Intl.Collator(l || undefined, { numeric: true })), collators.get(l)!);
+/** a UTC timestamp or a date as JSON has it: two of one length sort by their characters in every locale, which needs no collator */
+const DATE = /^\d{4}-\d\d-\d\d(T\d\d:\d\d:\d\d(\.\d+)?Z)?$/;
 
 export function createResource<T extends object = any>(name: string, o: ResourceOptions): Resource<T> {
   const meta: Meta = { loading: false, error: null, loadedAt: null, total: null, live: null };
@@ -156,7 +158,7 @@ export function createResource<T extends object = any>(name: string, o: Resource
     if (!F.ORDER || !field) return 0;
     const x = a[field], y = b[field];
     if (x == null || y == null) return +(x == null) - +(y == null);
-    return dir * (typeof x == 'string' && typeof y == 'string' ? collator(sortedFor).compare(x, y) : +(x > y) - +(x < y));
+    return dir * (typeof x == 'string' && typeof y == 'string' && !(x.length == y.length && DATE.test(x) && DATE.test(y)) ? collator(sortedFor).compare(x, y) : +(x > y) - +(x < y));
   };
 
   /** A sorted copy of `list` without the `drop` items and with the `add` items (each with its arrival number). */
