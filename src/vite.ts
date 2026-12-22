@@ -614,7 +614,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
                 const s = scanLazy(src, id, lazyPkgs, true);
                 if (s.drop?.length) return { code: rewriteLazy(fmt?.code ?? src, { ...s, lazy: [] }), map: null };
               }
-              return fmt ?? null;
+              return forEffect(id) ? { ...fmt, moduleSideEffects: true } : fmt ?? null;
             },
           }],
           build: {
@@ -900,6 +900,14 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   };
   /** the app's early module (`src/sinter.early.ts`), which the shared head script runs */
   let appEarly: string | null = null;
+  /**
+   * the config or early module, which the build imports for what it does as it runs: a `sideEffects` list in the app's
+   * package.json that does not name it would let the bundler drop it, its request middleware with it
+   */
+  const forEffect = (id: string) => {
+    const f = id.replace(/[?#].*$/, '');
+    return /[\\/]sinter\.(config|early)\.[cm]?[jt]sx?$/.test(f) && [proj().config, proj().early].some((x) => !!x && sameFile(f, resolve(root, x.slice(1))));
+  };
   const budget = earlyBudget;
   /**
    * build: each script's gzip size, by its text, for the per-page log lines: the chunks pages share (and on a blog every
@@ -2684,7 +2692,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       if (!id.includes('/node_modules/') && !sinterFile(id) && /\.[cm]?[jt]sx?(\?|$)/.test(id)) { const gone = retiredExport(code); if (gone) this.error(`${relative(root, id.replace(/[?#].*$/, ''))}: ${gone}`); }
       // (an app module that calls a message that is not plain text gets the formatter: `withFormatter`)
       const f = await collect(this, code, id);
-      return lazyTransform(this, f?.code ?? code, id) ?? f ?? null;
+      const r = lazyTransform(this, f?.code ?? code, id) ?? f ?? null;
+      return !dev && forEffect(id) ? { ...r, moduleSideEffects: true } : r;
     },
 
     resolveId(id, importer) {

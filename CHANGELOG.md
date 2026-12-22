@@ -58,6 +58,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- In an app whose `package.json` has `sideEffects: false`, or a list that does not name them, a build silently dropped
+  `src/sinter.config` and `src/sinter.early`, and with them the app's request middleware. Both now always run; the list
+  need not name them.
+
 - An expression too complex for markup (`SN507`) in a list or component the build expands made it compile every row
   separately, many times slower on a long list, and report the warning once per row. The build is now as fast as
   without the warning, and reports it once per place ([complexity limits](docs/expressions.md#complexity-limits-sn507)).
