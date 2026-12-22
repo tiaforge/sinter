@@ -410,10 +410,11 @@ export function intent(s: SwapState, e: Event) {
   if (a == over && !press && e.type != 'pointercancel') return;
   clearTimeout(timer);
   over = e.type == 'pointercancel' ? null : a;
-  if (over) press ? go(s, over) : timer = setTimeout(go, HOVER, s, over);
+  if (over) press ? go(s, over, true) : timer = setTimeout(go, HOVER, s, over, e.type == 'pointerdown');
 }
 
-function go(s: SwapState, a: Element) {
+/** `down`: the link is pressed, so the click is a moment away: the page is read, and its code run, while the finger is down */
+function go(s: SwapState, a: Element, down?: boolean) {
   if (leaving()) return;
   const net = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   // (a swap under way has the connection; a page with nothing to run loads the next one)
@@ -428,46 +429,29 @@ function go(s: SwapState, a: Element) {
   // (for a load too: they are in the browser's cache then)
   void files(s, page);
   if (elsewhere(s, page)) return;
-  if (s.doc?.u == u.href && Date.now() - s.doc.t < AGE && s.doc.w == writes()) return;
-  s.doc?.c.abort();
-  aim(u.href);
-  const c = (doc = new AbortController()), p = html(u.href, c.signal), d = (s.doc = { u: u.href, t: Date.now(), w: writes(), c, p });
-  // (failed: the swap asks again)
-  p.catch(() => { if (s.doc === d) s.doc = undefined; });
+  let d = s.doc;
+  if (d?.u != u.href || Date.now() - d.t >= AGE || d.w != writes()) {
+    d?.c.abort();
+    aim(u.href);
+    const c = (doc = new AbortController()), p = html(u.href, c.signal), mine = (d = s.doc = { u: u.href, t: Date.now(), w: writes(), c, p });
+    // (failed: the swap asks again)
+    p.catch(() => { if (s.doc === mine) s.doc = undefined; });
+  }
+  if (down) d.plan ??= plan(s, u, d.p, d.c).catch(() => false);
 }
 
-/** fetch, plan, prepare (§5): the commit, which needs no network, or false (a load instead) or null (aborted) */
-export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Promise<Prepared> {
-  const url = new URL(i.to);
-  // aborted while the swap's code loaded: nothing to do
-  if (signal?.aborted) return null;
-  s.busy?.abort();
-  const c = (s.busy = new AbortController()), no = () => (c.signal.aborted ? null : false);
-  signal?.addEventListener('abort', () => c.abort());
-  // fetch: the page's files, and its HTML, unless it is there or on its way (`intent`), with no write since
-  const listed = pageAt(s.list, url.pathname);
-  if (elsewhere(s, listed)) return false;
-  void files(s, listed);
-  const to = url.href.split('#')[0]!, d = s.doc;
-  s.doc = undefined;
+/** a page read and its code run, not mounted: all a swap needs of it that changes nothing of the page shown */
+export interface Plan { final: URL; doc: Document; page: PageModule; foreign: HTMLScriptElement[] }
+
+/** plan (§5): the page whose HTML is `p` (at `url`), parsed, its modules run; false: a load instead; null: aborted */
+async function plan(s: SwapState, url: URL, p: Promise<[Response, string]>, c: AbortController): Promise<Plan | false | null> {
+  const no = () => (c.signal.aborted ? null : false);
   let res: Response, text: string;
-  try {
-    if (d?.u == to && Date.now() - d.t < AGE && d.w == writes()) {
-      c.signal.addEventListener('abort', () => d.c.abort());
-      [res, text] = await d.p;
-    } else {
-      d?.c.abort();
-      // the next page's data is as old as its HTML: the streams note which events reach the page shown from now on
-      aim(to);
-      [res, text] = await html(to, c.signal);
-    }
-  } catch { return no(); }
+  try { [res, text] = await p; } catch { return no(); }
   if (c.signal.aborted) return null;
-  // a response's URL has no fragment: the link's stays
   const final = new URL(res.url || url.href);
-  if (!final.hash) final.hash = url.hash;
   if (!res.ok || final.origin != location.origin || !/^text\/html\b/.test(res.headers.get('content-type') ?? '')) return false;
-  // plan: declarative shadow DOM attached where the parser can (Chromium's drops comments, sinter's anchors,
+  // declarative shadow DOM attached where the parser can (Chromium's drops comments, sinter's anchors,
   // unless it is given a configuration: e2e/permanent/navigation-api/parse.cjs); `<noscript>` would be live
   // (the parse runs without scripting)
   // under a nonce policy, the page's own nonce (its `<meta name="csp-nonce">`) becomes the document's before the
@@ -523,7 +507,39 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
   } catch { return no(); }
   // (the preloads go once the page module has loaded: what it needs of them it has; the head is left as it was)
   finally { g[SWAPPING]--; for (const l of pre) l.remove(); }
-  if (!page || c.signal.aborted) return no();
+  return page && !c.signal.aborted ? { final, doc, page, foreign } : no();
+}
+
+/** fetch, plan, prepare (§5): the commit, which needs no network, or false (a load instead) or null (aborted) */
+export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Promise<Prepared> {
+  const url = new URL(i.to);
+  // aborted while the swap's code loaded: nothing to do
+  if (signal?.aborted) return null;
+  s.busy?.abort();
+  const c = (s.busy = new AbortController());
+  signal?.addEventListener('abort', () => c.abort());
+  // fetch: the page's files, and its HTML, unless it is there or on its way (`intent`), with no write since
+  const listed = pageAt(s.list, url.pathname);
+  if (elsewhere(s, listed)) return false;
+  void files(s, listed);
+  const to = url.href.split('#')[0]!, d = s.doc;
+  s.doc = undefined;
+  let next: Plan | false | null;
+  if (d?.u == to && Date.now() - d.t < AGE && d.w == writes()) {
+    c.signal.addEventListener('abort', () => d.c.abort());
+    // (read once the link was pressed; that failed: once more)
+    next = await d.plan || await plan(s, url, d.p, c);
+  } else {
+    d?.c.abort();
+    // the next page's data is as old as its HTML: the streams note which events reach the page shown from now on
+    aim(to);
+    next = await plan(s, url, html(to, c.signal), c);
+  }
+  if (c.signal.aborted) return null;
+  if (!next) return next;
+  const { final, doc, page, foreign } = next;
+  // a response's URL has no fragment: the link's stays
+  if (!final.hash) final.hash = url.hash;
   const kept = pairs(document, doc, s.kept, page.kept);
   if (!kept) return false;
   // prepare: the head's new stylesheets loaded
@@ -584,7 +600,7 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
       for (const last of [false, true]) for (const n of out) if (n.contains(f) == last) n.remove();
       body.append(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
       for (const [o, n] of kept) keepAt(o, n);
-      for (const n of was) if (!stay.has(n)) (n as ChildNode).remove();
+      for (const n of was) if (!stay.has(n)) n.remove();
       s.shown = final.pathname;
       s.kept = page!.kept;
       // the top, as after a load, or the entry's position; then a link's `#hash` target, if the page has it
