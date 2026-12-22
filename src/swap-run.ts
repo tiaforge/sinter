@@ -361,6 +361,29 @@ export function give(app: App | undefined, to: string) {
   hand({ d, s });
 }
 
+/**
+ * The page's HTML parsed, by the page's Trusted Types where it has them (`require-trusted-types-for 'script'`): the policy
+ * `sinter`, made once per document, is given nothing but a page of the app's own origin that a swap fetched
+ * (docs/security.md#csp-and-trusted-types). Declarative shadow DOM is attached where the parser can (Chromium's drops
+ * comments, sinter's anchors, unless it is given a configuration: e2e/permanent/navigation-api/parse.cjs)
+ */
+type Policy = { createHTML(h: string): string };
+let policy: Policy | null | undefined;
+const parse = (h: string): Document => {
+  const P = Document as unknown as { parseHTMLUnsafe?: (h: string, o: object) => Document }, html = policy ? policy.createHTML(h) : h;
+  return P.parseHTMLUnsafe ? P.parseHTMLUnsafe(html, { sanitizer: {} }) : new DOMParser().parseFromString(html, 'text/html');
+};
+let can: boolean | undefined;
+/** whether a page can be parsed here: not where Trusted Types are required and the policy is refused (`trusted-types` without its name): pages are loaded then, and their HTML is not fetched for a swap */
+const parses = () => {
+  if (can !== undefined) return can;
+  const tt = (globalThis as { trustedTypes?: { createPolicy(n: string, p: Policy): Policy } }).trustedTypes;
+  try { policy = tt?.createPolicy('sinter', { createHTML: (h) => h }); } catch { policy = null; }
+  // (refused: the names may be limited where the types are not required)
+  if (policy === null) try { parse(''); } catch { return (can = false); }
+  return (can = true);
+};
+
 /** the page's HTML, the request a load sends */
 const html = (u: string, signal: AbortSignal) => fetch(u, { headers: { accept: 'text/html' }, signal, credentials: 'same-origin' }).then(async (r): Promise<[Response, string]> => [r, await r.text()]);
 
@@ -469,7 +492,7 @@ function go(s: SwapState, a: Element, down?: boolean) {
   const { u, page } = to;
   // (for a load too: they are in the browser's cache then)
   void files(s, page);
-  if (elsewhere(s, page)) return;
+  if (elsewhere(s, page) || !parses()) return;
   let d = s.doc;
   if (d?.u != u.href || Date.now() - d.t >= AGE || d.w != writes()) {
     d?.c.abort();
@@ -482,7 +505,7 @@ function go(s: SwapState, a: Element, down?: boolean) {
 }
 
 /** a page read and its code run, not mounted: all a swap needs of it that changes nothing of the page shown */
-export interface Plan { final: URL; doc: Document; page: PageModule; foreign: HTMLScriptElement[] }
+export interface Plan { final: URL; doc: Document; page: PageModule; foreign: Array<[HTMLScriptElement, HTMLScriptElement]> }
 
 /** plan (§5): the page whose HTML is `p` (at `url`), parsed, its modules run; false: a load instead; null: aborted */
 async function plan(s: SwapState, url: URL, p: Promise<[Response, string]>, c: AbortController): Promise<Plan | false | null> {
@@ -492,9 +515,7 @@ async function plan(s: SwapState, url: URL, p: Promise<[Response, string]>, c: A
   if (c.signal.aborted) return null;
   const final = new URL(res.url || url.href);
   if (!res.ok || final.origin != location.origin || !/^text\/html\b/.test(res.headers.get('content-type') ?? '')) return false;
-  // declarative shadow DOM attached where the parser can (Chromium's drops comments, sinter's anchors,
-  // unless it is given a configuration: e2e/permanent/navigation-api/parse.cjs); `<noscript>` would be live
-  // (the parse runs without scripting)
+  // `<noscript>` would be live (the parse runs without scripting)
   // under a nonce policy, the page's own nonce (its `<meta name="csp-nonce">`) becomes the document's before the
   // parse: what carries it is the server's, trusted as a load of the page would trust it; anything else (an
   // injected `nonce="guess"`) keeps its own and stays blocked, as on a load. Chromium also reports the parsed
@@ -508,8 +529,7 @@ async function plan(s: SwapState, url: URL, p: Promise<[Response, string]>, c: A
   if (nonce && theirs) text = text.replace(/(<(?:style|script|link)\b[^>]*?\snonce=)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (m, a: string, d?: string, q?: string, b?: string) => ((d ?? q ?? b) == theirs ? `${a}"${nonce.replace(/"/g, '&quot;')}"` : m));
   /** a script the swap may run: under a nonce policy, one the server gave the page's nonce */
   const trusted = (el: Element) => !nonce || el.getAttribute('nonce') == nonce;
-  const P = Document as unknown as { parseHTMLUnsafe?: (h: string, o: object) => Document };
-  const doc = P.parseHTMLUnsafe ? P.parseHTMLUnsafe(text, { sanitizer: {} }) : new DOMParser().parseFromString(text, 'text/html');
+  const doc = parse(text);
   if (doc.body.hasAttribute('data-sn-failed') || doc.documentElement.getAttribute('data-sn-swap') == 'off') return false;
   fonts(doc, final, s);
   for (const n of doc.querySelectorAll('noscript')) n.remove();
@@ -522,14 +542,19 @@ async function plan(s: SwapState, url: URL, p: Promise<[Response, string]>, c: A
   const pre: Element[] = [];
   // another origin's module scripts (analytics, a widget, what a CDN injects): not the app's, so the swap neither
   // waits for them nor fails with them (blocked by an extension, offline); they run after the commit as a load runs
-  // them, through elements, with their `integrity` and `crossorigin` (an `import()` would ignore both)
-  const foreign: HTMLScriptElement[] = [];
+  // them, through elements, with their `integrity` and `crossorigin` (an `import()` would ignore both). The elements are
+  // made here: where Trusted Types are required none can be, and the page is loaded
+  const foreign: Array<[HTMLScriptElement, HTMLScriptElement]> = [];
   try {
     const urls: string[] = [];
     for (const x of [...doc.querySelectorAll<HTMLScriptElement>('script[type=module][src]')].filter(trusted)) {
       const u = new URL(x.getAttribute('src')!, final);
-      if (u.origin == final.origin) urls.push(u.href);
-      else foreign.push(x);
+      if (u.origin == final.origin) { urls.push(u.href); continue; }
+      const live = document.createElement('script');
+      for (const a of x.attributes) live.setAttribute(a.name, a.name == 'src' ? u.href : a.value);
+      // (the nonce is not always copied with the attribute: as for the stylesheets in `heads`)
+      if (x.nonce) live.nonce = x.nonce;
+      foreign.push([x, live]);
     }
     // a helper module the page shares with its early file, which a swap does not run: the page module waits for the
     // module's own copy, so it loads beside it (docs/first-paint.md#own-copies); the page module reports a failure.
@@ -561,7 +586,7 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
   signal?.addEventListener('abort', () => c.abort());
   // fetch: the page's files, and its HTML, unless it is there or on its way (`intent`), with no write since
   const listed = pageAt(s.list, url.pathname);
-  if (elsewhere(s, listed)) return false;
+  if (elsewhere(s, listed) || !parses()) return false;
   void files(s, listed);
   const to = url.href.split('#')[0]!, d = s.doc;
   s.doc = undefined;
@@ -665,13 +690,7 @@ export async function prepare(s: SwapState, i: Intent, signal?: AbortSignal): Pr
       (globalThis as any)[Symbol.for('sinter.traverse')] = i.kind == 'traverse';
       booted = page!.boot?.();
       // each run once per document, as the app's modules are (a URL the document already ran does not run again)
-      for (const x of foreign) {
-        const live = document.createElement('script');
-        for (const a of x.attributes) live.setAttribute(a.name, a.name == 'src' ? new URL(a.value, final).href : a.value);
-        // (the nonce is not always copied with the attribute: as for the stylesheets in `heads`)
-        if (x.nonce) live.nonce = x.nonce;
-        x.isConnected ? x.replaceWith(live) : document.head.append(live);
-      }
+      for (const [x, live] of foreign) x.isConnected ? x.replaceWith(live) : document.head.append(live);
       s.bare = !page!.boot;
     };
     type VT = { updateCallbackDone: Promise<void>; ready: Promise<void>; finished: Promise<void> };

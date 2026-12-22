@@ -115,10 +115,15 @@ on sign-in and sign-out. The page-load cache and next-page data entries (in `ses
 
 ## CSP and Trusted Types
 
-Expressions are compiled at build time, so a policy needs no `unsafe-eval`. The core writes no
-HTML, so `require-trusted-types-for 'script'` works without a policy of your own. The e2e
-navigation pages run under `script-src 'self'` and fail on any violation report. No test enforces
-Trusted Types yet.
+Expressions are compiled at build time, so a policy needs no `unsafe-eval`. The core renders without
+parsing HTML, so `require-trusted-types-for 'script'` works without a policy of your own. The e2e
+navigation pages run under `script-src 'self'` and fail on any violation report.
+
+With swaps on, the next page's HTML is parsed, through a Trusted Types policy named `sinter`. It is created once
+per document, when a swap first needs it, and is given only HTML a swap fetched from your own origin. If
+your CSP lists the policies it allows (`trusted-types`), add the name: `trusted-types sinter`. Where the
+name is missing, links load their pages as without swaps, and the browser reports the refused policy. A page
+with another origin's module script is loaded too, since nothing vouches for that script's URL.
 
 What the build adds to the page and how it fits a strict policy:
 
