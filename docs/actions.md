@@ -52,6 +52,12 @@ reloads when the values it reads change.
 An `<a>` with a method attribute does not navigate. A `<button>` inside a form that has its own
 method attribute is its own action, not a submit.
 
+Until the page's script runs, and on a page where it never does, the browser submits a form itself, and by
+default it puts the fields in the URL, a password too. So the build writes `method="post"` on a form with an
+action, or whose `data-sn-on-submit` has `$event.preventDefault()` as a statement of its own
+(`formmethod="post"` on a submit button with its own action): the fields are then in the request's body. A form
+or button with a `method` or an `action` (`formmethod`, `formaction`) of yours stays as you wrote it.
+
 ```html
 <textarea name="draft" data-sn-model="draft" data-sn-put="/api/drafts/{id}" data-sn-body="{ text: draft }"
           data-sn-trigger="input" data-sn-debounce="800" data-sn-concurrency="latest"></textarea>

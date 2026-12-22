@@ -53,6 +53,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- A form sent before the page's script ran, or on a page where it never did, was submitted by the browser with its fields
+  in the URL: `/login?email=…&password=…`. The build now writes `method="post"` on a form with an action or a
+  `data-sn-on-submit` that always prevents the default, and `formmethod="post"` on a submit button with its own action. A
+  `method` or `action` of yours is kept; write `method="get"` where the browser's submit is meant to be a GET
+  ([triggers](docs/actions.md#triggers)).
 - With swaps on and `require-trusted-types-for 'script'`, every link loaded its page: the next page's HTML could not be
   parsed. It now is, through a Trusted Types policy named `sinter`; a CSP with a `trusted-types` list needs that name
   ([security](docs/security.md#csp-and-trusted-types)).

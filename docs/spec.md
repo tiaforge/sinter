@@ -788,6 +788,8 @@ An action is an element with one method attribute; it sends a request when its t
 
 `data-sn-trigger="input"` overrides it; `data-sn-debounce="300"` delays it. A `<button>` inside a form that has its own method attribute is its own action, not a form submit. An `<a>` with a method attribute does not navigate: its default is prevented, like a form's submit.
 
+**The browser's own submit (added 2026-12-22).** Before the page module mounts, or where it never does, a submit is the browser's: a GET of the page's URL with the fields as its query. The compiler writes `method="post"` on a `<form>` whose submit sinter always prevents (an action triggered by `submit`, or a `data-sn-on-submit` without debounce that has `$event.preventDefault()` as a statement of its own), and `formmethod="post"` on a submit button whose click it always prevents, in a form without `method` or `action` (`taken` in src/compiler/bindings.ts). An element with `method` or `action` (`formmethod`, `formaction`, `form`), written or bound with `data-sn-attr`, is left as it is.
+
 ### Request body
 - `data-sn-body` set: its value is sent as JSON.
 - Otherwise, a form is serialized to nested JSON from its named controls:
