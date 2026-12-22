@@ -210,6 +210,22 @@ its defaults, HTTP/2, 1.6 Mbit/s on the path, 150 ms round trip, 4x CPU, cold): 
 where they are. To measure page loads like this, see [bench/realnet](../bench/realnet/README.md): the browser's own
 network throttling hides how a server orders its bytes.
 
+### A page's stylesheets, joined
+
+Each stylesheet blocks the first paint, and Vite writes one for every chunk with CSS a page reaches: Caley's mail page
+had 14. A build joins those a page links one after another, in their order, into one file, `assets/page-<hash>.css`. Where at
+least three in four pages start (or end) with the same stylesheets, these stay apart from the page's others, in a file
+of their own that the browser keeps from page to page. The page's own file is the page's alone: a rule two pages share may be
+in both files. What stays a file of its own:
+
+- a stylesheet that something loaded with `import()` brings, which would otherwise load it a second time;
+- one of another origin, and whatever is on the other side of it or of an inline `<style>`;
+- one with other attributes than its neighbour (`media`, `integrity`);
+- one that starts with `@import`, `@charset` or `@namespace` only starts a new file.
+
+With `build.manifest` the files the manifest names are written too. Measured on Caley's mail page (nginx, HTTP/2, 1.6 Mbit/s,
+150 ms round trip, 4x CPU, cold): first paint 574 → 498 ms, repeat visits unchanged.
+
 ### The packages in one shared chunk
 
 In builds, the modules of packages (`node_modules`, sinter's runtime among them) that several pages import are one

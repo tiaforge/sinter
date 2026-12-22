@@ -98,6 +98,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   or whose rows compare a date with `$now` was left to the page script. In Caley, cold on a slow phone's connection, the
   messages of a mailbox in the URL show about 1,000 ms sooner and the tasks about 400 ms
   ([first paint](docs/first-paint.md#the-draw)).
+- A build joins a page's stylesheets, in their order: one file for those nearly every page starts or ends with, one for the
+  rest (`assets/page-<hash>.css`), instead of one for each chunk with CSS. Caley's mail page links 2 stylesheets instead of 14; its
+  first paint comes about 75 ms sooner, cold on a slow phone's connection
+  ([first paint](docs/first-paint.md#a-pages-stylesheets-joined)).
 - With [swaps](docs/navigation.md#before-the-click) on, the next page is prepared before the click. While the pointer
   rests on a link (or it has focus, or a press starts), its HTML, scripts, stylesheets and data are requested side by
   side; what is missing at the click is requested then. In the RealWorld example, with the CPU slowed 4× on a 150 ms

@@ -33,6 +33,7 @@ import type { Switches } from './compiler/proc.js';
 import { moduleEffect } from './prerender-build.js';
 import { hasCspMeta, movesToDirectory, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
 import { pageFiles, type SwapPage, swapModule } from './swap-build.js';
+import { mergeSheets } from './merge-sheets.js';
 import { filesNamed, pageRoutes, rebaseHtml, redirectHtml, redirectsFile, relocateHtml, type OtherPoint, type PageEntry, type Route } from './page-urls.js';
 import { chain, chooserHtml, hreflangTags, manifestLocales, prefixPaths, segmentOf, type Locales } from './locales.js';
 import { entryChooserPath, listPoints, pointFolder, pointOrigin, pointPrefix, translationKey, type AxisValue, type LanguageUrls, type Point, type Points, type Variant } from './points.js';
@@ -2954,6 +2955,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       patchChunkUrls(bundle);
       // (before the url()s below: the copies are stylesheets of the bundle too)
       await deferFonts(this, bundle as never);
+      mergeSheets(bundle as never, { base: (page) => pageBase(resolved!.base, page), emit: (fileName, source) => void this.emitFile({ type: 'asset', fileName, source }), keep: !!(resolved!.build.manifest || resolved!.build.ssrManifest) });
       if (options.swap) namePageFiles(this, bundle as never);
       if (!images) return;
       const img = images, r = resolved!;
