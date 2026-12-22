@@ -76,6 +76,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Performance
 
+- `@tiaforge-ui/sinter-markdown`'s parser is 15.4 kB gzip instead of 20.0 (13.7 kB brotli instead of 17.7), with the same
+  trees, and unpacks its table of named references only for an article that has a rare one.
 - A page's early requests leave from a small script of their own, first in the head (`<page>-ask-<hash>.js`, about
   1 kB), and it asks for the page's draw file; the page script of a page with a draw loads at low priority. On
   RealWorld, cold on a slow phone's connection, the content of the home and profile pages shows about 100 to 140 ms
