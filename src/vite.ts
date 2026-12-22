@@ -534,7 +534,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    */
   const EARLY_FLAGS = (() => { for (const f of ['./runtime/early-flags.js', './runtime/early-flags.ts']) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; })();
   const earlyUsed = new Map<string, string[]>();
-  const earlyFlags = (draw: boolean) => { const on = new Set([...earlyPages.keys()].flatMap((rel) => earlyUsed.get(rel) ?? EARLY_PARTS)); return EARLY_PARTS.map((p) => `export const ${p} = ${on.has(p)};`).join('\n') + `\nexport const CONFIG = ${!!appEarly};\nexport const OBSERVING = ${!draw};\nexport const DRAWING = ${draw};\n`; };
+  const earlyFlags = (draw: boolean, waits: boolean) => { const on = new Set([...earlyPages.keys()].flatMap((rel) => earlyUsed.get(rel) ?? EARLY_PARTS)); return EARLY_PARTS.map((p) => `export const ${p} = ${on.has(p)};`).join('\n') + `\nexport const CONFIG = ${!!appEarly};\nexport const OBSERVING = ${!draw};\nexport const DRAWING = ${draw};\nexport const WAITING = ${waits};\n`; };
   /**
    * `texts`: builds, the page's entries of the built-in messages in its language, as its dictionary holds them (packed):
    * the early script's modules get the texts in place of the calls (`inlineTexts`); `refs`: a message referenced
@@ -569,7 +569,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
               if (reached && imp && !job.keys.has(KEYS_CLEAN + imp)) { job.keys.add(KEYS_INEXACT); job.keys.add(KEYS_WHY + (uncleanWhy.get(imp) ?? `${relative(root, imp)}: a module the build does not read (a package's, sinter's own)`)); }
               return job.rt && res && job.runtimeId && res.id === job.runtimeId ? RT_ID : null;
             },
-            load: (id) => (id === REF_ID ? { code: 'export const r = (f) => f;\n', moduleSideEffects: false } : !dev && id === EARLY_FLAGS ? earlyFlags(!!job.draw) : id === entryId ? (job.map ? { code: job.code, map: job.map } : job.code) : id === RT_ID ? runtimeStub(job.rt!, job.own) : null),
+            load: (id) => (id === REF_ID ? { code: 'export const r = (f) => f;\n', moduleSideEffects: false } : !dev && id === EARLY_FLAGS ? earlyFlags(!!job.draw, !!job.draw && job.code.includes(' = miss')) : id === entryId ? (job.map ? { code: job.code, map: job.map } : job.code) : id === RT_ID ? runtimeStub(job.rt!, job.own) : null),
             async transform(src, id) {
               // a content namespace the early modules call through its module: its ids (`ns \0 id`), written into the page,
               // and the formatter for one that is not plain text (`withFormatter`)

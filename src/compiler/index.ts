@@ -402,17 +402,22 @@ function drawLines(early: EarlyParts | null, options: Pick<CompileOptions, 'help
   if (!x) return null;
   const d = earlyRender(x.ir as EarlyIR, x.fns);
   const lines = new MappedLines();
-  // (`later`: for a draw with `pkgs`, which are known below; the bundler drops it from the others)
-  lines.push(`import { ${[...new Set(['dw', 'later', ...d.uses, ...calledByName(x.fns), ...(x.ir.cp ? ['cz'] : [])])].sort().join(', ')} } from '${RUNTIME}/early';`);
+  // (`later`, `miss`: for a draw with `pkgs`, which are known below; the bundler drops them from the others)
+  lines.push(`import { ${[...new Set(['dw', 'later', 'miss', ...d.uses, ...calledByName(x.fns), ...(x.ir.cp ? ['cz'] : [])])].sort().join(', ')} } from '${RUNTIME}/early';`);
   importLines(lines, x, options, options.locale?.name ?? early.lang, [...early.fns, ...x.fns, ...pageFns], pkgs);
   lines.push('');
   // helpers the server runs, called by the draw: their results in the page (early.ts `cz`)
   if (x.ir.cp) lines.push(`const [$cw, $cq] = cz(${JSON.stringify(x.ir.cp)});`);
-  // a package's helpers: the draw starts once they are there (without them the page module renders the page)
-  if (pkgs.length) lines.push(`let ${pkgs.map((p) => p.local).join(', ')};`, `later(() => Promise.all([${pkgs.map((_, i) => `__SN_PKG_${i}__`).join(', ')}]).then((p) => { [${pkgs.map((p) => p.local).join(', ')}] = p; start(); }, () => {}));`);
-  lines.push(`${pkgs.length ? 'const start = () => ' : ''}dw(() => {`, '  const f = [');
+  // a package's helpers: the draw renders what calls none of them at once (`miss`, early.ts), and the rest when they are
+  // there. One the page names without calling it (a function as a prop) has no stand-in: the draw then starts with them
+  // (without them the page module renders the page)
+  const twice = pkgs.length > 0 && pkgs.every((p) => x.fns.every((fn) => !new RegExp(String.raw`${NAME_START}${p.local.replace(/\$/g, '\\$&')}(?![\w$(])`).test(fn)));
+  const load = `Promise.all([${pkgs.map((_, i) => `__SN_PKG_${i}__`).join(', ')}]).then((p) => { [${pkgs.map((p) => p.local).join(', ')}] = p;`;
+  if (pkgs.length) lines.push(`let ${pkgs.map((p) => `${p.local}${twice ? ' = miss' : ''}`).join(', ')};`);
+  if (pkgs.length && !twice) lines.push(`later(() => ${load} start(); }, () => {}));`);
+  lines.push(`${pkgs.length && !twice ? 'const start = () => ' : ''}dw(() => {`, '  const f = [');
   x.fns.forEach((fn) => lines.fn('    ', fn, ',', undefined));
-  lines.push('  ];', `  return { ir: ${JSON.stringify({ dr: x.ir.dr })}, scopes: ${d.scopes}, render: ${d.render} };`, '});');
+  lines.push('  ];', `  return { ir: ${JSON.stringify({ dr: x.ir.dr })}, scopes: ${d.scopes}, render: ${d.render} };`, twice ? `}, () => ${load} }));` : '});');
   return lines;
 }
 
