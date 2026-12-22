@@ -1,7 +1,7 @@
 // What scripts/build-parser.mjs changes in markdown-it's rules once they are bundled: it leaves out what they write and
-// md.parse never reads (sinter/parser.d.ts has what it reads), writes in what they ask of a configuration that
-// parser-entry.js fixes, and shortens the names of the states' own properties, which no minifier may touch. Each edit
-// says how often it applies, so a markdown-it that reads otherwise fails the build instead of passing unedited.
+// md.parse never reads (sinter/parser.d.ts has what it reads), and writes in what they ask of a configuration that
+// parser-entry.js fixes. Each edit says how often it applies, so a markdown-it that reads otherwise fails the build
+// instead of passing unedited.
 
 /** [what it matches, what it becomes, how many times] */
 const EDITS = [
@@ -44,23 +44,11 @@ const EDITS = [
   [/^\tconst tokens_meta = state\.tokens_meta;\n\tconst max = state\.tokens_meta\.length;\n(.*\n)\tfor .*\n/gm, '$1', 3],
 ];
 
-/** the states' own properties that are named most, each a capital that names nothing else in the parser */
-const SHORT = {
-  sCount: 'C', blkIndent: 'I', bMarks: 'B', tShift: 'T', eMarks: 'E', posMax: 'X', line: 'L', marker: 'K', pending: 'G', bsCount: 'U',
-  level: 'V', delimiters: 'Q', isEmpty: 'N', lineMax: 'Y', listIndent: 'J', references: 'F', backticksScanned: 'W', skipSpaces: 'O', pushPending: 'H',
-};
-
 export function edit(code) {
   for (const [from, to, times] of EDITS) {
     const n = typeof from === 'string' ? code.split(from).length - 1 : code.match(from)?.length ?? 0;
     if (n !== times) throw new Error(`scripts/edits.mjs: ${from} applies ${n} times, not ${times}: has markdown-it changed?`);
     code = code.replaceAll(from, to);
-  }
-  const strings = code.match(/"(?:[^"\\\n]|\\.)*"/g).join('\n');
-  for (const [name, short] of Object.entries(SHORT)) {
-    const word = (w) => new RegExp(`(?<![\\w$])${w}(?![\\w$])`, 'g');
-    if (word(short).test(code) || word(name).test(strings)) throw new Error(`scripts/edits.mjs: cannot rename ${name} to ${short}`);
-    code = code.replace(word(name), short);
   }
   return code;
 }

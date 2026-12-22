@@ -183,7 +183,7 @@ docs/                     the docs page and the recipe
 
 `parser.js` is markdown-it (CommonMark, GFM tables and `~~strikethrough~~`) with GFM's autolinks
 (`scripts/autolink.js`), configured for `md.parse` and bundled into one file by `scripts/build-parser.mjs`:
-15.4 kB minified and gzipped (13.7 kB brotli). It returns markdown-it's tokens, and `parse.ts` builds the
+15.6 kB minified and gzipped (13.9 kB brotli). It returns markdown-it's tokens, and `parse.ts` builds the
 tree from them in one pass, task lists and the options included: there is no intermediate tree (an mdast
 before the library's own, and a walk over it).
 
@@ -197,10 +197,10 @@ before the library's own, and a walk over it).
   plugin API, the rulers and the default link normalizers (with punycode), and it lists neither the
   typographer's rules nor linkify's. The rules' states, their tokens and helpers, and four inline rules
   that read tables character by character are the package's own, smaller. In the others,
-  `scripts/edits.mjs` cuts the token fields only a renderer reads and what is fixed here (`html` is on,
-  a destination stays as written), and renames the states' properties, which a minifier cannot; each edit
-  says how often it applies, so a new markdown-it that reads otherwise fails the build. With all of
-  markdown-it's class the parser was 34.5 kB, with its rulers, states and tokens 20.
+  `scripts/edits.mjs` cuts the token fields only a renderer reads, and what is fixed here (`html` is on,
+  a destination stays as written); each edit says how often it applies, so a new markdown-it that reads
+  otherwise fails the build. With all of markdown-it's class the parser was 34.5 kB, with its rulers,
+  states and tokens 20.
   `test/markdown-it.test.ts` compares the tokens with markdown-it's, over this repository's documents and
   20,000 random ones.
 - **Autolinks are GFM's** (`scripts/autolink.js`, run after markdown-it's rules): `www.`,

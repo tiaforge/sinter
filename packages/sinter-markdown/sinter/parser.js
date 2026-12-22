@@ -78,9 +78,9 @@ const normalizeReference = (s) => s.trim().replace(/\s+/g, " ").toLowerCase().to
 
 // node_modules/markdown-it/lib/rules_block/table.mjs
 const MAX_AUTOCOMPLETED_CELLS = 65536;
-function getLine(state, L) {
-	const pos = state.B[L] + state.T[L];
-	const max = state.E[L];
+function getLine(state, line) {
+	const pos = state.bMarks[line] + state.tShift[line];
+	const max = state.eMarks[line];
 	return state.src.slice(pos, max);
 }
 function escapedSplit(str) {
@@ -112,17 +112,17 @@ function escapedSplit(str) {
 function table(state, startLine, endLine, silent) {
 	if (startLine + 2 > endLine) return false;
 	let nextLine = startLine + 1;
-	if (state.C[nextLine] < state.I) return false;
-	if (state.C[nextLine] - state.I >= 4) return false;
-	let pos = state.B[nextLine] + state.T[nextLine];
-	if (pos >= state.E[nextLine]) return false;
+	if (state.sCount[nextLine] < state.blkIndent) return false;
+	if (state.sCount[nextLine] - state.blkIndent >= 4) return false;
+	let pos = state.bMarks[nextLine] + state.tShift[nextLine];
+	if (pos >= state.eMarks[nextLine]) return false;
 	const firstCh = state.src.charCodeAt(pos++);
 	if (firstCh !== 124 && firstCh !== 45 && firstCh !== 58) return false;
-	if (pos >= state.E[nextLine]) return false;
+	if (pos >= state.eMarks[nextLine]) return false;
 	const secondCh = state.src.charCodeAt(pos++);
 	if (secondCh !== 124 && secondCh !== 45 && secondCh !== 58 && !isSpace(secondCh)) return false;
 	if (firstCh === 45 && isSpace(secondCh)) return false;
-	while (pos < state.E[nextLine]) {
+	while (pos < state.eMarks[nextLine]) {
 		const ch = state.src.charCodeAt(pos);
 		if (ch !== 124 && ch !== 45 && ch !== 58 && !isSpace(ch)) return false;
 		pos++;
@@ -143,7 +143,7 @@ function table(state, startLine, endLine, silent) {
 	}
 	lineText = getLine(state, startLine).trim();
 	if (lineText.indexOf("|") === -1) return false;
-	if (state.C[startLine] - state.I >= 4) return false;
+	if (state.sCount[startLine] - state.blkIndent >= 4) return false;
 	columns = escapedSplit(lineText);
 	if (columns.length && columns[0] === "") columns.shift();
 	if (columns.length && columns[columns.length - 1] === "") columns.pop();
@@ -163,12 +163,12 @@ function table(state, startLine, endLine, silent) {
 	}
 	let autocompletedCells = 0;
 	for (nextLine = startLine + 2; nextLine < endLine; nextLine++) {
-		if (state.C[nextLine] < state.I) break;
+		if (state.sCount[nextLine] < state.blkIndent) break;
 		const terminate = ends(terminatorRules, state, nextLine, endLine);
 		if (terminate) break;
 		lineText = getLine(state, nextLine).trim();
 		if (!lineText) break;
-		if (state.C[nextLine] - state.I >= 4) break;
+		if (state.sCount[nextLine] - state.blkIndent >= 4) break;
 		columns = escapedSplit(lineText);
 		if (columns.length && columns[0] === "") columns.shift();
 		if (columns.length && columns[columns.length - 1] === "") columns.pop();
@@ -184,48 +184,48 @@ function table(state, startLine, endLine, silent) {
 			state.push("td_close", -1);
 		}
 	}
-	state.L = nextLine;
+	state.line = nextLine;
 	return true;
 }
 
 // node_modules/markdown-it/lib/rules_block/code.mjs
 function code(state, startLine, endLine) {
-	if (state.C[startLine] - state.I < 4) return false;
+	if (state.sCount[startLine] - state.blkIndent < 4) return false;
 	let nextLine = startLine + 1;
 	let last = nextLine;
 	while (nextLine < endLine) {
-		if (state.N(nextLine)) {
+		if (state.isEmpty(nextLine)) {
 			nextLine++;
 			continue;
 		}
-		if (state.C[nextLine] - state.I >= 4) {
+		if (state.sCount[nextLine] - state.blkIndent >= 4) {
 			nextLine++;
 			last = nextLine;
 			continue;
 		}
 		break;
 	}
-	state.L = last;
+	state.line = last;
 	const token = state.push("code_block", 0);
-	token.content = state.getLines(startLine, last, 4 + state.I, false) + "\n";
+	token.content = state.getLines(startLine, last, 4 + state.blkIndent, false) + "\n";
 	return true;
 }
 
 // node_modules/markdown-it/lib/rules_block/fence.mjs
 function fence(state, startLine, endLine, silent) {
-	let pos = state.B[startLine] + state.T[startLine];
-	let max = state.E[startLine];
-	if (state.C[startLine] - state.I >= 4) return false;
+	let pos = state.bMarks[startLine] + state.tShift[startLine];
+	let max = state.eMarks[startLine];
+	if (state.sCount[startLine] - state.blkIndent >= 4) return false;
 	if (pos + 3 > max) return false;
-	const K = state.src.charCodeAt(pos);
-	if (K !== 126 && K !== 96) return false;
+	const marker = state.src.charCodeAt(pos);
+	if (marker !== 126 && marker !== 96) return false;
 	let mem = pos;
-	pos = state.skipChars(pos, K);
+	pos = state.skipChars(pos, marker);
 	let len = pos - mem;
 	if (len < 3) return false;
 	const params = state.src.slice(pos, max);
-	if (K === 96) {
-		if (params.indexOf(String.fromCharCode(K)) >= 0) return false;
+	if (marker === 96) {
+		if (params.indexOf(String.fromCharCode(marker)) >= 0) return false;
 	}
 	if (silent) return true;
 	let nextLine = startLine;
@@ -233,20 +233,20 @@ function fence(state, startLine, endLine, silent) {
 	for (;;) {
 		nextLine++;
 		if (nextLine >= endLine) break;
-		pos = mem = state.B[nextLine] + state.T[nextLine];
-		max = state.E[nextLine];
-		if (pos < max && state.C[nextLine] < state.I) break;
-		if (state.src.charCodeAt(pos) !== K) continue;
-		if (state.C[nextLine] - state.I >= 4) continue;
-		pos = state.skipChars(pos, K);
+		pos = mem = state.bMarks[nextLine] + state.tShift[nextLine];
+		max = state.eMarks[nextLine];
+		if (pos < max && state.sCount[nextLine] < state.blkIndent) break;
+		if (state.src.charCodeAt(pos) !== marker) continue;
+		if (state.sCount[nextLine] - state.blkIndent >= 4) continue;
+		pos = state.skipChars(pos, marker);
 		if (pos - mem < len) continue;
-		pos = state.O(pos);
+		pos = state.skipSpaces(pos);
 		if (pos < max) continue;
 		haveEndMarker = true;
 		break;
 	}
-	len = state.C[startLine];
-	state.L = nextLine + (haveEndMarker ? 1 : 0);
+	len = state.sCount[startLine];
+	state.line = nextLine + (haveEndMarker ? 1 : 0);
 	const token = state.push("fence", 0);
 	token.info = params;
 	token.content = state.getLines(startLine + 1, nextLine, len, true);
@@ -255,10 +255,10 @@ function fence(state, startLine, endLine, silent) {
 
 // node_modules/markdown-it/lib/rules_block/blockquote.mjs
 function blockquote(state, startLine, endLine, silent) {
-	let pos = state.B[startLine] + state.T[startLine];
-	let max = state.E[startLine];
-	const oldLineMax = state.Y;
-	if (state.C[startLine] - state.I >= 4) return false;
+	let pos = state.bMarks[startLine] + state.tShift[startLine];
+	let max = state.eMarks[startLine];
+	const oldLineMax = state.lineMax;
+	if (state.sCount[startLine] - state.blkIndent >= 4) return false;
 	if (state.src.charCodeAt(pos) !== 62) return false;
 	if (silent) return true;
 	const oldBMarks = [];
@@ -269,12 +269,12 @@ function blockquote(state, startLine, endLine, silent) {
 	let lastLineEmpty = false;
 	let nextLine;
 	for (nextLine = startLine; nextLine < endLine; nextLine++) {
-		const isOutdented = state.C[nextLine] < state.I;
-		pos = state.B[nextLine] + state.T[nextLine];
-		max = state.E[nextLine];
+		const isOutdented = state.sCount[nextLine] < state.blkIndent;
+		pos = state.bMarks[nextLine] + state.tShift[nextLine];
+		max = state.eMarks[nextLine];
 		if (pos >= max) break;
 		if (state.src.charCodeAt(pos++) === 62 && !isOutdented) {
-			let initial = state.C[nextLine] + 1;
+			let initial = state.sCount[nextLine] + 1;
 			let spaceAfterMarker;
 			let adjustTab;
 			if (state.src.charCodeAt(pos) === 32) {
@@ -284,93 +284,93 @@ function blockquote(state, startLine, endLine, silent) {
 				spaceAfterMarker = true;
 			} else if (state.src.charCodeAt(pos) === 9) {
 				spaceAfterMarker = true;
-				if ((state.U[nextLine] + initial) % 4 === 3) {
+				if ((state.bsCount[nextLine] + initial) % 4 === 3) {
 					pos++;
 					initial++;
 					adjustTab = false;
 				} else adjustTab = true;
 			} else spaceAfterMarker = false;
 			let offset = initial;
-			oldBMarks.push(state.B[nextLine]);
-			state.B[nextLine] = pos;
+			oldBMarks.push(state.bMarks[nextLine]);
+			state.bMarks[nextLine] = pos;
 			while (pos < max) {
 				const ch = state.src.charCodeAt(pos);
 				if (isSpace(ch)) {
-					if (ch === 9) offset += 4 - (offset + state.U[nextLine] + (adjustTab ? 1 : 0)) % 4;
+					if (ch === 9) offset += 4 - (offset + state.bsCount[nextLine] + (adjustTab ? 1 : 0)) % 4;
 					else offset++;
 				} else break;
 				pos++;
 			}
 			lastLineEmpty = pos >= max;
-			oldBSCount.push(state.U[nextLine]);
-			state.U[nextLine] = state.C[nextLine] + 1 + (spaceAfterMarker ? 1 : 0);
-			oldSCount.push(state.C[nextLine]);
-			state.C[nextLine] = offset - initial;
-			oldTShift.push(state.T[nextLine]);
-			state.T[nextLine] = pos - state.B[nextLine];
+			oldBSCount.push(state.bsCount[nextLine]);
+			state.bsCount[nextLine] = state.sCount[nextLine] + 1 + (spaceAfterMarker ? 1 : 0);
+			oldSCount.push(state.sCount[nextLine]);
+			state.sCount[nextLine] = offset - initial;
+			oldTShift.push(state.tShift[nextLine]);
+			state.tShift[nextLine] = pos - state.bMarks[nextLine];
 			continue;
 		}
 		if (lastLineEmpty) break;
 		const terminate = ends(terminatorRules, state, nextLine, endLine);
 		if (terminate) {
-			state.Y = nextLine;
-			if (state.I !== 0) {
-				oldBMarks.push(state.B[nextLine]);
-				oldBSCount.push(state.U[nextLine]);
-				oldTShift.push(state.T[nextLine]);
-				oldSCount.push(state.C[nextLine]);
-				state.C[nextLine] -= state.I;
+			state.lineMax = nextLine;
+			if (state.blkIndent !== 0) {
+				oldBMarks.push(state.bMarks[nextLine]);
+				oldBSCount.push(state.bsCount[nextLine]);
+				oldTShift.push(state.tShift[nextLine]);
+				oldSCount.push(state.sCount[nextLine]);
+				state.sCount[nextLine] -= state.blkIndent;
 			}
 			break;
 		}
-		oldBMarks.push(state.B[nextLine]);
-		oldBSCount.push(state.U[nextLine]);
-		oldTShift.push(state.T[nextLine]);
-		oldSCount.push(state.C[nextLine]);
-		state.C[nextLine] = -1;
+		oldBMarks.push(state.bMarks[nextLine]);
+		oldBSCount.push(state.bsCount[nextLine]);
+		oldTShift.push(state.tShift[nextLine]);
+		oldSCount.push(state.sCount[nextLine]);
+		state.sCount[nextLine] = -1;
 	}
-	const oldIndent = state.I;
-	state.I = 0;
+	const oldIndent = state.blkIndent;
+	state.blkIndent = 0;
 	const token_o = state.push("blockquote_open", 1);
 	tokenizeBlocks(state, startLine, nextLine);
 	state.push("blockquote_close", -1);
-	state.Y = oldLineMax;
+	state.lineMax = oldLineMax;
 	for (let i = 0; i < oldTShift.length; i++) {
-		state.B[i + startLine] = oldBMarks[i];
-		state.T[i + startLine] = oldTShift[i];
-		state.C[i + startLine] = oldSCount[i];
-		state.U[i + startLine] = oldBSCount[i];
+		state.bMarks[i + startLine] = oldBMarks[i];
+		state.tShift[i + startLine] = oldTShift[i];
+		state.sCount[i + startLine] = oldSCount[i];
+		state.bsCount[i + startLine] = oldBSCount[i];
 	}
-	state.I = oldIndent;
+	state.blkIndent = oldIndent;
 	return true;
 }
 
 // node_modules/markdown-it/lib/rules_block/hr.mjs
 function hr(state, startLine, endLine, silent) {
-	const max = state.E[startLine];
-	if (state.C[startLine] - state.I >= 4) return false;
-	let pos = state.B[startLine] + state.T[startLine];
-	const K = state.src.charCodeAt(pos++);
-	if (K !== 42 && K !== 45 && K !== 95) return false;
+	const max = state.eMarks[startLine];
+	if (state.sCount[startLine] - state.blkIndent >= 4) return false;
+	let pos = state.bMarks[startLine] + state.tShift[startLine];
+	const marker = state.src.charCodeAt(pos++);
+	if (marker !== 42 && marker !== 45 && marker !== 95) return false;
 	let cnt = 1;
 	while (pos < max) {
 		const ch = state.src.charCodeAt(pos++);
-		if (ch !== K && !isSpace(ch)) return false;
-		if (ch === K) cnt++;
+		if (ch !== marker && !isSpace(ch)) return false;
+		if (ch === marker) cnt++;
 	}
 	if (cnt < 3) return false;
 	if (silent) return true;
-	state.L = startLine + 1;
+	state.line = startLine + 1;
 	const token = state.push("hr", 0);
 	return true;
 }
 
 // node_modules/markdown-it/lib/rules_block/list.mjs
 function skipBulletListMarker(state, startLine) {
-	const max = state.E[startLine];
-	let pos = state.B[startLine] + state.T[startLine];
-	const K = state.src.charCodeAt(pos++);
-	if (K !== 42 && K !== 45 && K !== 43) return -1;
+	const max = state.eMarks[startLine];
+	let pos = state.bMarks[startLine] + state.tShift[startLine];
+	const marker = state.src.charCodeAt(pos++);
+	if (marker !== 42 && marker !== 45 && marker !== 43) return -1;
 	if (pos < max) {
 		const ch = state.src.charCodeAt(pos);
 		if (!isSpace(ch)) return -1;
@@ -378,8 +378,8 @@ function skipBulletListMarker(state, startLine) {
 	return pos;
 }
 function skipOrderedListMarker(state, startLine) {
-	const start = state.B[startLine] + state.T[startLine];
-	const max = state.E[startLine];
+	const start = state.bMarks[startLine] + state.tShift[startLine];
+	const max = state.eMarks[startLine];
 	let pos = start;
 	if (pos + 1 >= max) return -1;
 	let ch = state.src.charCodeAt(pos++);
@@ -401,8 +401,8 @@ function skipOrderedListMarker(state, startLine) {
 	return pos;
 }
 function markTightParagraphs(state, idx) {
-	const V = state.V + 2;
-	for (let i = idx + 2, l = state.tokens.length - 2; i < l; i++) if (state.tokens[i].V === V && state.tokens[i].type === "paragraph_open") {
+	const level = state.level + 2;
+	for (let i = idx + 2, l = state.tokens.length - 2; i < l; i++) if (state.tokens[i].level === level && state.tokens[i].type === "paragraph_open") {
 		state.tokens[i + 2].hidden = true;
 		state.tokens[i].hidden = true;
 		i += 2;
@@ -412,24 +412,24 @@ function list(state, startLine, endLine, silent) {
 	let max, pos, start, token;
 	let nextLine = startLine;
 	let tight = true;
-	if (state.C[nextLine] - state.I >= 4) return false;
-	if (state.J >= 0 && state.C[nextLine] - state.J >= 4 && state.C[nextLine] < state.I) return false;
+	if (state.sCount[nextLine] - state.blkIndent >= 4) return false;
+	if (state.listIndent >= 0 && state.sCount[nextLine] - state.listIndent >= 4 && state.sCount[nextLine] < state.blkIndent) return false;
 	let isTerminatingParagraph = false;
 	if (silent === IN_PARAGRAPH) {
-		if (state.C[nextLine] >= state.I) isTerminatingParagraph = true;
+		if (state.sCount[nextLine] >= state.blkIndent) isTerminatingParagraph = true;
 	}
 	let isOrdered;
 	let markerValue;
 	let posAfterMarker;
 	if ((posAfterMarker = skipOrderedListMarker(state, nextLine)) >= 0) {
 		isOrdered = true;
-		start = state.B[nextLine] + state.T[nextLine];
+		start = state.bMarks[nextLine] + state.tShift[nextLine];
 		markerValue = Number(state.src.slice(start, posAfterMarker - 1));
 		if (isTerminatingParagraph && markerValue !== 1) return false;
 	} else if ((posAfterMarker = skipBulletListMarker(state, nextLine)) >= 0) isOrdered = false;
 	else return false;
 	if (isTerminatingParagraph) {
-		if (state.O(posAfterMarker) >= state.E[nextLine]) return false;
+		if (state.skipSpaces(posAfterMarker) >= state.eMarks[nextLine]) return false;
 	}
 	if (silent) return true;
 	const markerCharCode = state.src.charCodeAt(posAfterMarker - 1);
@@ -442,12 +442,12 @@ function list(state, startLine, endLine, silent) {
 	const terminatorRules = ENDS_LIST;
 	while (nextLine < endLine) {
 		pos = posAfterMarker;
-		max = state.E[nextLine];
-		const initial = state.C[nextLine] + posAfterMarker - (state.B[nextLine] + state.T[nextLine]);
+		max = state.eMarks[nextLine];
+		const initial = state.sCount[nextLine] + posAfterMarker - (state.bMarks[nextLine] + state.tShift[nextLine]);
 		let offset = initial;
 		while (pos < max) {
 			const ch = state.src.charCodeAt(pos);
-			if (ch === 9) offset += 4 - (offset + state.U[nextLine]) % 4;
+			if (ch === 9) offset += 4 - (offset + state.bsCount[nextLine]) % 4;
 			else if (ch === 32) offset++;
 			else break;
 			pos++;
@@ -460,34 +460,34 @@ function list(state, startLine, endLine, silent) {
 		const indent = initial + indentAfterMarker;
 		token = state.push("list_item_open", 1);
 		const oldTight = state.tight;
-		const oldTShift = state.T[nextLine];
-		const oldSCount = state.C[nextLine];
-		const oldListIndent = state.J;
-		state.J = state.I;
-		state.I = indent;
+		const oldTShift = state.tShift[nextLine];
+		const oldSCount = state.sCount[nextLine];
+		const oldListIndent = state.listIndent;
+		state.listIndent = state.blkIndent;
+		state.blkIndent = indent;
 		state.tight = true;
-		state.T[nextLine] = contentStart - state.B[nextLine];
-		state.C[nextLine] = offset;
-		if (contentStart >= max && state.N(nextLine + 1)) state.L = Math.min(state.L + 2, endLine);
+		state.tShift[nextLine] = contentStart - state.bMarks[nextLine];
+		state.sCount[nextLine] = offset;
+		if (contentStart >= max && state.isEmpty(nextLine + 1)) state.line = Math.min(state.line + 2, endLine);
 		else tokenizeBlocks(state, nextLine, endLine, true);
 		if (!state.tight || prevEmptyEnd) tight = false;
-		prevEmptyEnd = state.L - nextLine > 1 && state.N(state.L - 1);
-		state.I = state.J;
-		state.J = oldListIndent;
-		state.T[nextLine] = oldTShift;
-		state.C[nextLine] = oldSCount;
+		prevEmptyEnd = state.line - nextLine > 1 && state.isEmpty(state.line - 1);
+		state.blkIndent = state.listIndent;
+		state.listIndent = oldListIndent;
+		state.tShift[nextLine] = oldTShift;
+		state.sCount[nextLine] = oldSCount;
 		state.tight = oldTight;
 		token = state.push("list_item_close", -1);
-		nextLine = state.L;
+		nextLine = state.line;
 		if (nextLine >= endLine) break;
-		if (state.C[nextLine] < state.I) break;
-		if (state.C[nextLine] - state.I >= 4) break;
+		if (state.sCount[nextLine] < state.blkIndent) break;
+		if (state.sCount[nextLine] - state.blkIndent >= 4) break;
 		const terminate = ends(terminatorRules, state, nextLine, endLine);
 		if (terminate) break;
 		if (isOrdered) {
 			posAfterMarker = skipOrderedListMarker(state, nextLine);
 			if (posAfterMarker < 0) break;
-			start = state.B[nextLine] + state.T[nextLine];
+			start = state.bMarks[nextLine] + state.tShift[nextLine];
 		} else {
 			posAfterMarker = skipBulletListMarker(state, nextLine);
 			if (posAfterMarker < 0) break;
@@ -496,31 +496,31 @@ function list(state, startLine, endLine, silent) {
 	}
 	if (isOrdered) token = state.push("ordered_list_close", -1);
 	else token = state.push("bullet_list_close", -1);
-	state.L = nextLine;
+	state.line = nextLine;
 	if (tight) markTightParagraphs(state, listTokIdx);
 	return true;
 }
 
 // node_modules/markdown-it/lib/rules_block/reference.mjs
 function reference(state, startLine, _endLine, silent) {
-	let pos = state.B[startLine] + state.T[startLine];
-	let max = state.E[startLine];
+	let pos = state.bMarks[startLine] + state.tShift[startLine];
+	let max = state.eMarks[startLine];
 	let nextLine = startLine + 1;
-	if (state.C[startLine] - state.I >= 4) return false;
+	if (state.sCount[startLine] - state.blkIndent >= 4) return false;
 	if (state.src.charCodeAt(pos) !== 91) return false;
 	function getNextLine(nextLine) {
-		const endLine = state.Y;
-		if (nextLine >= endLine || state.N(nextLine)) return null;
+		const endLine = state.lineMax;
+		if (nextLine >= endLine || state.isEmpty(nextLine)) return null;
 		let isContinuation = false;
-		if (state.C[nextLine] - state.I > 3) isContinuation = true;
-		if (state.C[nextLine] < 0) isContinuation = true;
+		if (state.sCount[nextLine] - state.blkIndent > 3) isContinuation = true;
+		if (state.sCount[nextLine] < 0) isContinuation = true;
 		if (!isContinuation) {
 			const terminatorRules = ENDS_REFERENCE;
 			const terminate = ends(terminatorRules, state, nextLine, endLine);
 			if (terminate) return null;
 		}
-		const pos = state.B[nextLine] + state.T[nextLine];
-		const max = state.E[nextLine];
+		const pos = state.bMarks[nextLine] + state.tShift[nextLine];
+		const max = state.eMarks[nextLine];
 		return state.src.slice(pos, max + 1);
 	}
 	let str = state.src.slice(pos, max + 1);
@@ -622,11 +622,11 @@ function reference(state, startLine, _endLine, silent) {
 	if (!label) return false;
 	/* istanbul ignore if */
 	if (silent) return true;
-	if (state.F[label] === undefined) state.F[label] = {
+	if (state.references[label] === undefined) state.references[label] = {
 		title,
 		href
 	};
-	state.L = nextLine;
+	state.line = nextLine;
 	return true;
 }
 
@@ -741,9 +741,9 @@ const HTML_SEQUENCES = [
 	]
 ];
 function html_block(state, startLine, endLine, silent) {
-	let pos = state.B[startLine] + state.T[startLine];
-	let max = state.E[startLine];
-	if (state.C[startLine] - state.I >= 4) return false;
+	let pos = state.bMarks[startLine] + state.tShift[startLine];
+	let max = state.eMarks[startLine];
+	if (state.sCount[startLine] - state.blkIndent >= 4) return false;
 	if (state.src.charCodeAt(pos) !== 60) return false;
 	let lineText = state.src.slice(pos, max);
 	let i = 0;
@@ -752,84 +752,84 @@ function html_block(state, startLine, endLine, silent) {
 	if (silent) return HTML_SEQUENCES[i][2];
 	let nextLine = startLine + 1;
 	if (!HTML_SEQUENCES[i][1].test(lineText)) for (; nextLine < endLine; nextLine++) {
-		if (state.C[nextLine] < state.I) break;
-		pos = state.B[nextLine] + state.T[nextLine];
-		max = state.E[nextLine];
+		if (state.sCount[nextLine] < state.blkIndent) break;
+		pos = state.bMarks[nextLine] + state.tShift[nextLine];
+		max = state.eMarks[nextLine];
 		lineText = state.src.slice(pos, max);
 		if (HTML_SEQUENCES[i][1].test(lineText)) {
 			if (lineText.length !== 0) nextLine++;
 			break;
 		}
 	}
-	state.L = nextLine;
+	state.line = nextLine;
 	const token = state.push("html_block", 0);
-	token.content = state.getLines(startLine, nextLine, state.I, true);
+	token.content = state.getLines(startLine, nextLine, state.blkIndent, true);
 	return true;
 }
 
 // node_modules/markdown-it/lib/rules_block/heading.mjs
 function heading(state, startLine, endLine, silent) {
-	let pos = state.B[startLine] + state.T[startLine];
-	let max = state.E[startLine];
-	if (state.C[startLine] - state.I >= 4) return false;
+	let pos = state.bMarks[startLine] + state.tShift[startLine];
+	let max = state.eMarks[startLine];
+	if (state.sCount[startLine] - state.blkIndent >= 4) return false;
 	let ch = state.src.charCodeAt(pos);
 	if (ch !== 35 || pos >= max) return false;
-	let V = 1;
+	let level = 1;
 	ch = state.src.charCodeAt(++pos);
-	while (ch === 35 && pos < max && V <= 6) {
-		V++;
+	while (ch === 35 && pos < max && level <= 6) {
+		level++;
 		ch = state.src.charCodeAt(++pos);
 	}
-	if (V > 6 || pos < max && !isSpace(ch)) return false;
+	if (level > 6 || pos < max && !isSpace(ch)) return false;
 	if (silent) return true;
 	max = state.skipSpacesBack(max, pos);
 	const tmp = state.skipCharsBack(max, 35, pos);
 	if (tmp > pos && isSpace(state.src.charCodeAt(tmp - 1))) max = tmp;
-	state.L = startLine + 1;
-	state.push("heading_open", 1).tag = "h" + V;
+	state.line = startLine + 1;
+	state.push("heading_open", 1).tag = "h" + level;
 	const token_i = state.push("inline", 0);
 	token_i.content = state.src.slice(pos, max).trim();
 	token_i.children = [];
-	state.push("heading_close", -1).tag = "h" + V;
+	state.push("heading_close", -1).tag = "h" + level;
 	return true;
 }
 
 // node_modules/markdown-it/lib/rules_block/lheading.mjs
 function lheading(state, startLine, endLine) {
 	const terminatorRules = ENDS_PARAGRAPH;
-	if (state.C[startLine] - state.I >= 4) return false;
-	let V = 0;
-	let K;
+	if (state.sCount[startLine] - state.blkIndent >= 4) return false;
+	let level = 0;
+	let marker;
 	let nextLine = startLine + 1;
-	for (; nextLine < endLine && !state.N(nextLine); nextLine++) {
-		if (state.C[nextLine] - state.I > 3) continue;
-		if (state.C[nextLine] >= state.I) {
-			let pos = state.B[nextLine] + state.T[nextLine];
-			const max = state.E[nextLine];
+	for (; nextLine < endLine && !state.isEmpty(nextLine); nextLine++) {
+		if (state.sCount[nextLine] - state.blkIndent > 3) continue;
+		if (state.sCount[nextLine] >= state.blkIndent) {
+			let pos = state.bMarks[nextLine] + state.tShift[nextLine];
+			const max = state.eMarks[nextLine];
 			if (pos < max) {
-				K = state.src.charCodeAt(pos);
-				if (K === 45 || K === 61) {
-					pos = state.skipChars(pos, K);
-					pos = state.O(pos);
+				marker = state.src.charCodeAt(pos);
+				if (marker === 45 || marker === 61) {
+					pos = state.skipChars(pos, marker);
+					pos = state.skipSpaces(pos);
 					if (pos >= max) {
-						V = K === 61 ? 1 : 2;
+						level = marker === 61 ? 1 : 2;
 						break;
 					}
 				}
 			}
 		}
-		if (state.C[nextLine] < 0) continue;
+		if (state.sCount[nextLine] < 0) continue;
 		const terminate = ends(terminatorRules, state, nextLine, endLine);
 		if (terminate) break;
 	}
-	if (!V) return false;
-	const content = state.getLines(startLine, nextLine, state.I, false).trim();
-	state.L = nextLine + 1;
-	state.push("heading_open", 1).tag = "h" + V;
+	if (!level) return false;
+	const content = state.getLines(startLine, nextLine, state.blkIndent, false).trim();
+	state.line = nextLine + 1;
+	state.push("heading_open", 1).tag = "h" + level;
 	const token_i = state.push("inline", 0);
 	token_i.content = content;
 	token_i.children = [];
-	state.push("heading_close", -1).tag = "h" + V;
+	state.push("heading_close", -1).tag = "h" + level;
 	return true;
 }
 
@@ -837,14 +837,14 @@ function lheading(state, startLine, endLine) {
 function paragraph(state, startLine, endLine) {
 	const terminatorRules = ENDS_PARAGRAPH;
 	let nextLine = startLine + 1;
-	for (; nextLine < endLine && !state.N(nextLine); nextLine++) {
-		if (state.C[nextLine] - state.I > 3) continue;
-		if (state.C[nextLine] < 0) continue;
+	for (; nextLine < endLine && !state.isEmpty(nextLine); nextLine++) {
+		if (state.sCount[nextLine] - state.blkIndent > 3) continue;
+		if (state.sCount[nextLine] < 0) continue;
 		const terminate = ends(terminatorRules, state, nextLine, endLine);
 		if (terminate) break;
 	}
-	const content = state.getLines(startLine, nextLine, state.I, false).trim();
-	state.L = nextLine;
+	const content = state.getLines(startLine, nextLine, state.blkIndent, false).trim();
+	state.line = nextLine;
 	const token_o = state.push("paragraph_open", 1);
 	const token_i = state.push("inline", 0);
 	token_i.content = content;
@@ -857,17 +857,17 @@ function paragraph(state, startLine, endLine) {
 function newline(state, silent) {
 	let pos = state.pos;
 	if (state.src.charCodeAt(pos) !== 10) return false;
-	const pmax = state.G.length - 1;
-	const max = state.X;
+	const pmax = state.pending.length - 1;
+	const max = state.posMax;
 	if (!silent) {
-		if (pmax >= 0 && state.G.charCodeAt(pmax) === 32) {
-			if (pmax >= 1 && state.G.charCodeAt(pmax - 1) === 32) {
+		if (pmax >= 0 && state.pending.charCodeAt(pmax) === 32) {
+			if (pmax >= 1 && state.pending.charCodeAt(pmax - 1) === 32) {
 				let ws = pmax - 1;
-				while (ws >= 1 && state.G.charCodeAt(ws - 1) === 32) ws--;
-				state.G = state.G.slice(0, ws);
+				while (ws >= 1 && state.pending.charCodeAt(ws - 1) === 32) ws--;
+				state.pending = state.pending.slice(0, ws);
 				state.push("hardbreak", 0);
 			} else {
-				state.G = state.G.slice(0, -1);
+				state.pending = state.pending.slice(0, -1);
 				state.push("softbreak", 0);
 			}
 		} else state.push("softbreak", 0);
@@ -884,12 +884,12 @@ function backtick(state, silent) {
 	if (state.src.charCodeAt(pos) !== 96) return false;
 	const start = pos;
 	pos++;
-	const max = state.X;
+	const max = state.posMax;
 	while (pos < max && state.src.charCodeAt(pos) === 96) pos++;
-	const K = state.src.slice(start, pos);
-	const openerLength = K.length;
-	if (state.W && (state.backticks[openerLength] || 0) <= start) {
-		if (!silent) state.G += K;
+	const marker = state.src.slice(start, pos);
+	const openerLength = marker.length;
+	if (state.backticksScanned && (state.backticks[openerLength] || 0) <= start) {
+		if (!silent) state.pending += marker;
 		state.pos += openerLength;
 		return true;
 	}
@@ -909,8 +909,8 @@ function backtick(state, silent) {
 		}
 		state.backticks[closerLength] = matchStart;
 	}
-	state.W = true;
-	if (!silent) state.G += K;
+	state.backticksScanned = true;
+	if (!silent) state.pending += marker;
 	state.pos += openerLength;
 	return true;
 }
@@ -918,12 +918,12 @@ function backtick(state, silent) {
 // node_modules/markdown-it/lib/rules_inline/strikethrough.mjs
 function strikethrough_tokenize(state, silent) {
 	const start = state.pos;
-	const K = state.src.charCodeAt(start);
+	const marker = state.src.charCodeAt(start);
 	if (silent) return false;
-	if (K !== 126) return false;
+	if (marker !== 126) return false;
 	const scanned = state.scanDelims(state.pos, true);
 	let len = scanned.length;
-	const ch = String.fromCharCode(K);
+	const ch = String.fromCharCode(marker);
 	if (len < 2) return false;
 	let token;
 	if (len % 2) {
@@ -934,8 +934,8 @@ function strikethrough_tokenize(state, silent) {
 	for (let i = 0; i < len; i += 2) {
 		token = state.push("text", 0);
 		token.content = ch + ch;
-		state.Q.push({
-			K,
+		state.delimiters.push({
+			marker,
 			length: 0,
 			token: state.tokens.length - 1,
 			end: -1,
@@ -946,15 +946,15 @@ function strikethrough_tokenize(state, silent) {
 	state.pos += scanned.length;
 	return true;
 }
-function postProcess$1(state, Q) {
+function postProcess$1(state, delimiters) {
 	let token;
 	const loneMarkers = [];
-	const max = Q.length;
+	const max = delimiters.length;
 	for (let i = 0; i < max; i++) {
-		const startDelim = Q[i];
-		if (startDelim.K !== 126) continue;
+		const startDelim = delimiters[i];
+		if (startDelim.marker !== 126) continue;
 		if (startDelim.end === -1) continue;
-		const endDelim = Q[startDelim.end];
+		const endDelim = delimiters[startDelim.end];
 		token = state.tokens[startDelim.token];
 		token.type = "s_open";
 		token.content = "";
@@ -976,7 +976,7 @@ function postProcess$1(state, Q) {
 	}
 }
 function strikethrough_postProcess(state) {
-	postProcess$1(state, state.Q);
+	postProcess$1(state, state.delimiters);
 }
 var strikethrough_default = {
 	tokenize: strikethrough_tokenize,
@@ -986,15 +986,15 @@ var strikethrough_default = {
 // node_modules/markdown-it/lib/rules_inline/emphasis.mjs
 function emphasis_tokenize(state, silent) {
 	const start = state.pos;
-	const K = state.src.charCodeAt(start);
+	const marker = state.src.charCodeAt(start);
 	if (silent) return false;
-	if (K !== 95 && K !== 42) return false;
-	const scanned = state.scanDelims(state.pos, K === 42);
+	if (marker !== 95 && marker !== 42) return false;
+	const scanned = state.scanDelims(state.pos, marker === 42);
 	for (let i = 0; i < scanned.length; i++) {
 		const token = state.push("text", 0);
-		token.content = String.fromCharCode(K);
-		state.Q.push({
-			K,
+		token.content = String.fromCharCode(marker);
+		state.delimiters.push({
+			marker,
 			length: scanned.length,
 			token: state.tokens.length - 1,
 			end: -1,
@@ -1005,15 +1005,15 @@ function emphasis_tokenize(state, silent) {
 	state.pos += scanned.length;
 	return true;
 }
-function postProcess(state, Q) {
-	const max = Q.length;
+function postProcess(state, delimiters) {
+	const max = delimiters.length;
 	for (let i = max - 1; i >= 0; i--) {
-		const startDelim = Q[i];
-		if (startDelim.K !== 95 && startDelim.K !== 42) continue;
+		const startDelim = delimiters[i];
+		if (startDelim.marker !== 95 && startDelim.marker !== 42) continue;
 		if (startDelim.end === -1) continue;
-		const endDelim = Q[startDelim.end];
-		const isStrong = i > 0 && Q[i - 1].end === startDelim.end + 1 && Q[i - 1].K === startDelim.K && Q[i - 1].token === startDelim.token - 1 && Q[startDelim.end + 1].token === endDelim.token + 1;
-		const ch = String.fromCharCode(startDelim.K);
+		const endDelim = delimiters[startDelim.end];
+		const isStrong = i > 0 && delimiters[i - 1].end === startDelim.end + 1 && delimiters[i - 1].marker === startDelim.marker && delimiters[i - 1].token === startDelim.token - 1 && delimiters[startDelim.end + 1].token === endDelim.token + 1;
+		const ch = String.fromCharCode(startDelim.marker);
 		const token_o = state.tokens[startDelim.token];
 		token_o.type = isStrong ? "strong_open" : "em_open";
 		token_o.content = "";
@@ -1021,14 +1021,14 @@ function postProcess(state, Q) {
 		token_c.type = isStrong ? "strong_close" : "em_close";
 		token_c.content = "";
 		if (isStrong) {
-			state.tokens[Q[i - 1].token].content = "";
-			state.tokens[Q[startDelim.end + 1].token].content = "";
+			state.tokens[delimiters[i - 1].token].content = "";
+			state.tokens[delimiters[startDelim.end + 1].token].content = "";
 			i--;
 		}
 	}
 }
 function emphasis_post_process(state) {
-	postProcess(state, state.Q);
+	postProcess(state, state.delimiters);
 }
 var emphasis_default = {
 	tokenize: emphasis_tokenize,
@@ -1044,7 +1044,7 @@ function link(state, silent) {
 	let parseReference = true;
 	if (state.src.charCodeAt(state.pos) !== 91) return false;
 	const oldPos = state.pos;
-	const max = state.X;
+	const max = state.posMax;
 	const labelStart = state.pos + 1;
 	const labelEnd = parseLinkLabel(state, state.pos, true);
 	if (labelEnd < 0) return false;
@@ -1058,7 +1058,7 @@ function link(state, silent) {
 		}
 		if (pos >= max) return false;
 		start = pos;
-		res = parseLinkDestination(state.src, pos, state.X);
+		res = parseLinkDestination(state.src, pos, state.posMax);
 		if (res.ok) {
 			href = res.str;
 			pos = res.pos;
@@ -1067,7 +1067,7 @@ function link(state, silent) {
 				code = state.src.charCodeAt(pos);
 				if (!isSpace(code) && code !== 10) break;
 			}
-			res = parseLinkTitle(state.src, pos, state.X);
+			res = parseLinkTitle(state.src, pos, state.posMax);
 			if (pos < max && start !== pos && res.ok) {
 				title = res.str;
 				pos = res.pos;
@@ -1088,7 +1088,7 @@ function link(state, silent) {
 			else pos = labelEnd + 1;
 		} else pos = labelEnd + 1;
 		if (!label) label = state.src.slice(labelStart, labelEnd);
-		ref = state.F[normalizeReference(label)];
+		ref = state.references[normalizeReference(label)];
 		if (!ref) {
 			state.pos = oldPos;
 			return false;
@@ -1098,7 +1098,7 @@ function link(state, silent) {
 	}
 	if (!silent) {
 		state.pos = labelStart;
-		state.X = labelEnd;
+		state.posMax = labelEnd;
 		const token_o = state.push("link_open", 1);
 		const attrs = [["href", href]];
 		token_o.attrs = attrs;
@@ -1107,7 +1107,7 @@ function link(state, silent) {
 		state.push("link_close", -1);
 	}
 	state.pos = pos;
-	state.X = max;
+	state.posMax = max;
 	return true;
 }
 
@@ -1116,7 +1116,7 @@ function image(state, silent) {
 	let code, content, label, pos, ref, res, title, start;
 	let href = "";
 	const oldPos = state.pos;
-	const max = state.X;
+	const max = state.posMax;
 	if (state.src.charCodeAt(state.pos) !== 33) return false;
 	if (state.src.charCodeAt(state.pos + 1) !== 91) return false;
 	const labelStart = state.pos + 2;
@@ -1131,7 +1131,7 @@ function image(state, silent) {
 		}
 		if (pos >= max) return false;
 		start = pos;
-		res = parseLinkDestination(state.src, pos, state.X);
+		res = parseLinkDestination(state.src, pos, state.posMax);
 		if (res.ok) {
 			href = res.str;
 			pos = res.pos;
@@ -1141,7 +1141,7 @@ function image(state, silent) {
 			code = state.src.charCodeAt(pos);
 			if (!isSpace(code) && code !== 10) break;
 		}
-		res = parseLinkTitle(state.src, pos, state.X);
+		res = parseLinkTitle(state.src, pos, state.posMax);
 		if (pos < max && start !== pos && res.ok) {
 			title = res.str;
 			pos = res.pos;
@@ -1163,7 +1163,7 @@ function image(state, silent) {
 			else pos = labelEnd + 1;
 		} else pos = labelEnd + 1;
 		if (!label) label = state.src.slice(labelStart, labelEnd);
-		ref = state.F[normalizeReference(label)];
+		ref = state.references[normalizeReference(label)];
 		if (!ref) {
 			state.pos = oldPos;
 			return false;
@@ -1174,7 +1174,7 @@ function image(state, silent) {
 	if (!silent) {
 		content = state.src.slice(labelStart, labelEnd);
 		const tokens = [];
-		parseInline(content, state.F, tokens);
+		parseInline(content, state.references, tokens);
 		const token = state.push("image", 0);
 		const attrs = [["src", href]];
 		token.attrs = attrs;
@@ -1183,7 +1183,7 @@ function image(state, silent) {
 		if (title) attrs.push(["title", title]);
 	}
 	state.pos = pos;
-	state.X = max;
+	state.posMax = max;
 	return true;
 }
 
@@ -1199,7 +1199,7 @@ function isLetter(ch) {
 	return lc >= 97 && lc <= 122;
 }
 function html_inline(state, silent) {
-	const max = state.X;
+	const max = state.posMax;
 	const pos = state.pos;
 	if (state.src.charCodeAt(pos) !== 60 || pos + 2 >= max) return false;
 	const ch = state.src.charCodeAt(pos + 1);
@@ -1215,21 +1215,21 @@ function html_inline(state, silent) {
 }
 
 // node_modules/markdown-it/lib/rules_inline/balance_pairs.mjs
-function processDelimiters(Q) {
+function processDelimiters(delimiters) {
 	const openersBottom = {};
-	const max = Q.length;
+	const max = delimiters.length;
 	if (!max) return;
 	let headerIdx = 0;
 	let lastTokenIdx = -2;
 	const jumps = [];
 	for (let closerIdx = 0; closerIdx < max; closerIdx++) {
-		const closer = Q[closerIdx];
+		const closer = delimiters[closerIdx];
 		jumps.push(0);
-		if (Q[headerIdx].K !== closer.K || lastTokenIdx !== closer.token - 1) headerIdx = closerIdx;
+		if (delimiters[headerIdx].marker !== closer.marker || lastTokenIdx !== closer.token - 1) headerIdx = closerIdx;
 		lastTokenIdx = closer.token;
 		closer.length = closer.length || 0;
 		if (!closer.close) continue;
-		if (!openersBottom.hasOwnProperty(closer.K)) openersBottom[closer.K] = [
+		if (!openersBottom.hasOwnProperty(closer.marker)) openersBottom[closer.marker] = [
 			-1,
 			-1,
 			-1,
@@ -1237,12 +1237,12 @@ function processDelimiters(Q) {
 			-1,
 			-1
 		];
-		const minOpenerIdx = openersBottom[closer.K][(closer.open ? 3 : 0) + closer.length % 3];
+		const minOpenerIdx = openersBottom[closer.marker][(closer.open ? 3 : 0) + closer.length % 3];
 		let openerIdx = headerIdx - jumps[headerIdx] - 1;
 		let newMinOpenerIdx = openerIdx;
 		for (; openerIdx > minOpenerIdx; openerIdx -= jumps[openerIdx] + 1) {
-			const opener = Q[openerIdx];
-			if (opener.K !== closer.K) continue;
+			const opener = delimiters[openerIdx];
+			if (opener.marker !== closer.marker) continue;
 			if (opener.open && opener.end < 0) {
 				let isOddMatch = false;
 				if (opener.close || closer.open) {
@@ -1251,7 +1251,7 @@ function processDelimiters(Q) {
 					}
 				}
 				if (!isOddMatch) {
-					const lastJump = openerIdx > 0 && !Q[openerIdx - 1].open ? jumps[openerIdx - 1] + 1 : 0;
+					const lastJump = openerIdx > 0 && !delimiters[openerIdx - 1].open ? jumps[openerIdx - 1] + 1 : 0;
 					jumps[closerIdx] = closerIdx - openerIdx + lastJump;
 					jumps[openerIdx] = lastJump;
 					closer.open = false;
@@ -1263,33 +1263,33 @@ function processDelimiters(Q) {
 				}
 			}
 		}
-		if (newMinOpenerIdx !== -1) openersBottom[closer.K][(closer.open ? 3 : 0) + (closer.length || 0) % 3] = newMinOpenerIdx;
+		if (newMinOpenerIdx !== -1) openersBottom[closer.marker][(closer.open ? 3 : 0) + (closer.length || 0) % 3] = newMinOpenerIdx;
 	}
 }
 function link_pairs(state) {
-	processDelimiters(state.Q);
+	processDelimiters(state.delimiters);
 }
 
 // node_modules/markdown-it/lib/helpers/parse_link_label.mjs
 function parseLinkLabel(state, start, disableNested) {
-	let V, found, K, prevPos;
-	const max = state.X;
+	let level, found, marker, prevPos;
+	const max = state.posMax;
 	const oldPos = state.pos;
 	state.pos = start + 1;
-	V = 1;
+	level = 1;
 	while (state.pos < max) {
-		K = state.src.charCodeAt(state.pos);
-		if (K === 93) {
-			V--;
-			if (V === 0) {
+		marker = state.src.charCodeAt(state.pos);
+		if (marker === 93) {
+			level--;
+			if (level === 0) {
 				found = true;
 				break;
 			}
 		}
 		prevPos = state.pos;
 		skipToken(state);
-		if (K === 91) {
-			if (prevPos === state.pos - 1) V++;
+		if (marker === 91) {
+			if (prevPos === state.pos - 1) level++;
 			else if (disableNested) {
 				state.pos = oldPos;
 				return -1;
@@ -1331,7 +1331,7 @@ function parseLinkDestination(str, start, max) {
 		}
 		return result;
 	}
-	let V = 0;
+	let level = 0;
 	while (pos < max) {
 		code = str.charCodeAt(pos);
 		if (code === 32) break;
@@ -1342,17 +1342,17 @@ function parseLinkDestination(str, start, max) {
 			continue;
 		}
 		if (code === 40) {
-			V++;
-			if (V > 32) return result;
+			level++;
+			if (level > 32) return result;
 		}
 		if (code === 41) {
-			if (V === 0) break;
-			V--;
+			if (level === 0) break;
+			level--;
 		}
 		pos++;
 	}
 	if (start === pos) return result;
-	if (V !== 0) return result;
+	if (level !== 0) return result;
 	result.str = unescapeAll(str.slice(start, pos));
 	result.pos = pos;
 	result.ok = true;
@@ -1368,28 +1368,28 @@ function parseLinkTitle(str, start, max, prev_state) {
 		can_continue: false,
 		pos: 0,
 		str: "",
-		K: 0
+		marker: 0
 	};
 	if (prev_state) {
 		state.str = prev_state.str;
-		state.K = prev_state.K;
+		state.marker = prev_state.marker;
 	} else {
 		if (pos >= max) return state;
-		let K = str.charCodeAt(pos);
-		if (K !== 34 && K !== 39 && K !== 40) return state;
+		let marker = str.charCodeAt(pos);
+		if (marker !== 34 && marker !== 39 && marker !== 40) return state;
 		start++;
 		pos++;
-		if (K === 40) K = 41;
-		state.K = K;
+		if (marker === 40) marker = 41;
+		state.marker = marker;
 	}
 	while (pos < max) {
 		code = str.charCodeAt(pos);
-		if (code === state.K) {
+		if (code === state.marker) {
 			state.pos = pos + 1;
 			state.str += unescapeAll(str.slice(start, pos));
 			state.ok = true;
 			return state;
-		} else if (code === 40 && state.K === 41) return state;
+		} else if (code === 40 && state.marker === 41) return state;
 		else if (code === 92 && pos + 1 < max) pos++;
 		pos++;
 	}
@@ -1413,24 +1413,24 @@ var Token = class {
 
 // scripts/state-block.js
 var StateBlock = class {
-	constructor(src, F, tokens) {
+	constructor(src, references, tokens) {
 		this.src = src;
-		this.F = F;
+		this.references = references;
 		this.tokens = tokens;
-		this.B = [];
-		this.E = [];
-		this.T = [];
-		this.C = [];
-		this.U = [];
-		this.I = this.L = this.V = 0;
-		this.J = -1;
+		this.bMarks = [];
+		this.eMarks = [];
+		this.tShift = [];
+		this.sCount = [];
+		this.bsCount = [];
+		this.blkIndent = this.line = this.level = 0;
+		this.listIndent = -1;
 		this.tight = false;
-		const L = (begin, end, shift, columns) => {
-			this.B.push(begin);
-			this.E.push(end);
-			this.T.push(shift);
-			this.C.push(columns);
-			this.U.push(0);
+		const line = (begin, end, shift, columns) => {
+			this.bMarks.push(begin);
+			this.eMarks.push(end);
+			this.tShift.push(shift);
+			this.sCount.push(columns);
+			this.bsCount.push(0);
 		};
 		for (let begin = 0, end; begin < src.length; begin = end + 1) {
 			end = src.indexOf("\n", begin);
@@ -1438,27 +1438,27 @@ var StateBlock = class {
 			let pos = begin, columns = 0;
 			for (; isSpace(src.charCodeAt(pos)); pos++) columns += src[pos] === "	" ? 4 - columns % 4 : 1;
 			if (pos === src.length) break;
-			L(begin, end, pos - begin, columns);
+			line(begin, end, pos - begin, columns);
 		}
-		this.Y = this.B.length;
-		L(src.length, src.length, 0, 0);
+		this.lineMax = this.bMarks.length;
+		line(src.length, src.length, 0, 0);
 	}
 	push(type, nesting) {
 		const token = new Token(type);
-		if (nesting < 0) this.V--;
-		token.V = this.V;
-		if (nesting > 0) this.V++;
+		if (nesting < 0) this.level--;
+		token.level = this.level;
+		if (nesting > 0) this.level++;
 		this.tokens.push(token);
 		return token;
 	}
-	N(L) {
-		return this.B[L] + this.T[L] >= this.E[L];
+	isEmpty(line) {
+		return this.bMarks[line] + this.tShift[line] >= this.eMarks[line];
 	}
-	skipEmptyLines(L) {
-		while (L < this.Y && this.N(L)) L++;
-		return L;
+	skipEmptyLines(line) {
+		while (line < this.lineMax && this.isEmpty(line)) line++;
+		return line;
 	}
-	O(pos) {
+	skipSpaces(pos) {
 		while (isSpace(this.src.charCodeAt(pos))) pos++;
 		return pos;
 	}
@@ -1476,13 +1476,13 @@ var StateBlock = class {
 	}
 	getLines(begin, end, indent, keepLastLF) {
 		let out = "";
-		for (let L = begin; L < end; L++) {
-			const start = this.B[L], last = this.E[L] + (L + 1 < end || keepLastLF ? 1 : 0);
+		for (let line = begin; line < end; line++) {
+			const start = this.bMarks[line], last = this.eMarks[line] + (line + 1 < end || keepLastLF ? 1 : 0);
 			let pos = start, columns = 0;
 			while (pos < last && columns < indent) {
 				const code = this.src.charCodeAt(pos);
-				if (code === 9) columns += 4 - (columns + this.U[L]) % 4;
-				else if (isSpace(code) || pos - start < this.T[L]) columns++;
+				if (code === 9) columns += 4 - (columns + this.bsCount[line]) % 4;
+				else if (isSpace(code) || pos - start < this.tShift[line]) columns++;
 				else break;
 				pos++;
 			}
@@ -1494,43 +1494,43 @@ var StateBlock = class {
 
 // scripts/state-inline.js
 var StateInline = class {
-	constructor(src, F, tokens) {
+	constructor(src, references, tokens) {
 		this.src = src;
-		this.F = F;
+		this.references = references;
 		this.tokens = tokens;
-		this.pos = this.V = 0;
-		this.X = src.length;
-		this.G = "";
+		this.pos = this.level = 0;
+		this.posMax = src.length;
+		this.pending = "";
 		this.cache = {};
-		this.groups = [this.Q = []];
+		this.groups = [this.delimiters = []];
 		this.outer = [];
 		this.backticks = {};
-		this.W = false;
+		this.backticksScanned = false;
 	}
-	H() {
-		if (!this.G) return;
+	pushPending() {
+		if (!this.pending) return;
 		const token = new Token("text");
-		token.content = this.G;
+		token.content = this.pending;
 		this.tokens.push(token);
-		this.G = "";
+		this.pending = "";
 	}
 	push(type, nesting) {
-		this.H();
+		this.pushPending();
 		const token = new Token(type);
-		this.V += nesting;
-		if (nesting < 0) this.Q = this.outer.pop();
+		this.level += nesting;
+		if (nesting < 0) this.delimiters = this.outer.pop();
 		if (nesting > 0) {
-			this.outer.push(this.Q);
-			this.groups.push(this.Q = []);
+			this.outer.push(this.delimiters);
+			this.groups.push(this.delimiters = []);
 		}
 		this.tokens.push(token);
 		return token;
 	}
 	scanDelims(start, canSplitWord) {
-		const { src } = this, K = src[start];
+		const { src } = this, marker = src[start];
 		let pos = start;
-		while (pos < this.X && src[pos] === K) pos++;
-		const last = start > 0 ? src[start - 1] : " ", next = pos < this.X ? src[pos] : " ";
+		while (pos < this.posMax && src[pos] === marker) pos++;
+		const last = start > 0 ? src[start - 1] : " ", next = pos < this.posMax ? src[pos] : " ";
 		const lastPunct = PUNCT.test(last), nextPunct = PUNCT.test(next), lastSpace = SPACE.test(last), nextSpace = SPACE.test(next);
 		const left = !nextSpace && (!nextPunct || lastSpace || lastPunct), right = !lastSpace && (!lastPunct || nextSpace || nextPunct);
 		return {
@@ -1547,14 +1547,14 @@ const SPACE = /[\t-\r\p{Zs}]/u;
 const at = (re, state) => {
 	re.lastIndex = state.pos;
 	const m = re.exec(state.src);
-	return m && re.lastIndex <= state.X ? m : null;
+	return m && re.lastIndex <= state.posMax ? m : null;
 };
 const TEXT = /[^\n!#$%&*+\-:<=>@[\\\]^_`{}~]+/y;
 function text(state, silent) {
 	TEXT.lastIndex = state.pos;
 	if (!TEXT.exec(state.src)) return false;
-	const end = Math.min(TEXT.lastIndex, state.X);
-	if (!silent) state.G += state.src.slice(state.pos, end);
+	const end = Math.min(TEXT.lastIndex, state.posMax);
+	if (!silent) state.pending += state.src.slice(state.pos, end);
 	state.pos = end;
 	return true;
 }
@@ -1562,12 +1562,12 @@ const ESCAPE = /\\(?:(\n)[ \t]*|([!-/:-@[-`{-~])|[^])/uy;
 function escape(state, silent) {
 	ESCAPE.lastIndex = state.pos;
 	const m = ESCAPE.exec(state.src);
-	if (!m || state.pos + 1 >= state.X) return false;
+	if (!m || state.pos + 1 >= state.posMax) return false;
 	if (!silent) {
 		if (m[1]) state.push("hardbreak", 0);
 		else state.push("text_special", 0).content = m[2] ?? m[0];
 	}
-	state.pos = Math.min(ESCAPE.lastIndex, state.X);
+	state.pos = Math.min(ESCAPE.lastIndex, state.posMax);
 	return true;
 }
 const ANGLED = /<(?:([a-z][a-z\d+.-]{1,31}:[^<>\0- ]*)|([\w.!#$%&'*+/=?^`{|}~-]+@[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)*))>/iy;
@@ -1727,27 +1727,27 @@ const ENDS_REFERENCE = [table, ...ENDS_QUOTE];
 const ENDS_PARAGRAPH = [
 	table,
 	...ENDS_LIST,
-	(state, L, endLine) => list(state, L, endLine, 2),
+	(state, line, endLine) => list(state, line, endLine, 2),
 	html_block,
 	heading
 ];
-const ends = (rules, state, L, endLine) => rules.some((rule) => rule(state, L, endLine, true));
-function tokenizeBlocks(state, L, endLine) {
+const ends = (rules, state, line, endLine) => rules.some((rule) => rule(state, line, endLine, true));
+function tokenizeBlocks(state, line, endLine) {
 	let hasEmptyLines = false;
-	while (L < endLine) {
-		state.L = L = state.skipEmptyLines(L);
-		if (L >= endLine || state.C[L] < state.I) break;
-		if (state.V >= NESTING) {
-			state.L = endLine;
+	while (line < endLine) {
+		state.line = line = state.skipEmptyLines(line);
+		if (line >= endLine || state.sCount[line] < state.blkIndent) break;
+		if (state.level >= NESTING) {
+			state.line = endLine;
 			break;
 		}
-		BLOCKS.some((rule) => rule(state, L, endLine, false));
+		BLOCKS.some((rule) => rule(state, line, endLine, false));
 		state.tight = !hasEmptyLines;
-		if (state.N(state.L - 1)) hasEmptyLines = true;
-		L = state.L;
-		if (L < endLine && state.N(L)) {
+		if (state.isEmpty(state.line - 1)) hasEmptyLines = true;
+		line = state.line;
+		if (line < endLine && state.isEmpty(line)) {
 			hasEmptyLines = true;
-			state.L = ++L;
+			state.line = ++line;
 		}
 	}
 }
@@ -1772,32 +1772,32 @@ const PAIRS = [
 function skipToken(state) {
 	const { pos, cache } = state;
 	if (cache[pos] === void 0) {
-		if (state.V >= NESTING) state.pos = state.X + 1;
+		if (state.level >= NESTING) state.pos = state.posMax + 1;
 		else {
-			state.V++;
+			state.level++;
 			if (!INLINES.some((rule) => rule(state, true))) state.pos++;
-			state.V--;
+			state.level--;
 		}
 		cache[pos] = state.pos;
 	}
 	state.pos = cache[pos];
 }
 function tokenizeInline(state) {
-	while (state.pos < state.X) if (state.V >= NESTING || !INLINES.some((rule) => rule(state, false))) state.G += state.src[state.pos++];
-	state.H();
+	while (state.pos < state.posMax) if (state.level >= NESTING || !INLINES.some((rule) => rule(state, false))) state.pending += state.src[state.pos++];
+	state.pushPending();
 }
-function parseInline(source, F, tokens) {
-	const state = new StateInline(source, F, tokens);
+function parseInline(source, references, tokens) {
+	const state = new StateInline(source, references, tokens);
 	tokenizeInline(state);
-	for (const rule of PAIRS) for (state.Q of state.groups) rule(state);
+	for (const rule of PAIRS) for (state.delimiters of state.groups) rule(state);
 }
 function tokenize(source) {
-	const F = {}, tokens = [];
-	const state = new StateBlock(source.replace(/\r\n?/g, "\n").replace(/\0/g, "�"), F, tokens);
-	tokenizeBlocks(state, 0, state.Y);
+	const references = {}, tokens = [];
+	const state = new StateBlock(source.replace(/\r\n?/g, "\n").replace(/\0/g, "�"), references, tokens);
+	tokenizeBlocks(state, 0, state.lineMax);
 	for (const t of tokens) {
 		if (t.type === "inline") {
-			parseInline(t.content, F, t.children);
+			parseInline(t.content, references, t.children);
 			t.children = autolink(t.children);
 		}
 		if (t.type === "fence") t.info = unescapeAll(t.info);
