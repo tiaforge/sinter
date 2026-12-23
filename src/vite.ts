@@ -60,6 +60,9 @@ import { importModule, loadHelpers, loadingHelpers, unloadedMessage, type NodeHe
 import { FoldCache, foldReason, foldVerdicts, resolveImport, setAppAliases } from './fold-check.js';
 import { COMPUTE_WORKER } from './compute-worker.js';
 
+/** the threads of helpers this process has started: their numbers (`PageCompiler.helperThread`) */
+let helperThreads = 0;
+
 /** `sinter({ compiler })`: another implementation of sinter's `compile()`; it gives what `compile()` gives for the same options */
 export interface PageCompiler {
   /** for messages */
@@ -69,9 +72,15 @@ export interface PageCompiler {
   compile(html: string, options: CompileOptions): CompileResult;
   /**
    * `compile()` away from this thread, if it has one: a build then compiles several pages at once. What the options' functions
-   * do is as in `compile()`: they are called on this thread, one page's calls in their order.
+   * do is as in `compile()`: they are called on this thread, one page's calls in their order. With `helpers`, those of
+   * `helperValues` may be called on the thread with that number instead, once it serves them (`helperThread`).
    */
-  compileAsync?(html: string, options: CompileOptions): Promise<CompileResult>;
+  compileAsync?(html: string, options: CompileOptions, helpers?: number): Promise<CompileResult>;
+  /**
+   * The URL of a module with `serve(helpers, id, hashOf)`. A build of many pages calls it in a thread that has loaded the helpers
+   * module too; for a call made there, `foldLog` is told `#` and the hash (`hashOf`) of the result.
+   */
+  helperThread?: string;
   /**
    * For a result of `compileOptions.prefetchLater`, as sinter's own: a build then takes what other pages read of a page from
    * its one compile. Without both, every page is compiled once more for its description.
@@ -476,11 +485,13 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     describedPrefetch: (out: CompileResult) => pool?.describedPrefetch(out) ?? ownDescribed(out),
     moduleWith: (out: CompileResult, prefetch: string | null) => pool?.moduleWith(out, prefetch) ?? ownModuleWith(out, prefetch),
   };
+  /** the number of the thread that has the helpers too, for a compiler that calls them there (`PageCompiler.helperThread`) */
+  let helperThread: number | undefined;
   /** `compile` away from this thread; null: there is none for this build */
   const compileAsync = (): ((html: string, o: CompileOptions, read?: (file: string) => void) => Promise<CompileResult>) | null => {
     const c = options.compiler;
     if (dev) return null;
-    if (c) return c.compileAsync ? (html, o) => c.compileAsync!(html, o) : null;
+    if (c) return c.compileAsync ? (html, o) => c.compileAsync!(html, o, helperThread) : null;
     return pool && ((html, o, read) => pool!.compile(html, o, read));
   };
   const compile: typeof ownCompile = options.compiler ? (html, o) => options.compiler!.compile(html, o) : ownCompile;
@@ -528,6 +539,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   let devProject: ReturnType<typeof project> | null = null;
   /** a build's `configResolved` until its `buildStart`: the project read there is kept for that phase */
   let configPhase = false;
+  /** leaves out the plugins' hooks that this build has no use for (`optional`, below) */
+  let unusedHooks = () => {};
+  /** when that phase began, and the folders its compiles listed (`configKept`) */
+  let configSince = 0;
+  const configLists = new Map<string, string[]>();
   const proj = () => buildProject ?? (server ? (devProject ??= project(root, options)) : configPhase ? (buildProject = project(root, options)) : project(root, options));
   let dev = false;
   let server: ViteDevServer | null = null;
@@ -1391,7 +1407,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     // the list's entries, its axes' entries and the SN340/SN341 errors are the walk's: a description's single pass
     // (`describeOnly`, nothing evaluated), not the page's two
     // (test/compiler/template-probe.test.ts)
-    const out = compile(html, { ...compileOptionsOf(p), file, dev, helpers: helpersOf(p.helpers), readFile: readVia(p), ...(dev ? {} : { globCache, componentCache }), ...contentOpts(locale), describeOnly: true, ...(locale ? { locale: { name: locale, urls: null, base: resolved?.base ?? '/', ...(cpaths() ? { paths: cpaths()! } : {}) } } : {}), ...(vals.length ? { axes: vals } : {}) });
+    const out = compile(html, { ...compileOptionsOf(p), file, dev, helpers: helpersOf(p.helpers), readFile: readVia(p), ...(dev ? {} : { globCache, componentCache }), ...contentOpts(locale), describeOnly: true, ...(configPhase ? { listFiles: (dir: string) => { const l = p.listFiles(dir); configLists.set(dir, l); return l; } } : {}), ...(locale ? { locale: { name: locale, urls: null, base: resolved?.base ?? '/', ...(cpaths() ? { paths: cpaths()! } : {}) } } : {}), ...(vals.length ? { axes: vals } : {}) });
     const fatal = out.diagnostics.filter((d) => d.severity === 'error' && /^SN34[01]$/.test(d.code));
     if (fatal.length) throw new Error(`sinter: ${fatal.map(formatDiagnostic).join('\n')}`);
     const t = { pages: out.pages ?? null, axes: out.axes ?? null };
@@ -1916,6 +1932,25 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     if ('error' in r) throw r.error;
     return r.text;
   });
+  /**
+   * whether what the config phase read for the template probe is what the build would read now: none of its files changed
+   * since the phase began (or in the 2 seconds before: a file system may keep no finer times), and its folders list the
+   * same files. The build then goes on with those lists (a folder of posts read and parsed once, not twice)
+   */
+  const configKept = (p: ReturnType<typeof project>): boolean => {
+    const since = configSince - 2000;
+    configSince = 0;
+    if (since < 0 || !templatesKept.size) return false;
+    try {
+      for (const [file, r] of buildReads) {
+        if ('error' in r) return false;
+        const s = statSync(file);
+        if (s.mtimeMs >= since || s.ctimeMs >= since) return false;
+      }
+      for (const [dir, files] of configLists) { const now = p.listFiles(dir); if (now.length !== files.length || now.some((f, i) => f !== files[i])) return false; }
+      return true;
+    } catch { return false; } finally { configLists.clear(); }
+  };
   /** the build's helper calls that folded, by page and call, for the cross-check at its end */
   /** Vite's HTML step skipped for pages it does not change (configResolved), and those pages, by file, while it runs */
   let htmlSkip = false;
@@ -1972,7 +2007,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const logFold = (page: string, key: string, args: FoldArg[], result: string, id: number) => {
     // ids count from 0 when the page's calls start afresh: what an earlier run logged is replaced
     const calls = id === 0 || !foldCalls.has(page) ? foldCalls.set(page, []).get(page)! : foldCalls.get(page)!;
-    calls.push({ key, args, hash: hashOf(result), id });
+    calls.push({ key, args, hash: result[0] === '#' ? result.slice(1) : hashOf(result), id });
   };
 
   /**
@@ -2440,6 +2475,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       root = config.root;
       dev = config.command === 'serve';
       configPhase = !dev;
+      configSince = dev ? 0 : Date.now();
+      configLists.clear();
       resolved = config;
       // the build's walks of the app's modules (the lazy packages' reach, `prerender: 'auto'`) follow its aliases, as Vite does
       setAppAliases(root, config.resolve.alias);
@@ -2541,6 +2578,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           if (b.rollupOptions) b.rollupOptions.input = input;
         }
       }
+      unusedHooks();
     },
 
     configureServer(s) {
@@ -2633,15 +2671,14 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       described.clear(); entriesDescribed.clear(); axisListsKept = null; axisIndexKept = null;
       lateParts.clear(); latePages.clear(); lateSettled.clear(); latePlain = null; nextKept.clear(); cssKept.clear(); lateReady = null; auditedDescriptions.clear();
       pagesCache = null;
-      buildReads.clear();
-      globCache.clear();
+      const project0 = dev ? null : project(root, options);
+      if (!project0 || !configKept(project0)) { buildReads.clear(); globCache.clear(); templatesKept.clear(); }
       componentCache.clear();
       templates.clear();
       definitions.clear();
       buildUnits.clear();
       pool?.fresh();
       describedDefinitions.clear();
-      templatesKept.clear();
       sourceKept = null;
       buildProject = null;
       configPhase = false;
@@ -2649,7 +2686,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       // a fresh instance each build: under `--watch`, edits to the helpers count, and nothing a helper kept from the
       // last build (or the memo, by the instance) carries over into this one (the project read first, for both)
       nodeHelpers = null;
-      const p = buildProject = project(root, options);
+      const p = buildProject = project0!;
       await helpersReady();
       if (options.compute?.length) computeChecks(this, p);
       // the cross-check's worker, loading its fresh copy of the helpers while the pages compile (a build's own: none
@@ -2657,8 +2694,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       crossLater?.stop();
       crossLater = null;
       crossPending = null;
+      helperThread = undefined;
       if (isClient(this) && crossLateOn() && helpersNow?.module && p.helpersFile) {
-        try { crossLater = crossWorker({ root, helpersFile: p.helpersFile, ...helpersConfig() }); } catch { crossLater = null; }
+        const c = options.compiler;
+        helperThread = c?.compileAsync && c.helperThread && threadsFor(entries().length) ? ++helperThreads : undefined;
+        try { crossLater = crossWorker({ root, helpersFile: p.helpersFile, ...helpersConfig(), ...(helperThread ? { serve: { module: c!.helperThread!, id: helperThread } } : {}) }); } catch { crossLater = null; }
       }
       // the modules that declare helpers: one an early binding calls may be shared with the page bundle (shared-build.ts)
       compiled.clear(); decisions.clear(); shared.clear(); unshared.clear(); registered.clear(); specFiles.clear();
@@ -2676,8 +2716,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           helperFiles.add(f);
         }
       }
-      const threads = !options.compiler && isClient(this) ? threadsFor(entries().length) : 0;
-      if (threads) pool ??= new CompilePool(threads, ownCompile);
+      const threads = isClient(this) ? threadsFor(entries().length) : 0;
+      if (threads && !options.compiler) pool ??= new CompilePool(threads, ownCompile);
       pagesDone = new Promise((ok) => { pagesReady = ok; });
       if (!helperFiles.size || !entries().length) pagesReady();
       appEarly = p.early;
@@ -4452,6 +4492,15 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       htmlCount.kept = htmlCount.through = 0;
     },
   };
+  // hooks a build has no use for: the bundler calls one for each chunk (`renderChunk`, `augmentChunkHash`), and hands its
+  // whole bundle over for the others, which takes longer the more pages there are
+  const optional: Array<[Plugin, 'renderChunk' | 'augmentChunkHash' | 'generateBundle' | 'writeBundle', () => boolean]> = [
+    [main, 'renderChunk', () => !!content?.namespaces.size], [main, 'augmentChunkHash', () => !!content?.namespaces.size],
+    [fontCheck, 'generateBundle', () => preloads.length > 0], [compileHints, 'generateBundle', () => !!options.compileHints || !!content?.namespaces.size],
+    [crossLate, 'generateBundle', () => !!proj().helpersFile], [crossLate, 'writeBundle', () => !!store],
+  ];
+  const hooks = optional.map(([plugin, name]) => plugin[name]);
+  unusedHooks = () => optional.forEach(([plugin, name, used], i) => { (plugin as unknown as Record<string, unknown>)[name] = dev || resolved?.build.watch || used() ? hooks[i] : undefined; });
   return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate];
 }
 

@@ -161,7 +161,7 @@ export interface CompileOptions {
   helperWrites?: ReadonlyMap<string, ReadonlyArray<{ what: string; place: string } | null>>;
   /**
    * a build: each distinct call that ran at build time and gave plain data (once per page), its arguments (another
-   * call's result by its id) and its result (`resultKey`), which the build runs again in a fresh copy of the helpers
+   * call's result by its id) and its result (`resultKey`, or `#` and its hash), which the build runs again in a fresh copy of the helpers
    * module at its end. `id` counts the page's calls from 0, again when the page starts afresh
    */
   foldLog?: (key: string, args: FoldArg[], result: string, id: number) => void;
