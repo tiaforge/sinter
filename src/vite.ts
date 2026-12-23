@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { flagsModule } from './core-parts.js';
 import { loadEnv, version as viteVersion, type InlineConfig, type Plugin, type ResolvedConfig, type ViteDevServer } from 'vite';
 import { collectionsIn, loadContent, writeNamespaceTypes, writeSnapshot, type LoadedContent } from './content-node.js';
-import { applyStrict, CODES, compile, describedPrefetch, moduleWith, pageHead, CONTENT_NS, formatDiagnostic, formatWarning, strictPromotes, suggest, type Code, type CheckUnit, type Diagnostic, type CompileResult, type SourceMap } from './compiler/index.js';
+import { applyStrict, CODES, compile as ownCompile, describedPrefetch, moduleWith, pageHead, CONTENT_NS, formatDiagnostic, formatWarning, strictPromotes, suggest, type Code, type CheckUnit, type Diagnostic, type CompileOptions, type CompileResult, type SourceMap } from './compiler/index.js';
 import { sinterFile } from './own-files.js';
 import { buildInput, checkOptionsOf, compileOptionsOf, htmlInputs, lazyOf, lazyReachOf, project, retiredExport, retiredOptions, staticPages, strictOf, type PluginApi, type ProjectOptions } from './project.js';
 import { CHUNK_MARK, chainText, componentOfHtml, isComponentScript, LAZY, lazyPackage, type LazyScan, lineCol, loaderModule, mentions, parseLazyId, reachLazy, rewriteLazy, scanLazy, stubModule } from './lazy-build.js';
@@ -59,9 +59,24 @@ import { importModule, loadHelpers, loadingHelpers, unloadedMessage, type NodeHe
 import { FoldCache, foldReason, foldVerdicts, resolveImport, setAppAliases } from './fold-check.js';
 import { COMPUTE_WORKER } from './compute-worker.js';
 
+/** `sinter({ compiler })`: another implementation of sinter's `compile()`; it gives what `compile()` gives for the same options */
+export interface PageCompiler {
+  /** for messages */
+  name: string;
+  /** the version of sinter it implements: a page's code runs on the runtime of that version */
+  sinter: string;
+  compile(html: string, options: CompileOptions): CompileResult;
+}
+
 export interface SinterOptions extends ProjectOptions {
   /** run `sinter check` at the end of `vite build` and fail it on type errors: on when the project has TypeScript; `false` turns it off */
   typecheck?: boolean;
+  /**
+   * the compiler the pages are compiled with, in builds and in dev (default: sinter's own).
+   * `sinter`: the version of sinter whose `compile()` it is. `sinter check`, the editor and
+   * `render()` keep sinter's own (docs/configuration.md#another-compiler).
+   */
+  compiler?: PageCompiler;
   /**
    * V8's explicit compile hints (default false): each page module starts with `//# allFunctionsCalledOnLoad`, so
    * Chromium compiles all of it as the page loads instead of each function on its first call. Worth it where a
@@ -403,6 +418,13 @@ const DRAW_PKG = '\0/@sinter/draw-packages-';
 /** the parts of rolldown's plugin context the draws' packages need */
 type DrawPkgCtx = { getModuleInfo(id: string): { importedIds: readonly string[]; importers: readonly string[] } | null; parse(code: string): unknown };
 
+/** `sinter({ compiler })`: a compiler of this version of sinter, or an error that says what is wrong */
+function checkCompiler(c: PageCompiler) {
+  if (typeof c !== 'object' || c === null || typeof c.compile !== 'function' || typeof c.sinter !== 'string') throw new Error("sinter({ compiler }): takes a compiler, `{ name, sinter, compile }`");
+  const { version } = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../package.json'), 'utf8')) as { version: string };
+  if (c.sinter !== version) throw new Error(`sinter({ compiler }): \`${c.name}\` compiles as sinter ${c.sinter}, and this is sinter ${version}: a page's code runs only on the runtime it was compiled for. Install the ${c.name} for ${version}, or leave \`compiler\` out`);
+}
+
 export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // the Vite server sinter starts to load the helpers module in Node (helpers-node.ts): nothing of sinter runs in it
   if (loadingHelpers()) return [{ name: 'sinter', api: { options, source: (f: string) => f } }, { name: 'sinter:post' }, { name: 'sinter:css-images' }, { name: 'sinter:fonts' }, { name: 'sinter:font-check' }, { name: 'sinter:pages' }, { name: 'sinter:compile-hints' }, { name: 'sinter' }, { name: 'sinter:html-in' }, { name: 'sinter:html-out' }];
@@ -427,13 +449,15 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   };
   // the options themselves, as nested ones: a typo (`typechek`) fails instead of doing nothing
   retiredOptions(options);
-  const OPTIONS = ['typecheck', 'compileHints', 'firstPaint', 'minifyHtml', 'images', 'redirects', 'incremental', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'compute', 'origins', 'fonts',
+  const OPTIONS = ['typecheck', 'compiler', 'compileHints', 'firstPaint', 'minifyHtml', 'images', 'redirects', 'incremental', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'compute', 'origins', 'fonts',
     'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict'];
   const unknown = Object.keys(options).find((k) => !OPTIONS.includes(k));
   if (unknown) throw new Error(`sinter({ ${unknown} }) is not an option.${didYouMean(unknown, OPTIONS)}`);
   if (options.fonts !== undefined && options.fonts !== false && (typeof options.fonts !== 'object' || options.fonts === null)) {
     throw new Error(`sinter({ fonts }): takes \`false\` or \`{ bundle, preload }\`, not ${JSON.stringify(options.fonts)}`);
   }
+  if (options.compiler !== undefined) checkCompiler(options.compiler);
+  const compile: typeof ownCompile = options.compiler ? (html, o) => options.compiler!.compile(html, o) : ownCompile;
   keysOf('fonts', options.fonts, ['bundle', 'preload']);
   if (options.compute != null && (!Array.isArray(options.compute) || options.compute.some((x) => typeof x !== 'string'))) {
     throw new Error(`sinter({ compute }): takes a list of helper names as markup calls them, e.g. \`compute: ['md.parse']\`, not ${JSON.stringify(options.compute)}`);
@@ -1523,6 +1547,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const lateWhy = (file: string): string | null => {
     if (dev) return 'dev';
     if ((process.env as Switches).SN_LATE_DESCRIBE === '0') return 'off';
+    // (a first pass's description and a module written again are read off sinter's own compile: `describedPrefetch`, `moduleWith`)
+    if (options.compiler) return 'another compiler';
     if (virtual.get(file)?.page) return 'an entry';
     if (spec()?.mode === 'auto') return "prerender: 'auto'";
     if (options.swap) return 'swaps';

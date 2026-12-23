@@ -19,6 +19,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 - `sinter({ incremental: true })`: a build keeps the pages it compiled, and the next one compiles only those an edit reaches, for
   sites with many pages from a CMS. Off by default ([incremental builds](docs/incremental-builds.md)).
+- `sinter({ compiler })` compiles the pages with another implementation of `compile()`. Without it nothing changes
+  ([another compiler](docs/configuration.md#another-compiler)).
 
 ### Changed
 

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { build, createLogger, type Plugin } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { compile, type CompileOptions } from '../../src/compiler/index.js';
 import sinter, { type SinterOptions } from '../../src/vite.js';
 
 const src = resolve(__dirname, '../../src');
@@ -363,6 +364,22 @@ describe('how it is built', () => {
     expect((await same(s)).kept).toBe(0);
     expect((await same(s)).kept).toBe(5);
   });
+
+  test('another compiler: none of the pages sinter\'s own compiled are used, nor the other way round', async () => {
+    const s = site('compiler'), { version } = JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf8')) as { version: string };
+    // (one that leaves out what a page read of its list: an entry's edit compiles all of the list's pages)
+    const other = { name: 'other', sinter: version, compile: (html: string, { track: _, ...o }: CompileOptions) => { const r = compile(html, o); return { ...r, html: r.html.replace('</body>', '<!-- other --></body>') }; } };
+    const own = s.options;
+    await same(s);
+    s.options = { ...own, compiler: other };
+    const first = await same(s);
+    expect(first.kept).toBe(0);
+    expect((await same(s)).kept).toBeGreaterThanOrEqual(5);
+    edit(s.root, 'posts.json', 'Post 3', 'Third');
+    expect((await same(s)).compiled).toBeGreaterThanOrEqual(6);
+    s.options = own;
+    expect((await same(s)).kept).toBe(0);
+  }, 60_000);
 
   test('the audit finds a page that is not what was kept', async () => {
     const s = site('audited'), dir = join(s.root, 'node_modules/.cache/sinter/pages'), { deserialize, serialize } = await import('node:v8');

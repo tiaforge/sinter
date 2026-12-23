@@ -39,6 +39,9 @@ export const posts = collection({ key: 'slug', load: async () => {
 } });
 ```
 
+With [another compiler](configuration.md#another-compiler), an edit of one entry compiles every page of its list again, unless the
+compiler fills `track` in the options it is given with what a page read of its lists.
+
 The loaders of the content module run in every build, and so do the checks that read the whole site: broken links to entries
 (`SN343`), two pages at one URL, the sitemap, `_redirects`, languages. Warnings of a page that is reused are printed again.
 
