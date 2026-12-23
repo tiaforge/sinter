@@ -1,12 +1,12 @@
 // @vitest-environment node
 // `sinter({ compiler })`: the pages are compiled by the compiler given, in builds and in dev, and a build with sinter's own
 // `compile()` given that way writes the files it writes without the option.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, createServer, type Plugin } from 'vite';
-import { afterAll, expect, test } from 'vitest';
+import { afterAll, expect, test, vi } from 'vitest';
 import { compile } from '../../src/compiler/index.js';
 import { hashOf } from '../../src/fold-cross.js';
 import sinter, { type PageCompiler, type SinterOptions } from '../../src/vite.js';
@@ -55,9 +55,11 @@ test('a compiler\'s helpers in a thread of their own: it is given them there, an
   process.env.SN_THREADS = '2';
   try {
     const own = await run('own', {}), asked = new Set<number | undefined>();
+    // (a build this small can be over before the thread has loaded the helpers)
+    const served = () => vi.waitFor(() => { if (!existsSync(note)) throw new Error('the helpers are not served'); }, { timeout: 30_000 });
     const compiler = (hash: (r: string) => string): PageCompiler => ({
       name: 'threads', sinter: version, compile, helperThread: pathToFileURL(module).href,
-      compileAsync: async (html, o, helpers) => { asked.add(helpers); return compile(html, { ...o, foldLog: (key, args, r, id) => o.foldLog!(key, args, `#${hash(r)}`, id) }); },
+      compileAsync: async (html, o, helpers) => { asked.add(helpers); if (helpers) await served(); return compile(html, { ...o, foldLog: (key, args, r, id) => o.foldLog!(key, args, `#${hash(r)}`, id) }); },
     });
     expect(await run('threads', { compiler: compiler(hashOf) })).toEqual(own);
     const [id, slug, hash] = JSON.parse(readFileSync(note, 'utf8')) as [number, string, string];
