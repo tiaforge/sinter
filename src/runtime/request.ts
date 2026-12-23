@@ -22,6 +22,8 @@ export interface SendInit {
    * sent once; a GET without one uses the policy `retry.get` names, if any.
    */
   retry?: string | false;
+  /** sends a `FormData` body in place of fetch, with a time limit of its own (the progress module) */
+  upload?: ((req: Request) => Promise<Response>) | undefined;
   /** a write's retry: no further try once this aborts (a newer `latest` trigger replaced it); a running try is never aborted */
   stop?: AbortSignal;
 }
@@ -79,10 +81,12 @@ export const toError = (e: unknown) => (e instanceof SinterError ? e : new Sinte
 export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer {
   let inflight = 0, writes = 0, writing = 0;
 
-  const terminal = async (req: Request): Promise<Response> => {
+  const terminal = async (req: Request, init: SendInit): Promise<Response> => {
     const signal = req.signal, c = new AbortController(), abort = () => c.abort(signal.reason);
     signal.aborted ? abort() : signal.addEventListener('abort', abort);
-    const timer = env.setTimeout(() => c.abort(), TIMEOUT, 'timeout');
+    // files take as long as they take, and fetch does not tell whether they move: no limit for a `FormData` body
+    const files = init.body instanceof FormData;
+    const timer = files ? 0 : env.setTimeout(() => c.abort(), TIMEOUT, 'timeout');
     try {
       const ahead = req.headers.has(PREFETCH_MARK);
       let out = req;
@@ -91,7 +95,7 @@ export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer 
       // failed early request fails this one (a retry policy's next try fetches: it is taken once)
       const early = ahead || !F.EARLY_REQ ? undefined : takeEarly(req, c.signal);
       if (early === null) layer.resent?.(req.url);
-      const sent = early || env.fetch(new Request(out, { signal: c.signal }));
+      const sent = early || (F.PROGRESS && files && init.upload || env.fetch)(new Request(out, { signal: c.signal }));
       if (F.SWAP && ahead) layer.ahead?.(out, sent, c);
       const res = await sent;
       // the session is gone: cached data must not outlive it, whatever the app does next
@@ -107,8 +111,6 @@ export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer 
       signal.removeEventListener('abort', abort);
     }
   };
-
-  const run = chain.reduceRight<(r: Request) => Promise<Response>>((next, mw) => (r) => mw(r, next), terminal);
 
   async function raw(url: string, init: SendInit = {}): Promise<Response> {
     const target = new URL(url, env.href());
@@ -131,14 +133,15 @@ export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer 
     const api = F.APIS && config.apis.length ? apiFor(target.href, env.href()) : null;
     if (F.APIS && api?.h) for (const k in api.h) headers.has(k) || headers.set(k, api.h[k]!);
     const credentials = F.APIS ? api?.c ?? 'same-origin' : 'same-origin';
+    const write = method != 'GET' && method != 'HEAD';
     // mutations outlive the page: a navigation right after a click must not cancel the write
     // (keepalive bodies are limited to 64 KiB; larger ones and uploads go without it)
-    const keepalive = method != 'GET' && method != 'HEAD' && (body == null || (typeof body == 'string' && bytes(body) < 60_000));
-    const write = method != 'GET' && method != 'HEAD';
+    const keepalive = write && (body == null || (typeof body == 'string' && bytes(body) < 60_000));
+    const run = chain.reduceRight<(r: Request) => Promise<Response>>((next, mw) => (r) => mw(r, next), (r) => terminal(r, init));
     // no retry module configured: sent once (dev builds warn about a `data-sn-retry` naming no policy)
     const retry = init.retry === false ? null : config.retry?.wrap(method, url, init, headers, layer, env);
     const once = async () => {
-      const res = await run(new Request(target, { method, headers, body: body ?? null, credentials, signal: init.signal ?? null, keepalive, ...(init.priority ? { priority: init.priority } : {}) } as RequestInit));
+      const res = await run(new Request(target, { method, headers, body: body ?? null, credentials, signal: init.signal ?? null, keepalive, priority: init.priority } as RequestInit));
       // also a 401 that middleware answered itself (fetch above clears before onUnauthorized runs)
       if (res.status == 401) clearCached(env);
       return res;

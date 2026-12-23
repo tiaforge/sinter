@@ -93,7 +93,7 @@ export function declare(cx: Compiler, parent: P5Parent, inTemplate = false, inRo
 
 /**
  * A non-form action `run()` starts gets no event: its trigger-time expressions (URL, body, call
- * arguments, confirm) type `$event` as `RunEvent<…>`, so `sinter check` reports unguarded reads.
+ * arguments, confirm), `then` and `catch` type `$event` as `RunEvent<…>`, so `sinter check` reports unguarded reads.
  * A form is submitted (`requestSubmit()`), so its `$event` is a real `SubmitEvent`.
  */
 export function runTargets(cx: Compiler) {
@@ -103,7 +103,7 @@ export function runTargets(cx: Compiler) {
     const el = cx.idEls.get(id);
     if (!el || el.tagName === 'form') continue;
     for (const { attr: a, i } of cx.exprsOf.get(el) ?? []) {
-      if (TRIGGER_TIME.has(a) && checkExpr(cx, i).event !== null) checkExpr(cx, i).run = true;
+      if ((TRIGGER_TIME.has(a) || a === 'data-sn-then' || a === 'data-sn-catch') && checkExpr(cx, i).event !== null) checkExpr(cx, i).run = true;
     }
   }
 }
@@ -774,15 +774,17 @@ export function bindings(cx: Compiler, el: P5Element, node: NodeDef, scope: Scop
     // `sn-navigate`: sinter's, for every navigation while the element is on the page (navigate.ts finds the
     // element by this mark, which stays in the HTML)
     if (event === 'sn-navigate') { cx.features.add('navigate'); setAttr(el, 'data-sn-navigate', ''); }
+    // `sn-progress`: how much of an action's upload is sent (progress.ts)
+    if (event === 'sn-progress') cx.features.add('progress');
     if (!kf && !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(event)) {
       report(cx, el, a.name, 'SN101', `event names are lowercase kebab-case: \`${a.name}\``, 0);
       continue;
     }
     // a layout's tag: the page's `<body>` handlers, for DOM events and sinter's own
     if (use?.layout && !kf && !DOM_EVENTS.has(event) && !SINTER_EVENTS.includes(event)) {
-      report(cx, el, a.name, 'SN315', `\`${event}\` is not an event the page's \`<body>\` hears: a layout's tag takes handlers for DOM events and sinter's \`sn-error\` and \`sn-dismiss\`.${didYouMean(event, [...SINTER_EVENTS, ...DOM_EVENTS])}`, 0,
+      report(cx, el, a.name, 'SN315', `\`${event}\` is not an event the page's \`<body>\` hears: a layout's tag takes handlers for DOM events and sinter's \`sn-error\`, \`sn-dismiss\` and \`sn-progress\`.${didYouMean(event, [...SINTER_EVENTS, ...DOM_EVENTS])}`, 0,
         'a component tells the page with an event it declares: `data-sn-emits="{ \'delete-start\': Item }"` on its template, `emit(\'delete-start\', item)` in it, and the page handles it on the component\'s tag (`<item-row data-sn-on-delete-start="…">`) or an element around it, in the page\'s content');
-    } else if (use && !use.layout && !kf && use.emits && !DOM_EVENTS.has(event) && !use.emits.some((m) => m.name === event)) {
+    } else if (use && !use.layout && !kf && use.emits && !DOM_EVENTS.has(event) && !SINTER_EVENTS.includes(event) && !use.emits.some((m) => m.name === event)) {
       const names = use.emits.map((m) => m.name);
       report(cx, el, a.name, 'SN315', `\`<${use.name}>\` does not emit \`${event}\`; ${names.length ? `it declares ${names.map((x) => `\`${x}\``).join(', ')}` : 'it declares no events'}.${didYouMean(event, names)}`, 0);
     }

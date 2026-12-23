@@ -78,6 +78,35 @@ as a browser would send them (repeated names stay repeated). With `data-sn-body`
 become fields: an array is a repeated key, `null` and `undefined` are left out, a nested object is
 sent as JSON text.
 
+### Upload progress
+
+A page with a handler for `sn-progress` hears how much of an upload is sent. While the body of an action goes
+out, and only if it is a form's `FormData` (a form with a file input), the event bubbles from the action's element with
+`detail = {loaded, total}`, in bytes (the whole body, so a little more than the files):
+
+```html
+<form data-sn-state="{ part: 0 }" data-sn-post="/api/files"
+      data-sn-on-sn-progress="part = $event.detail.loaded / $event.detail.total"
+      data-sn-then="part = 0" data-sn-catch="part = 0">
+  <input type="file" name="file" multiple>
+  <progress data-sn-attr="{ value: part }"></progress>
+  <button>Upload</button>
+</form>
+```
+
+- The last event, `loaded` equal to `total`, says that the body is sent. The server's answer is still to come:
+  `then` runs when it is there.
+- It reports the requests of a [local action](#local-actions) too, those sent with its `request` and a `FormData`.
+  A function that sends one file after the other reports each from 0.
+- An upload may take longer than the 30 seconds other requests have. With a handler on the page, the 30 seconds
+  start again with every part that leaves, so an upload that stops moving still fails; without one, a
+  `FormData` body has no time limit.
+- With a handler, such a body is sent with `XMLHttpRequest`, since `fetch` does not tell how far it is. The
+  [middleware](configuration.md#the-request-layer) sees the same request and response. To another origin, the browser then
+  always asks the server first (a CORS preflight), and an API with `credentials: 'omit'` is sent with `fetch`,
+  with no events.
+- Tests with `render()` send the event themselves ([testing](testing.md#render)).
+
 ### Confirmation
 
 `data-sn-confirm` is evaluated when the action triggers. On "no" nothing happens: no optimistic
@@ -252,7 +281,7 @@ not wipe each other out when the first fails.
 
 - A `merge` on an item the base no longer has is ignored; a `remove` of an absent item does nothing.
 - On a paginated resource, `remove` also lowers `$meta.<name>.total` in the same layer (as a server event's `remove` does), and the range `to` stays within it.
-- A layer lives until its request settles: the 30 s timeout, and with `data-sn-retry` every try of
+- A layer lives until its request settles: the 30 s timeout ([uploads](#upload-progress) may take longer), and with `data-sn-retry` every try of
   its policy.
 - A bulk action puts all its changes into one layer, so they roll back together.
 
@@ -445,7 +474,7 @@ for chaining, or for "mark read after the body loads":
 - The target's expressions see the target's own scope, not the caller's. `run()` takes no arguments
   and starts synchronously, so state assigned earlier in the same handler is visible to the URL and
   body.
-- `$event` in the target's trigger-time expressions is `null` (for a form, the `SubmitEvent`).
+- `$event` in the target's trigger-time expressions, `then` and `catch` is `null` (for a form, the `SubmitEvent`).
   Write `$event && $event.shiftKey`, not `$event.shiftKey`, if a button serves both a click and a
   shortcut.
 - A disabled or `inert` target does nothing, so disabling the button also disables its shortcut. A

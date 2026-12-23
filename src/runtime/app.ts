@@ -218,6 +218,8 @@ export interface App {
     /** action functions (call.ts): runs one with its context (an action's signal aborts on pagehide); what one throws as an `$error` */
     /** `retry`: the action's `data-sn-retry`, for each request the function sends (`ctx.request`), `stop` ending its tries */
     call?: { run(f: number, args: unknown, el: Element | null, signal?: AbortSignal, retry?: { retry: string; stop: AbortSignal }): Promise<unknown>; error(e: unknown): SinterError };
+    /** `sn-progress` (progress.ts): what sends a body with a file and tells the action's element how much of it is sent */
+    progress?: (el: () => Element) => SendInit['upload'];
     /** debounced handlers and actions (debounce.ts): runs `run` once, `ms` after the last call for `key` */
     debounce?: (key: object, ms: number, run: () => void) => void;
     /** `data-sn-confirm` (confirm.ts): runs `go` once the user agrees to `question` (at once when it is falsy) */
@@ -1852,14 +1854,14 @@ export function mount(root: Document | Element, o: MountOptions): App {
     let drop: (ok?: boolean) => void = () => {};
     // the optimistic change reads the trigger's `$event` too (null when run() starts it): a throw is the page's error
     try { if (a.optimistic != null) drop = app.ext.optimistic!.begin(a.optimistic, s); } catch (err) { return unhandled(toError(err), rb.el); }
-    const run = () => void send(rb, a, st, url, body, drop, u);
+    const run = () => void send(rb, a, st, url, body, drop, u, e);
     if (!st.n) run();
     else if (a.concurrency == 'latest') { st.w ? st.w.drop() : app.busy++; st.w = { run, drop }; st.r?.abort(); }
     else { app.busy++; st.q.push(run); }
     }
   }
 
-  async function send(rb: RB, a: ActionDef, st: ActState, url: string, body: unknown, drop: (ok?: boolean) => void, u: Event | null) {
+  async function send(rb: RB, a: ActionDef, st: ActState, url: string, body: unknown, drop: (ok?: boolean) => void, u: Event | null, e: Event | null) {
     // the element that holds the action now: a queued trigger of a control its twin has replaced runs on the twin
     const el = st.el as HTMLFormElement, s = rb.s;
     // where the element is now: an optimistic remove may take its row away before an error reports
@@ -1875,9 +1877,10 @@ export function mount(root: Document | Element, o: MountOptions): App {
       for (const x of st.off) x.disabled = true;
     }
     try {
+      const retry = a.retry ? { retry: a.retry, stop: (st.r = new AbortController()).signal } : undefined;
       const result = a.call
-        ? await app.ext.call!.run(a.call.run, body, el, undefined, a.retry ? { retry: a.retry, stop: (st.r = new AbortController()).signal } : undefined)
-        : await req.send(url, { method: a.method, body, ...(a.retry ? { retry: a.retry, stop: (st.r = new AbortController()).signal } : {}) });
+        ? await app.ext.call!.run(a.call.run, body, el, undefined, retry)
+        : await req.send(url, { method: a.method, body, ...(F.PROGRESS ? { upload: app.ext.progress?.(() => st.el) } : {}), ...retry });
       // a success keeps the optimistic change, under what `then` writes
       drop(true);
       // the page is gone (a swap, a navigation): the write still went through, but its `then` and write-through
@@ -1885,7 +1888,7 @@ export function mount(root: Document | Element, o: MountOptions): App {
       if (destroyed) return;
       // write-through lands between the commit and `then`, so `then` still has the last word
       if (a.ap) app.ext.apply?.(a, s, url, body, result);
-      if (a.then != null) as(u, () => handle(rb, a.then!, null, a.w, { $result: result }));
+      if (a.then != null) as(u, () => handle(rb, a.then!, e, a.w, { $result: result }));
     } catch (err) {
       drop();
       if (isAbort(err)) return;
@@ -1894,7 +1897,7 @@ export function mount(root: Document | Element, o: MountOptions): App {
       if (!destroyed && fs?.(error, { url, method: a.method }) && a.catch == null) return;
       // a 401 nothing shows, from an API with a token: signed out, to its sign-in page (src/token.ts). The page is gone
       // (a swap): no `catch` and no sign-in redirect, but a failed write is still reported (`onError`)
-      as(u, () => !destroyed && a.catch != null ? handle(rb, a.catch, null, a.w, { $error: error }) : (F.TOKEN && !destroyed && error.status == 401 && !a.call && tokens.on?.signIn(url, env)) || unhandled(error, st.el.isConnected ? st.el : up.find((x) => x.isConnected) ?? null));
+      as(u, () => !destroyed && a.catch != null ? handle(rb, a.catch, e, a.w, { $error: error }) : (F.TOKEN && !destroyed && error.status == 401 && !a.call && tokens.on?.signIn(url, env)) || unhandled(error, st.el.isConnected ? st.el : up.find((x) => x.isConnected) ?? null));
     } finally {
       st.r = null;
       if (!--st.n) {

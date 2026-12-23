@@ -17,9 +17,10 @@ const feature: Feature = {
         // the action's retry policy goes to each request the function sends, each with its own Idempotency-Key: the
         // function itself runs once (it may do more than send, and its requests differ)
         // while it is inside a request, the request layer counts it (and knows when it only waits between tries)
+        const upload = el ? app.ext.progress?.(() => el) : undefined;
         const request = async (u: string, i?: Parameters<CallContext['request']>[1]) => {
           app.busy--;
-          try { return await app.req.send(u, retry ? { ...retry, ...i } : i); } finally { app.busy++; }
+          try { return await app.req.send(u, { ...retry, upload, ...i }); } finally { app.busy++; }
         };
         const ctx: CallContext = { signal: signal ?? hide.signal, request, el };
         try { return await app.fns[f]!(args, ctx); }
