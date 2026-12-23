@@ -428,6 +428,7 @@ export function axisEntryOf(cx: Compiler, list: string, value: unknown): { src: 
     cx.axisListsOf = new Map();
     for (const [name, el] of cx.resourceEls) {
       const src = attr(el, 'src')?.trim(), v = cx.fileData.get(name)?.value;
+      cx.opts.track?.read.add(name);
       if (src && cx.opts.axisLists!.includes(src) && Array.isArray(v)) cx.axisListsOf.set(name, { src, json: new Set(v.map((e) => JSON.stringify(e))), key: cx.page.resources.get(name)?.key ?? ['key'] });
     }
   }
@@ -526,6 +527,8 @@ function entryResource(cx: Compiler, el: P5Element, name: string, scope: number)
   const d = cx.pagesDecl!;
   const list = cx.fileData.get(d.of)?.value;
   const entries = Array.isArray(list) ? list : [];
+  const track = cx.opts.track;
+  if (track && !track.list) { const g = cx.globOf.get(d.of); track.list = { name: d.of, src: attr(cx.resourceEls.get(d.of)!, 'src')?.trim() ?? '', ...(g ? { glob: g } : {}) }; }
   if (!cx.opts.page) {
     // each entry's path: every `:param` from the entry's field of that name, one path segment (as the sitemap encodes it)
     const out: Array<{ value: unknown; path: string; key: string }> = [];
@@ -603,6 +606,7 @@ function fileResource(cx: Compiler, el: P5Element, name: string, scope: number) 
     list = true;
     const { dir, match } = where.glob;
     cx.fileGlobs.push({ dir, match: match.source });
+    cx.globOf.set(name, { dir, match: match.source });
     // the finished list (entries, drafts left out, keys checked, sorted), and what it reported: kept for the build, since
     // every page of a `<html data-sn-for>` template reads the same list, and building it per page grew with their square
     const drafts = attr(el, 'drafts')?.trim() || null, order = attr(el, 'order')?.trim() || null, keyAttr = attr(el, 'key')?.trim() || null;

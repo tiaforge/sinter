@@ -107,6 +107,7 @@ export const LINK_FIELDS: Record<string, { kinds: string[]; how: 'table' | 'weak
   features: { kinds: ['Set'], how: 'table' },
   fileData: { kinds: ['Map'], how: 'table' },
   fileGlobs: { kinds: ['Array'], how: 'table' },
+  globOf: { kinds: ['Map'], how: 'table' },
   files: { kinds: ['Set'], how: 'table' },
   fillDefs: { kinds: ['Array'], how: 'table' },
   fillOf: { kinds: ['WeakMap'], how: 'weak' },
@@ -537,7 +538,7 @@ class LoggedWeak {
  */
 const BUILD_OPTIONS = new Set(['root', 'dev', 'sourcemap', 'helpers', 'actions', 'config', 'readFile', 'listFiles', 'globCache', 'templates', 'definitions', 'componentCache', 'collections',
   'collectionsError', 'prefetch', 'openapi', 'apis', 'complexity', 'expansionLimit', 'componentNames', 'libraries', 'lazy', 'lazyScript', 'lazyModule',
-  'helperValues', 'helperFold', 'helperWrites', 'foldLog', 'prerender', 'changesRequests', 'draw', 'observe', 'headMark', 'embed', 'compute', 'componentCss', 'base', 'file', 'decided', 'unrolled', 'constants', 'frozen', 'overLimit', 'rendered']);
+  'helperValues', 'helperFold', 'helperWrites', 'foldLog', 'prerender', 'changesRequests', 'draw', 'observe', 'headMark', 'embed', 'compute', 'track', 'componentCss', 'base', 'file', 'decided', 'unrolled', 'constants', 'frozen', 'overLimit', 'rendered']);
 
 /**
  * A top-level definition compiled as a unit (`unitChild`) and recorded as it compiles. Its writes are applied to the page,

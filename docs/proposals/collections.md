@@ -657,7 +657,8 @@ A prototype first, then three pull requests, each followed by a review of where 
   when exactly one `data-sn-pages` page reads that glob.
 - **A list as a shared asset**: ten thousand pages that each embed the same tag list repeat it; a hashed
   JSON file, preloaded, would be cached once, at the cost of a request in the first frame.
-- **Incremental builds** that rebuild only the entries a changed file touches.
+- **Incremental builds** that rebuild only the entries a changed file touches: built, `sinter({ incremental: true })`
+  ([incremental-builds.md](../incremental-builds.md)).
 - **Images from a CMS** through the build's image pipeline, from declared image fields.
 - **Loaders for common CMSs** as separate packages, on the `collection()` contract.
 
