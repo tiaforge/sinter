@@ -7,7 +7,7 @@
 // The early script runs it too (components/internal/md-view.early.ts), so it imports nothing but sinter's URL check
 // (its module, the config it reads and the scheme rules: well under a kilobyte in a page's early file).
 import { attrAllowed } from '@tiaforge-ui/sinter';
-import type { Block, Inline, ListItem, Root, Table } from './sinter.types.js';
+import type { Block, Highlighted, Inline, ListItem, Root, Table } from './sinter.types.js';
 
 const WRAP: Record<string, string> = { emphasis: 'em', strong: 'strong', delete: 'del', kbd: 'kbd', sub: 'sub', sup: 'sup', mark: 'mark' };
 
@@ -35,6 +35,12 @@ function inline(list: readonly Inline[], into: Node): void {
     else continue;
     into.appendChild(e);
   }
+}
+/** highlighted code into its `<code>` */
+function highlighted(h: Highlighted, into: Node): void {
+  const text = (s: string) => { if (s) into.appendChild(document.createTextNode(s)); };
+  text(h.lead);
+  for (const [kind, s, after] of h.spans) { const e = el('span'); e.className = 'hl-' + kind; e.textContent = s; into.appendChild(e); text(after); }
 }
 function item(n: ListItem, tight: boolean): HTMLElement {
   const li = el('li');
@@ -77,7 +83,7 @@ function block(n: Block, into: Node): void {
       for (const i of n.children) e.appendChild(item(i, !n.spread));
       break;
     }
-    case 'code': { e = el('pre'); const c = el('code'); attr(c, 'class', n.lang ? 'language-' + n.lang : null); c.textContent = n.value; e.appendChild(c); break; }
+    case 'code': { e = el('pre'); const c = el('code'); attr(c, 'class', n.lang ? 'language-' + n.lang : null); if (n.highlighted) highlighted(n.highlighted, c); else c.textContent = n.value; e.appendChild(c); break; }
     case 'table': e = table(n); break;
     case 'details': {
       e = el('details'); attr(e, 'open', n.open);

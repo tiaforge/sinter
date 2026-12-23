@@ -21,6 +21,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   sites with many pages from a CMS. Off by default ([incremental builds](docs/incremental-builds.md)).
 - `sinter({ compiler })` compiles the pages with another implementation of `compile()`. Without it nothing changes
   ([another compiler](docs/configuration.md#another-compiler)). With `helperThread` it can call your helpers in a worker thread.
+- sinter-markdown: `md.highlight(doc, highlighter)` colours code blocks with a highlighter you pass in, at build time where it is
+  pure, and `highlight.css` has colours for them ([highlighted code](packages/sinter-markdown/docs/markdown.md#highlighted-code)).
 
 ### Changed
 
