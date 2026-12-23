@@ -207,7 +207,7 @@ Built in:
 | `takeReturnUrl(allow)` | on the login page: the stored URL if it is same-origin and under an allowed prefix, else `null`; removes it |
 | `clearStored()` | removes what sinter stored in the browser: `data-sn-persist` values, the page-load cache and next-page data. Call it on sign-in and sign-out (an API's `token` does it itself, and `signOut()` with it) |
 
-Requests time out after 30 seconds, and nothing is sent twice unless a [retry policy](retry.md) says so.
+Requests time out after 30 seconds ([uploads](actions.md#upload-progress) may take longer), and nothing is sent twice unless a [retry policy](retry.md) says so.
 
 Failures reject with `$error`, an object of `status`, `body`, `message` and `detail`:
 

@@ -180,6 +180,6 @@ test('SN209: `sn-…` names are sinter\'s events, so a component cannot emit one
     readFile: (p: string) => { if (p in files) return files[p]!; throw new Error('missing'); },
   });
   expect(out.diagnostics.filter((d) => d.code === 'SN209').map((d) => d.message.replace(/ \(included from .*\)$| … used at .*$/, ''))).toEqual([
-    "`sn-navigate`: names starting with `sn-` are sinter's events (`sn-navigate`, `sn-dismiss`, `sn-error`, `sn-page`); name the component's event otherwise",
+    "`sn-navigate`: names starting with `sn-` are sinter's events (`sn-navigate`, `sn-dismiss`, `sn-error`, `sn-progress`, `sn-page`); name the component's event otherwise",
   ]);
 });

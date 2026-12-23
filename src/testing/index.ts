@@ -52,6 +52,7 @@ import typing from '../typing.js';
 import queryLinks from '../query-links.js';
 import navigate from '../navigate.js';
 import call from '../call.js';
+import progress from '../progress.js';
 import debounce from '../debounce.js';
 import components from '../components.js';
 import nested from '../nested.js';
@@ -65,7 +66,7 @@ import { lists, prefetch, type PrefetchPage } from '../prefetch.js';
 import * as prefetchExports from '../prefetch.js';
 import { pagePaths } from '../prefetch-build.js';
 
-const FEATURES: Record<string, Feature> = { components, nested, lets, dev, sse, optimistic, paginate, persist, cache, back, versions, refresh, for: fanOut, options, keys, 'write-through': writeThrough, fields, form, select, location, typing, 'query-links': queryLinks, navigate, call, debounce, confirm, models, transition, 'signed-in': signedIn };
+const FEATURES: Record<string, Feature> = { components, nested, lets, dev, sse, optimistic, paginate, persist, cache, back, versions, refresh, for: fanOut, options, keys, 'write-through': writeThrough, fields, form, select, location, typing, 'query-links': queryLinks, navigate, call, progress, debounce, confirm, models, transition, 'signed-in': signedIn };
 
 // ---- requests
 

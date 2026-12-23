@@ -292,7 +292,7 @@ describe('run() in sinter check', () => {
     expect(d.map((x) => [x.code, x.line, x.message])).toEqual([['SN208', 2, expect.stringMatching(/Property 'shiftKey' does not exist on type 'RunEvent<PointerEvent>'/)]]);
   });
 
-  test('the optimistic change and data-sn-when of a run() target see RunEvent<…> too', async () => {
+  test('the optimistic change, data-sn-when, then and catch of a run() target see RunEvent<…> too', async () => {
     const { checkPage } = await import('../../src/check/index.js');
     const page = (attr: string, x: string) => `${attr === 'data-sn-optimistic' ? '<sn-resource name="items" src="/api/items" key="id" type="{ id: number; on: boolean }[]"></sn-resource>' : ''}
 <div data-sn-on-keydown-x="run('x')">
@@ -301,6 +301,8 @@ describe('run() in sinter check', () => {
     for (const [attr, bad, ok] of [
       ['data-sn-optimistic', 'merge(items[0], { on: $event.shiftKey })', 'merge(items[0], { on: !!($event && $event.shiftKey) })'],
       ['data-sn-when', '$event.shiftKey', '$event && $event.shiftKey'],
+      ['data-sn-then', '$event.shiftKey && closeDialog()', '$event && $event.shiftKey && closeDialog()'],
+      ['data-sn-catch', '$event.shiftKey && closeDialog()', '$event && $event.shiftKey && closeDialog()'],
     ] as const) {
       expect(checkPage(page(attr, ok)), attr).toEqual([]);
       expect(checkPage(page(attr, bad)).map((x) => [x.code, x.message]), attr)
