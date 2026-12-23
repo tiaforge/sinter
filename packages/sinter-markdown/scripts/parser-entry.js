@@ -55,7 +55,10 @@ function tokenizeBlocks(state, line, endLine) {
     // a line less indented than the block ends it (a list item's lines, a quote's)
     if (line >= endLine || state.sCount[line] < state.blkIndent) break;
     if (state.level >= NESTING) { state.line = endLine; break; }
+    const first = state.tokens.length;
     BLOCKS.some((rule) => rule(state, line, endLine, false));   // a paragraph is any line: one of them always matches
+    // a block of the document's own knows its lines (not one inside a quote or a list; a definition makes no token)
+    if (!state.level && first < state.tokens.length) state.tokens[first].lines = [line, state.line];
     // tight: no blank line before, or at the end of, a block other than the last
     state.tight = !hasEmptyLines;
     if (state.isEmpty(state.line - 1)) hasEmptyLines = true;

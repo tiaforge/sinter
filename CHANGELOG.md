@@ -20,6 +20,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - `data-sn-on-sn-progress` hears how much of an action's upload is sent: `$event.detail` is `{ loaded, total }` in bytes.
   Pages with such a handler send forms with files with `XMLHttpRequest`
   ([upload progress](docs/actions.md#upload-progress)).
+- sinter-markdown's parser (`@tiaforge-ui/sinter-markdown/parser`) gives the first token of each top-level block its
+  `lines`, so an editor can write a document back block by block. `md.parse`'s tree is unchanged.
 
 ### Changed
 

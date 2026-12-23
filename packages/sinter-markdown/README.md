@@ -203,6 +203,8 @@ before the library's own, and a walk over it).
   states and tokens 20.
   `test/markdown-it.test.ts` compares the tokens with markdown-it's, over this repository's documents and
   20,000 random ones.
+- **A top-level block's first token has its `lines`**, `[first, end)` from 0, for a tool that writes a document
+  back block by block (an editor: sinter-richtext's `<rt-visual>`). `md.parse`'s tree still has no positions.
 - **Autolinks are GFM's** (`scripts/autolink.js`, run after markdown-it's rules): `www.`,
   `http(s)://` and `ftp://` URLs, emails, and `mailto:` and `xmpp:` emails, as github.com finds them.
   A bare domain is not a link (`example.com`, `config.md`), a bare email is

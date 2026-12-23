@@ -45,6 +45,11 @@ const theirs = (source: string) => {
 };
 const ours = (source: string) => JSON.stringify(read(tokenize(source)));
 
+/** the lines of the document's own blocks: markdown-it's `map` */
+type Mapped = Token & { level: number; map: [number, number] | null };
+const lines = (source: string) => JSON.stringify(tokenize(source).filter((t) => t.lines).map((t) => [t.type, t.lines]));
+const maps = (source: string) => JSON.stringify((md.parse(source, {}) as Mapped[]).filter((t) => !t.level && t.map && !t.type.endsWith('_close') && t.type !== 'inline').map((t) => [t.type, t.map]));
+
 test('this repository\'s documents', () => {
   const root = join(PKG, '../..');
   const files = execFileSync('git', ['ls-files', '*.md'], { cwd: root, encoding: 'utf8' }).trim().split('\n');
@@ -52,6 +57,7 @@ test('this repository\'s documents', () => {
   for (const f of files) {
     const source = readFileSync(join(root, f), 'utf8');
     expect(ours(source) === theirs(source), f).toBe(true);
+    expect(lines(source) === maps(source), f).toBe(true);
   }
 });
 
@@ -69,5 +75,6 @@ test('pieces of markdown, at random', () => {
   for (let i = 0; i < 20_000; i++) {
     const source = Array.from({ length: 1 + random(24) }, () => PIECES[random(PIECES.length)]).join('');
     if (ours(source) !== theirs(source)) expect(JSON.parse(ours(source)), JSON.stringify(source)).toEqual(JSON.parse(theirs(source)));
+    if (lines(source) !== maps(source)) expect(JSON.parse(lines(source)), JSON.stringify(source)).toEqual(JSON.parse(maps(source)));
   }
 });

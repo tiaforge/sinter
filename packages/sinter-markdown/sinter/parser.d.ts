@@ -12,6 +12,11 @@ export interface Token {
   hidden: boolean;
   /** an `inline` token's tokens; an image's description */
   children: Token[] | null;
+  /**
+   * The first token of each of the document's own blocks: the lines it was read from, `[first, end)`, counted from 0
+   * (blank lines after it may be included). Not on tokens inside a block. A definition (`[ref]: /url`) has no token.
+   */
+  lines?: [number, number];
   attrGet(name: string): string | null;
 }
 

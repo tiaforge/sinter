@@ -1741,7 +1741,9 @@ function tokenizeBlocks(state, line, endLine) {
 			state.line = endLine;
 			break;
 		}
+		const first = state.tokens.length;
 		BLOCKS.some((rule) => rule(state, line, endLine, false));
+		if (!state.level && first < state.tokens.length) state.tokens[first].lines = [line, state.line];
 		state.tight = !hasEmptyLines;
 		if (state.isEmpty(state.line - 1)) hasEmptyLines = true;
 		line = state.line;
