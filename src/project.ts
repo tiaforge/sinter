@@ -319,7 +319,7 @@ export function project(root: string, options: ProjectOptions = {}): Project {
     componentsTypes: writeComponentTypes(root, readFile, libs.libraries),
     config: configRel ? url(configRel) : null,
     changesRequests: configRel ? changesRequests(configSource(configRel, readFile(resolve(root, configRel))), resolve(root, configRel), root, readFile) : false,
-    changesResponses: configRel ? changesResponses(configSource(configRel, readFile(resolve(root, configRel))), resolve(root, configRel)) : false,
+    changesResponses: configRel ? changesResponses(configSource(configRel, readFile(resolve(root, configRel))), resolve(root, configRel), root, readFile) : false,
     configuresLocale: [configRel, earlyRel].some((rel) => !!rel && configuresLocale(resolve(root, rel), root, readFile)),
     early: earlyRel ? url(earlyRel) : null,
     modules: [helpersFile, actionsFile, configRel && resolve(root, configRel), earlyRel && resolve(root, earlyRel)].filter((f): f is string => !!f),

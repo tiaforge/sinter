@@ -3,7 +3,7 @@
 // passes it on unchanged. When the build cannot see that, the answer is yes (project.ts `changesRequests`).
 import { readFileSync } from 'node:fs';
 import { parseModule } from './compiler/index.js';
-import { appModule } from './fold-check.js';
+import { appModule, resolveImport } from './fold-check.js';
 import { functionFacts, reassigned, type PassOn } from './helper-writes.js';
 
 type N = { type: string; start: number; end: number; [k: string]: any };
@@ -52,7 +52,7 @@ const assignedAnywhere = (m: Mod, name: string) => reassigned(m.ast).has(name);
  * every `request` is the `request` list of a `configure({ … })` call of sinter's whose entries each only read the
  * response: a call of sinter's `onUnauthorized(…)`, or a middleware the build can read (written inline, a function or
  * `const` of the module, or an export of an app module it imports) that passes the request it was given, untouched, to
- * `next`, at the start of its body. `read` reads an imported app module; `root` resolves the app's import paths.
+ * `next`, at the start of its body; or whose entries leave every GET alone (`leavesGets`). `read` reads an imported app module; `root` resolves the app's import paths.
  */
 export function changesRequests(source: string, file = '/sinter.config.ts', root = '/', read: (file: string) => string = (f) => readFileSync(f, 'utf8')): boolean {
   const text = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
@@ -61,22 +61,23 @@ export function changesRequests(source: string, file = '/sinter.config.ts', root
   const got = requestLists(file, source);
   if (!got) return true;
   const { m, lists, fromSinter } = got;
-  return !lists.every((list) => list.type === 'ArrayExpression' && (list.elements as Array<N | null>).every((e) => !!e && responseOnly(m, e, root, read, fromSinter)));
+  return !lists.every((list) => list.type === 'ArrayExpression' && (list.elements as Array<N | null>).every((e) => !!e && (responseOnly(m, e, root, read, fromSinter) || leavesGets(m, e, root, read))));
 }
 
 /**
  * Whether a response the page takes may not be the one the server sent: the config module has a `request` middleware
- * other than sinter's `onUnauthorized` (which, on a 2xx response, hands it on as it is). Errs toward yes. The early
+ * other than sinter's `onUnauthorized` (which, on a 2xx response, hands it on as it is) and those that leave every GET
+ * alone (`leavesGets`). Errs toward yes. The early
  * file's draw reads an early response's body as is (docs/first-paint.md#the-draw), so only with no such middleware.
  */
-export function changesResponses(source: string, file = '/sinter.config.ts'): boolean {
+export function changesResponses(source: string, file = '/sinter.config.ts', root = '/', read: (file: string) => string = (f) => readFileSync(f, 'utf8')): boolean {
   const text = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   if (!/\brequest\s*[:,}]/.test(text)) return false;
   const got = requestLists(file, source);
   if (!got) return true;
   return !got.lists.every((list) => list.type === 'ArrayExpression' && (list.elements as Array<N | null>).every((e) => {
     const x = e && bare(e), c = x?.type === 'CallExpression' ? bare(x.callee) : null;
-    return !!c && c.type === 'Identifier' && got.fromSinter(c.name, 'onUnauthorized');
+    return !!c && c.type === 'Identifier' && got.fromSinter(c.name, 'onUnauthorized') || !!e && leavesGets(got.m, e, root, read);
   }));
 }
 
@@ -134,6 +135,96 @@ function responseOnly(m: Mod, e: N, root: string, read: (file: string) => string
     return !!f && passesRequest(f.mod, f.fn, root, read, new Set());
   }
   return false;
+}
+
+/**
+ * An entry of the `request` list that hands every GET to `next` as it is, and its response back: only GETs are requested
+ * early, so whatever it does with other requests does not matter. Its body starts with `if (req.method === 'GET') return
+ * next(req)`, or is `req.method === 'GET' ? next(req) : …`. Written inline, named, or made by a call of a function that
+ * only returns it (`uploadProgress()`), in the app or in a package.
+ */
+function leavesGets(m: Mod, e: N, root: string, read: (file: string) => string): boolean {
+  const x = bare(e);
+  if (fnLike(x)) return getsFirst(x);
+  const name = x.type === 'CallExpression' ? bare(x.callee) : x;
+  if (name.type !== 'Identifier') return false;
+  const f = defined(m, name.name, root, read)?.fn;
+  if (!f) return false;
+  if (x.type !== 'CallExpression') return getsFirst(f);
+  if (f.async || f.generator) return false;
+  if (f.body.type !== 'BlockStatement') return fnLike(bare(f.body)) && getsFirst(bare(f.body));
+  // the one `return`, its last statement: any other could give another function
+  const last = (f.body.body as N[]).at(-1);
+  return last?.type === 'ReturnStatement' && !!last.argument && fnLike(bare(last.argument)) && getsFirst(bare(last.argument))
+    && !(f.body.body as N[]).slice(0, -1).some((s) => contains(s, (n) => n.type === 'ReturnStatement'));
+}
+
+/** a middleware whose first step is `next(req)` for a GET */
+function getsFirst(fn: N): boolean {
+  const [p0, p1] = (fn.params as N[]).map(bare);
+  if (p0?.type !== 'Identifier' || p1?.type !== 'Identifier' || fn.generator) return false;
+  const is = (n: N | null | undefined, name: string) => !!n && bare(n).type === 'Identifier' && bare(n).name === name;
+  const isGet = (n: N) => {
+    const t = bare(n);
+    if (t.type !== 'BinaryExpression' || (t.operator !== '===' && t.operator !== '==')) return false;
+    const [a, b] = bare(t.left).type === 'Literal' ? [bare(t.right), bare(t.left)] : [bare(t.left), bare(t.right)];
+    return a.type === 'MemberExpression' && !a.computed && !a.optional && is(a.object, p0.name) && a.property.name === 'method' && b.type === 'Literal' && b.value === 'GET';
+  };
+  const passes = (n: N | null | undefined): boolean => {
+    const c = n && bare(n);
+    if (!c) return false;
+    if (c.type === 'AwaitExpression') return passes(c.argument);
+    return c.type === 'CallExpression' && !c.optional && is(c.callee, p1.name) && c.arguments.length === 1 && is(c.arguments[0], p0.name);
+  };
+  const choice = (n: N | null | undefined): boolean => { const c = n && bare(n); return c?.type === 'ConditionalExpression' && isGet(c.test) && passes(c.consequent); };
+  if (fn.body.type !== 'BlockStatement') return choice(fn.body);
+  // (`var req` or `function next` further down would be another one from the start)
+  const named = (n: N) => is(n.id, p0.name) || is(n.id, p1.name);
+  const again = contains(fn.body, (n) => n.type === 'VariableDeclarator' && named(n)) || (fn.body.body as N[]).some((s) => s.type === 'FunctionDeclaration' && named(s));
+  const first = (fn.body.body as N[]).find((s) => !s.directive);
+  if (!first || again) return false;
+  if (first.type === 'ReturnStatement') return choice(first.argument);
+  if (first.type !== 'IfStatement' || !isGet(first.test)) return false;
+  const then = first.consequent.type === 'BlockStatement' ? first.consequent.body[0] : first.consequent;
+  return then?.type === 'ReturnStatement' && passes(then.argument);
+}
+
+/** a function a name of `m` stands for, as `target`, also from a package and through re-exports */
+function defined(m: Mod, name: string, root: string, read: (file: string) => string): { mod: Mod; fn: N } | null {
+  const local = m.top.get(name);
+  if (local) return fnLike(bare(local)) && !assignedAnywhere(m, name) ? { mod: m, fn: bare(local) } : null;
+  const i = m.imports.get(name);
+  return i && i.name !== '*' ? exported(m, i.spec, i.name, root, read, new Set()) : null;
+}
+
+/** the function that the module `spec` (as `from` imports it) exports as `name` */
+function exported(from: Mod, spec: string, name: string, root: string, read: (file: string) => string, seen: Set<string>): { mod: Mod; fn: N } | null {
+  const file = appModule(spec, from.file, root) ?? resolveImport(spec, from.file, root);
+  if (!file || seen.has(`${file} ${name}`)) return null;
+  seen.add(`${file} ${name}`);
+  let code: string;
+  try { code = read(file); } catch { return null; }
+  const mod = readMod(file, code);
+  if (!mod) return null;
+  const all: string[] = [];
+  for (const st of mod.ast.body as N[]) {
+    if (st.exportKind === 'type') continue;
+    if (st.type === 'ExportDefaultDeclaration' && name === 'default') {
+      const d = bare(st.declaration);
+      return fnLike(d) ? { mod, fn: d } : d.type === 'Identifier' ? defined(mod, d.name, root, read) : null;
+    }
+    if (st.type === 'ExportAllDeclaration' && !st.exported) all.push(String(st.source.value));
+    if (st.type !== 'ExportNamedDeclaration') continue;
+    const d = st.declaration;
+    if (d?.type === 'FunctionDeclaration' ? d.id?.name === name : d?.type === 'VariableDeclaration' && (d.declarations as N[]).some((v) => v.id.name === name)) return defined(mod, name, root, read);
+    for (const s of (st.specifiers ?? []) as N[]) {
+      if (keyName(s.exported) !== name) continue;
+      return st.source ? exported(mod, String(st.source.value), keyName(s.local)!, root, read, seen) : defined(mod, keyName(s.local)!, root, read);
+    }
+  }
+  // `export *` gives what the module does not export itself
+  for (const s of name === 'default' ? [] : all) { const f = exported(mod, s, name, root, read, seen); if (f) return f; }
+  return null;
 }
 
 /** a function a name of `m` stands for: a function of the module, or an export of an app module it imports */

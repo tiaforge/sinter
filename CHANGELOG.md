@@ -17,6 +17,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Changed
 
+- A `request` middleware that leaves every GET alone (`if (req.method === 'GET') return next(req);` first) no longer turns off
+  early requests and the draw, also when it comes from a package or is made by a call
+  ([what counts](docs/first-paint.md#request-middleware-and-sign-in)).
 - `sinter check` types `$event` in the `then` and `catch` of an action that `run('id')` starts as possibly missing, as in
   its body: write `$event && $event.detail` there (`SN208`).
 

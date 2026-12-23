@@ -115,6 +115,66 @@ export { quiet as alsoQuiet };
   });
 });
 
+describe('a hook that leaves every GET alone', () => {
+  const list = (e: string) => `configure({ request: [${e}] })`;
+  test('its first step hands a GET on: neither requests sent early nor their responses change', () => {
+    for (const e of [
+      "(req, next) => (req.method === 'GET' ? next(req) : next(new Request(req, { headers: { A: '1' } })))",
+      "async (req, next) => { if (req.method === 'GET') return next(req); const body = await req.blob(); return send(req, body); }",
+      "async (req, next) => { if ('GET' == req.method) { return await next(req); } req = new Request(req); return next(req); }",
+      "function (req, next) { return req.method === 'GET' ? next(req) : other(req, next); }",
+    ]) {
+      expect(changes(list(e)), e).toBe(false);
+      expect(changesResponses(IMPORTS + list(e)), e).toBe(false);
+    }
+    expect(changes(`${list('writes, onUnauthorized(h)')};\nfunction writes(req, next) { if (req.method === 'GET') return next(req); return next(new Request(req)); }`)).toBe(false);
+    expect(changes(`const make = (x) => (req, next) => (req.method === 'GET' ? next(req) : x(req));\n${list('make(h)')}`)).toBe(false);
+  });
+  test('anything else counts as before', () => {
+    for (const e of [
+      "(req, next) => (req.method === 'POST' ? next(req) : next(new Request(req)))",
+      "(req, next) => (req.method !== 'GET' ? next(req) : next(new Request(req)))",
+      "(req, next) => { if (req.method === 'GET') return next(new Request(req)); return next(req); }",
+      "(req, next) => { if (req.method === 'GET' && ok) return next(req); return next(new Request(req)); }",
+      "(req, next) => { req = new Request(req); if (req.method === 'GET') return next(req); return next(req); }",
+      "(req, next) => { if (req.method === 'GET') return next(req); function next() {} }",
+      "(req, next) => { if (req.method === 'GET') return next(req).then(change); return next(new Request(req)); }",
+      "(req, next) => { if (req.method === 'GET') log(req); return next(new Request(req)); }",
+      '...make()',
+    ]) expect(changes(list(e)), e).toBe(true);
+    // a call that may give another function
+    expect(changes(`function make(x) { if (x) return x; return (req, next) => (req.method === 'GET' ? next(req) : x(req)); }\n${list('make(h)')}`)).toBe(true);
+    expect(changes(`let make = () => (req, next) => (req.method === 'GET' ? next(req) : x(req));\nmake = other;\n${list('make()')}`)).toBe(true);
+  });
+  test('from a package: through its `exports` and re-exports', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sinter-hooks-pkg-')), pkg = join(root, 'node_modules', '@acme', 'up');
+    try {
+      mkdirSync(join(pkg, 'lib'), { recursive: true });
+      const put = (f: string, s: string) => writeFileSync(join(pkg, f), s);
+      put('package.json', '{ "name": "@acme/up", "type": "module", "exports": { ".": "./lib/index.ts" } }');
+      put('lib/index.ts', "export type * from './types.js';\nexport * from './helpers.js';\nexport { default as plain } from './plain.js';\n");
+      put('lib/helpers.ts', "export { progress as uploads, signed } from './progress.js';\nexport * from './index.js';\n");
+      put('lib/progress.ts', `import type { Middleware } from '@tiaforge-ui/sinter';
+const waiting = new Set<string>();
+export function progress(): Middleware {
+  return async (req, next) => {
+    if (req.method === 'GET') return next(req);
+    return waiting.size ? send(req) : next(req);
+  };
+}
+export const signed = (): Middleware => (req, next) => next(new Request(req, { headers: { A: '1' } }));
+`);
+      put('lib/plain.js', "export default (req, next) => (req.method === 'GET' ? next(req) : Response.error());\n");
+      const config = join(root, 'src', 'sinter.config.ts');
+      const of = (name: string, e: string) => { const s = `${IMPORTS}import { ${name} } from '@acme/up';\n${list(e)}`; return [changesRequests(s, config, root), changesResponses(s, config, root)]; };
+      expect(of('uploads', 'uploads()')).toEqual([false, false]);
+      expect(of('plain', 'plain')).toEqual([false, false]);
+      expect(of('signed', 'signed()')).toEqual([true, true]);
+      expect(of('missing', 'missing()')).toEqual([true, true]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+});
+
 // Whether a response the page takes may differ from the one the server sent (`changesResponses`): the early file's draw
 // reads an early response as is (docs/first-paint.md#the-draw), so only with no middleware but `onUnauthorized`.
 describe('changesResponses', () => {
