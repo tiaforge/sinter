@@ -18,7 +18,7 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 ### Added
 
 - `data-sn-on-sn-progress` hears how much of an action's upload is sent: `$event.detail` is `{ loaded, total }` in bytes.
-  Pages with such a handler send bodies that hold a file with `XMLHttpRequest`
+  Pages with such a handler send forms with files with `XMLHttpRequest`
   ([upload progress](docs/actions.md#upload-progress)).
 
 ### Changed
@@ -28,7 +28,7 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
-- An upload no longer fails after 30 seconds. A body that holds a file has no time limit; on a page with a
+- An upload no longer fails after 30 seconds. A `FormData` body has no time limit; on a page with a
   `data-sn-on-sn-progress` handler it fails once nothing has moved for 30 seconds.
 - `$event` in `data-sn-then` and `data-sn-catch` is the event that started the action, as documented. It was always `null`.
 - A component's tag takes handlers for sinter's own events (`data-sn-on-sn-error`, `data-sn-on-sn-progress`) when the

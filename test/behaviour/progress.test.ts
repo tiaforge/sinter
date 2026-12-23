@@ -1,11 +1,14 @@
 // `sn-progress` and the time limit of uploads (src/progress.ts, src/runtime/request.ts), and `$event` in `then` and
 // `catch`. Uploads over a real connection: test/vite/progress.test.ts.
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import progress from '../../src/progress.js';
 import { compile } from '../../src/compiler/index.js';
+import type { App } from '../../src/runtime/app.js';
 import { defaultEnv, type Env } from '../../src/runtime/env.js';
 import { createRequestLayer, TIMEOUT } from '../../src/runtime/request.js';
 import type { SinterError } from '../../src/runtime/config.js';
 import { mockRequests, render } from '../../src/testing/index.js';
+import { reset } from '../core-flags.js';
 
 const files = () => { const f = new FormData(); f.set('title', 'a'); f.set('file', new File(['abc'], 'a.txt')); return f; };
 
@@ -13,17 +16,17 @@ const files = () => { const f = new FormData(); f.set('title', 'a'); f.set('file
 function layerOf(fetch: Env['fetch']) {
   const on = new Map<number, { fn: () => void; ms: number }>();
   let n = 0;
-  const layer = createRequestLayer({
+  const env: Env = {
     ...defaultEnv, fetch, href: () => 'http://localhost/',
     setTimeout: (fn, ms) => { on.set(++n, { fn, ms }); return n; },
     clearTimeout: (id) => { on.delete(id as number); },
-  }, []);
-  return { layer, on };
+  };
+  return { layer: createRequestLayer(env, []), env, on };
 }
 const hangs = (req: Request) => new Promise<Response>((_, no) => req.signal.addEventListener('abort', () => no(req.signal.reason)));
 const tick = () => new Promise((r) => setTimeout(r));
 
-test('a body with a file has no time limit where nothing tells how far it is; one without a file keeps 30 s', async () => {
+test('a form with files has no time limit where nothing tells how far it is; other bodies keep 30 s', async () => {
   let answer = (_: Response) => {};
   const { layer, on } = layerOf(() => new Promise((ok) => { answer = ok; }));
   const p = layer.send('/files', { method: 'POST', body: files() });
@@ -32,35 +35,51 @@ test('a body with a file has no time limit where nothing tells how far it is; on
   answer(new Response(null, { status: 204 }));
   expect(await p).toBe(null);
 
-  const plain = new FormData();
-  plain.set('title', 'a');
-  const other = layerOf(hangs), q = other.layer.send('/files', { method: 'POST', body: plain }).catch((e: SinterError) => e);
+  const other = layerOf(hangs), q = other.layer.send('/files', { method: 'POST', body: { title: 'a' } }).catch((e: SinterError) => e);
   await tick();
   expect([...other.on.values()].map((t) => t.ms)).toEqual([TIMEOUT]);
   [...other.on.values()][0]!.fn();
   expect((await q as SinterError).message).toBe('request timed out');
 });
 
-test('where it is told, the 30 s start again with each part that leaves', async () => {
-  const { layer, on } = layerOf(async () => { throw new Error('not by fetch'); });
-  let moved = () => {};
-  const p = layer.send('/files', { method: 'POST', body: files(), upload: (req, m) => { moved = m; return hangs(req); } }).catch((e: SinterError) => e);
-  await tick();
-  const [first] = [...on.keys()];
-  moved();
-  expect(on.size).toBe(1);
-  expect(on.has(first!)).toBe(false);
-  const [last] = [...on.values()];
-  expect(last!.ms).toBe(TIMEOUT);
-  last!.fn();
-  expect(await p).toMatchObject({ status: 0, message: 'request timed out' });
-  expect(on.size).toBe(0);
+test('only a body with files goes by `upload`, on a page with a handler', async () => {
+  const { layer } = layerOf(async () => new Response('fetched'));
+  const upload = async () => new Response('uploaded');
+  expect(await layer.send('/x', { method: 'POST', body: files(), upload })).toBe('fetched');
+  reset(true);
+  expect(await layer.send('/x', { method: 'POST', body: { a: 1 }, upload })).toBe('fetched');
+  expect(await layer.send('/x', { method: 'POST', body: files(), upload })).toBe('uploaded');
 });
 
-test('only a body with a file goes by `upload`', async () => {
-  const { layer } = layerOf(async () => new Response('fetched'));
-  expect(await layer.send('/x', { method: 'POST', body: { a: 1 }, upload: async () => new Response('uploaded') })).toBe('fetched');
-  expect(await layer.send('/x', { method: 'POST', body: files(), upload: async () => new Response('uploaded') })).toBe('uploaded');
+test('the 30 s start again with each part that leaves, and end an upload that stands still', async () => {
+  let x!: FakeXhr;
+  class FakeXhr {
+    upload: { onprogress?: (e: { loaded: number; total: number }) => void } = {};
+    onabort = () => {};
+    onloadend = () => {};
+    sent = false;
+    constructor() { x = this; }
+    open() {}
+    setRequestHeader() {}
+    send() { this.sent = true; }
+    abort() { this.onabort(); this.onloadend(); }
+  }
+  vi.stubGlobal('XMLHttpRequest', FakeXhr);
+  try {
+    const { env, on } = layerOf(defaultEnv.fetch), seen: unknown[] = [], el = document.createElement('form');
+    el.addEventListener('sn-progress', (e) => seen.push((e as CustomEvent).detail));
+    const app = { env, ext: {}, addCleanup: () => {} } as unknown as App;
+    progress.install!(app);
+    const p = app.ext.progress!(() => el)!(new Request('http://localhost/files', { method: 'POST', body: 'abc' })).catch((e: SinterError) => e);
+    await vi.waitFor(() => expect(x?.sent).toBe(true));
+    const [first] = [...on.keys()];
+    x.upload.onprogress!({ loaded: 1, total: 3 });
+    expect([...on.values()].map((t) => t.ms)).toEqual([TIMEOUT]);
+    expect(on.has(first!)).toBe(false);
+    [...on.values()][0]!.fn();
+    expect(await p).toMatchObject({ status: 0, message: 'request timed out' });
+    expect([on.size, seen]).toEqual([0, [{ loaded: 1, total: 3 }]]);
+  } finally { vi.unstubAllGlobals(); }
 });
 
 test('only a page with a handler for `sn-progress` loads the module', () => {

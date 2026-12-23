@@ -1877,9 +1877,10 @@ export function mount(root: Document | Element, o: MountOptions): App {
       for (const x of st.off) x.disabled = true;
     }
     try {
+      const retry = a.retry ? { retry: a.retry, stop: (st.r = new AbortController()).signal } : undefined;
       const result = a.call
-        ? await app.ext.call!.run(a.call.run, body, el, undefined, a.retry ? { retry: a.retry, stop: (st.r = new AbortController()).signal } : undefined)
-        : await req.send(url, { method: a.method, body, upload: app.ext.progress?.(() => st.el), ...(a.retry ? { retry: a.retry, stop: (st.r = new AbortController()).signal } : {}) });
+        ? await app.ext.call!.run(a.call.run, body, el, undefined, retry)
+        : await req.send(url, { method: a.method, body, ...(F.PROGRESS ? { upload: app.ext.progress?.(() => st.el) } : {}), ...retry });
       // a success keeps the optimistic change, under what `then` writes
       drop(true);
       // the page is gone (a swap, a navigation): the write still went through, but its `then` and write-through

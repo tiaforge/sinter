@@ -863,9 +863,9 @@ A mutation's 2xx response is applied to the resources it is about, by the `write
 
 ### Upload progress
 Added 2026-12-23.
-- `sn-progress`: a bubbling, cancelable `CustomEvent` from the action's element, `detail = {loaded, total}` in bytes of the request's body, as parts of it leave. Only for a `FormData` body with at least one file in it: other bodies are sent before there is anything to show. The requests a `data-sn-call` function sends with its context's `request` report on the action's element too.
+- `sn-progress`: a bubbling, cancelable `CustomEvent` from the action's element, `detail = {loaded, total}` in bytes of the request's body, as parts of it leave. Only for a `FormData` body (a form with a file input, or what a function gives its `request`): other bodies are sent before there is anything to show. The requests a `data-sn-call` function sends with its context's `request` report on the action's element too.
 - Only a page with a `data-sn-on-sn-progress` handler (its components included) loads the `progress` module, which then sends such bodies with `XMLHttpRequest`: `fetch` has no upload progress, and a streamed request body, which could be counted, works neither in every engine nor over HTTP/1.1. The swap is at the end of the middleware chain: middleware, API headers and tokens, retries, 401 handling and `$error` are those of any request. Where `XMLHttpRequest` cannot do what the request asks (`credentials: 'omit'`), and in `render()`, `fetch` sends it and there are no events. Listening to an upload makes a cross-origin request a preflighted one.
-- The time limit: a body with a file may take longer than 30 s to send. With the module, the 30 s start again each time a part leaves, so they limit a standstill, and the wait for the answer after the last part. Without it nothing tells whether the body moves, so there is no limit (changed 2026-12-23: until then every upload failed after 30 s).
+- The time limit: a `FormData` body may take longer than 30 s to send. With the module, the 30 s start again each time a part leaves, so they limit a standstill, and the wait for the answer after the last part. Without it nothing tells whether the body moves, so there is no limit (changed 2026-12-23: until then every upload failed after 30 s).
 - An event and not a magic name such as `$progress`: it reaches a component's or a page's one display from any action inside it, and state keeps what the page needs of it.
 
 ### Unhandled errors
@@ -945,7 +945,7 @@ configure({
 - A middleware is `(request, next) => Promise<Response>`, so retries, timeouts or logging are plain functions.
 - `loginRedirect` stores the return URL (same-origin, allowlisted prefixes only), navigates to login, and never resolves, so `then` and `catch` do not run.
 - Non-2xx responses reject with `$error = {status, body, message, detail}`. Network errors give `status: 0`; a failed action call gives `status: null`. `detail` is the error in words when there are any: a short text body, a JSON body's `message` or `error`, or a thrown error's message; otherwise `null` and `message` falls back to the HTTP status, so `error = $error.detail ?? m.save_failed()` shows the server's reason or the app's own text.
-- Defaults: 30 s timeout, except for a body with a file (see Upload progress). Nothing is sent again unless a retry policy says so (see Retry policies; changed 2026-11-09: until then GET, HEAD, OPTIONS, PUT and DELETE were sent once more after a network error).
+- Defaults: 30 s timeout, except for a `FormData` body (see Upload progress). Nothing is sent again unless a retry policy says so (see Retry policies; changed 2026-11-09: until then GET, HEAD, OPTIONS, PUT and DELETE were sent once more after a network error).
 Response bodies. 204 or an empty body → `null`. A JSON content type → parsed; invalid JSON is an error with the response's status and the message `invalid JSON`. Any other content type → text. Error bodies are parsed the same way into `$error.body`.
 
 ### Retry policies (`data-sn-retry`)
@@ -1095,7 +1095,7 @@ This is why rollback is "drop the layer", not "restore a snapshot": with two ove
 - `optimistic` may only call `merge`, `upsert` and `remove`. Anything else is a build error, because local state and side effects cannot be rolled back.
 - A layer's `merge` on an item that the base no longer has is ignored; a `remove` of an absent item is a no-op.
 - An optimistic `remove` on a paginated resource also decrements `$meta.<name>.total` inside the same layer; its commit keeps the total down. A `remove` written to the base (an `<sn-event op="remove">`, a `then`'s `remove()`) of an item the list holds lowers it too. A pager's `to` (and `from`, at a total of 0) is cut to the total, and comes back with it when a rolled-back layer raises it again; a load writes total and range anew.
-- A layer lives until its request settles, including the 30 s timeout (not for a body with a file: see Upload progress) and, with `data-sn-retry`, every try its policy makes; then it is committed or dropped.
+- A layer lives until its request settles, including the 30 s timeout (not for a `FormData` body: see Upload progress) and, with `data-sn-retry`, every try its policy makes; then it is committed or dropped.
 - Bulk actions put all their changes into one layer, so they roll back together.
 - Pending layers are not exposed to expressions (`$meta.<name>.pending` was, until 2026-11-20): the element whose request is in flight carries `aria-busy`.
 

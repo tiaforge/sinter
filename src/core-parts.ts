@@ -4,7 +4,7 @@
 import type { Binding, IR, NodeDef } from './ir.js';
 
 /** every part, in the order of src/runtime/flags.ts */
-export const CORE_PARTS = ['LIST', 'BRANCH', 'ACTION', 'DIALOG', 'EVENTS', 'MODEL', 'PROP', 'STYLE', 'RESOURCE', 'TWIN', 'SIGNEDOUT', 'POPOVER',
+export const CORE_PARTS = ['LIST', 'BRANCH', 'ACTION', 'DIALOG', 'EVENTS', 'MODEL', 'PROP', 'STYLE', 'RESOURCE', 'TWIN', 'SIGNEDOUT', 'PROGRESS', 'POPOVER',
   'TEXTRUN', 'SHOW', 'CLASSX', 'ATTR', 'KEYED', 'ORDER', 'FN_DIALOG', 'FN_ITEMS', 'FN_REFRESH', 'FN_PAGE', 'FN_EMIT', 'FN_RUN', 'MOVES'] as const;
 export type CorePart = (typeof CORE_PARTS)[number];
 
@@ -33,6 +33,7 @@ export function coreParts(ir: Pick<IR, 'roots' | 'templates' | 'actions' | 'reso
       if (b.k == 'class' && !b.n) used.add('CLASSX');
       if (b.k == 'attr') used.add('ATTR');
       if (b.k == 'on') used.add('EVENTS');
+      if (b.k == 'on' && b.n == 'sn-progress') used.add('PROGRESS');
       if (b.k == 'on' && b.x != null) used.add('ACTION');
     }
   };
