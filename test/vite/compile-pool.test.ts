@@ -2,7 +2,7 @@
 // A build that compiles its pages in worker threads (src/compile-pool.ts, `SN_THREADS`) writes the files, and says the
 // warnings, that it writes compiling them on its own thread: what the options' functions do (helpers, message formatting,
 // images, files) is done there, and a page a worker cannot do is compiled there too.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { build } from 'vite';
@@ -16,6 +16,8 @@ import sinter, { type SinterOptions } from '../../src/vite.js';
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const tmp = mkdtempSync(join(tmpdir(), 'sinter-compile-pool-'));
+mkdirSync(join(tmp, 'node_modules'));
+symlinkSync(resolve(__dirname, '../../node_modules/typescript'), join(tmp, 'node_modules/typescript'), 'dir');
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 afterEach(() => { delete process.env.SN_THREADS; vi.restoreAllMocks(); });
 const walk = (d: string): string[] => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
