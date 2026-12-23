@@ -385,18 +385,23 @@ request on untouched keeps the early requests:
   it imports, that hands the request it was given, unchanged, to `next`: every call of `next` passes that first
   parameter itself, the parameter is never reassigned or written into (nor by a function it is passed to), and the first
   `next(req)` comes first in the body, outside any `if`, loop, `try` or nested function, with no `return` or `throw`
-  before it (a middleware that can answer or refuse before calling `next` counts as changing requests).
+  before it (a middleware that can answer or refuse before calling `next` counts as changing requests);
+- a middleware that leaves every GET alone, since only GETs are requested early: its body starts with
+  `if (req.method === 'GET') return next(req);`, or is `req.method === 'GET' ? next(req) : …`. What it does with other
+  requests does not matter. It may also come from a package, and be made by a call (`uploads()`) of a function whose only
+  `return` is the middleware.
 
 ```js
 configure({ request: [
   onUnauthorized(loginRedirect({ to: '/login/' })),   // keeps early requests
   async (req, next) => { const res = await next(req); log(req.url, res.status); return res; },   // keeps them
+  (req, next) => (req.method === 'GET' ? next(req) : next(new Request(req, { headers: { 'X-App': '1' } }))),   // keeps them
   (req, next) => next(new Request(req, { headers: { 'X-App': '1' } })),   // changes requests: none early
 ] });
 ```
 
-`header()`, a `request` list the build cannot read (a spread, a variable it cannot resolve, a hook from a package or a
-factory call), or a `request` anywhere else in the module count as changing requests. If the build is wrong about a
+`header()`, a `request` list the build cannot read (a spread, a variable it cannot resolve, any other hook from a
+package or made by a call), or a `request` anywhere else in the module count as changing requests. If the build is wrong about a
 middleware, nothing breaks: a request the chain changed does not take the early response and is sent again, once.
 
 A token the page keeps goes on its API instead, `sinter({ apis: { main: { token: { storage: 'local:jwt' } } } })`
@@ -479,8 +484,8 @@ Turn the draw off with
 `sinter({ firstPaint: { draw: false } })`.
 
 The draw reads a response as the server sent it, before your request middleware runs. So by default
-there is no draw when the config module has a `request` middleware other than `onUnauthorized`,
-which might change a response the page takes (the build says so). If yours hands a 2xx JSON response
+there is no draw when the config module has a `request` middleware other than `onUnauthorized` or one that
+[leaves every GET alone](#request-middleware-and-sign-in), which might change a response the page takes (the build says so). If yours hands a 2xx JSON response
 on as it is, and only changes errors, as RealWorld's do, turn the draw on with
 `sinter({ firstPaint: { draw: true } })`.
 
