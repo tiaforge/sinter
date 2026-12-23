@@ -23,7 +23,8 @@ let page = 0;
 function reply(what: string, args: unknown[]): Answer {
   Atomics.store(lock, 0, 0);
   say({ page, ask: what, args });
-  Atomics.wait(lock, 0, 0);
+  // (the notice of the answer before this one can come late, and end this wait: the answer is there once the lock says so)
+  while (Atomics.load(lock, 0) === 0) Atomics.wait(lock, 0, 0);
   return (receiveMessageOnPort(port) as { message: Answer }).message;
 }
 function given(a: Answer): unknown {
