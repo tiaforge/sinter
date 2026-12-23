@@ -15,14 +15,6 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
-### Added
-
-- `data-sn-on-sn-progress` hears how much of an action's upload is sent: `$event.detail` is `{ loaded, total }` in bytes.
-  Pages with such a handler send forms with files with `XMLHttpRequest`
-  ([upload progress](docs/actions.md#upload-progress)).
-- sinter-markdown's parser (`@tiaforge-ui/sinter-markdown/parser`) gives the first token of each top-level block its
-  `lines`, so an editor can write a document back block by block. `md.parse`'s tree is unchanged.
-
 ### Changed
 
 - `sinter check` types `$event` in the `then` and `catch` of an action that `run('id')` starts as possibly missing, as in
@@ -30,12 +22,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
-- An upload no longer fails after 30 seconds. A `FormData` body has no time limit; on a page with a
-  `data-sn-on-sn-progress` handler it fails once nothing has moved for 30 seconds.
+- An upload no longer fails after 30 seconds. A `FormData` body has no time limit
+  ([uploads](docs/actions.md#uploads)).
 - `$event` in `data-sn-then` and `data-sn-catch` is the event that started the action, as documented. It was always `null`.
-- A component's tag takes handlers for sinter's own events (`data-sn-on-sn-error`, `data-sn-on-sn-progress`) when the
-  component declares `data-sn-emits`. It was `SN315`.
-
+- A component's tag takes handlers for sinter's own events (`data-sn-on-sn-error`) when the component declares
+  `data-sn-emits`. It was `SN315`.
 - On Android, text moved when its web font arrived: the fitted fallback was made only of Arial or Times New Roman, which
   Android does not have. A second fallback family (`Inter Fallback Android`), made of Roboto or Noto Serif, now follows
   the first in the font lists. Nothing to do

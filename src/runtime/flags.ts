@@ -38,8 +38,6 @@ export const TWIN = true;
 export const SHARED = true;
 /** embedded data that is the signed-out answer (`ResourceDef.so`): the page requests it instead while a token is stored */
 export const SIGNEDOUT = true;
-/** `data-sn-on-sn-progress`: a `FormData` body goes by the progress module, which tells how much of it is sent */
-export const PROGRESS = true;
 /** `closePopover()` in a handler (`IR.po`) */
 export const POPOVER = true;
 /**

@@ -103,7 +103,6 @@ const entries = {
   swap: `export { swap } from '${dist}/swap.js';`,
   'swap, the rest': `export { prepare } from '${dist}/swap-run.js';`,
   call: `export { default } from '${dist}/call.js';`,
-  progress: `export { default } from '${dist}/progress.js';`,
   debounce: `export { default } from '${dist}/debounce.js';`,
   confirm: `export { default } from '${dist}/confirm.js';`,
   models: `export { default } from '${dist}/models.js';`,

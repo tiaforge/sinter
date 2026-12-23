@@ -774,15 +774,13 @@ export function bindings(cx: Compiler, el: P5Element, node: NodeDef, scope: Scop
     // `sn-navigate`: sinter's, for every navigation while the element is on the page (navigate.ts finds the
     // element by this mark, which stays in the HTML)
     if (event === 'sn-navigate') { cx.features.add('navigate'); setAttr(el, 'data-sn-navigate', ''); }
-    // `sn-progress`: how much of an action's upload is sent (progress.ts)
-    if (event === 'sn-progress') cx.features.add('progress');
     if (!kf && !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(event)) {
       report(cx, el, a.name, 'SN101', `event names are lowercase kebab-case: \`${a.name}\``, 0);
       continue;
     }
     // a layout's tag: the page's `<body>` handlers, for DOM events and sinter's own
     if (use?.layout && !kf && !DOM_EVENTS.has(event) && !SINTER_EVENTS.includes(event)) {
-      report(cx, el, a.name, 'SN315', `\`${event}\` is not an event the page's \`<body>\` hears: a layout's tag takes handlers for DOM events and sinter's \`sn-error\`, \`sn-dismiss\` and \`sn-progress\`.${didYouMean(event, [...SINTER_EVENTS, ...DOM_EVENTS])}`, 0,
+      report(cx, el, a.name, 'SN315', `\`${event}\` is not an event the page's \`<body>\` hears: a layout's tag takes handlers for DOM events and sinter's \`sn-error\` and \`sn-dismiss\`.${didYouMean(event, [...SINTER_EVENTS, ...DOM_EVENTS])}`, 0,
         'a component tells the page with an event it declares: `data-sn-emits="{ \'delete-start\': Item }"` on its template, `emit(\'delete-start\', item)` in it, and the page handles it on the component\'s tag (`<item-row data-sn-on-delete-start="…">`) or an element around it, in the page\'s content');
     } else if (use && !use.layout && !kf && use.emits && !DOM_EVENTS.has(event) && !SINTER_EVENTS.includes(event) && !use.emits.some((m) => m.name === event)) {
       const names = use.emits.map((m) => m.name);

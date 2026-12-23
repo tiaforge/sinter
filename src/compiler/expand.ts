@@ -594,7 +594,7 @@ export function expandUse(cx: Compiler, host: P5Element, def: ComponentFile, cha
   if (emitsText !== null && !emits) report(cx, template, 'data-sn-emits', 'SN401', '`data-sn-emits` takes a type literal of the events and their detail types: `{ select: Article; close: null }`', 0);
   // sinter's events are `sn-…` (`sn-navigate`, the guard of every navigation): a component's are named otherwise
   const snEvent = emits?.find((m) => m.name.startsWith('sn-'));
-  if (snEvent) report(cx, template, 'data-sn-emits', 'SN209', `\`${snEvent.name}\`: names starting with \`sn-\` are sinter's events (\`sn-navigate\`, \`sn-dismiss\`, \`sn-error\`, \`sn-progress\`, \`sn-page\`); name the component's event otherwise`, 0);
+  if (snEvent) report(cx, template, 'data-sn-emits', 'SN209', `\`${snEvent.name}\`: names starting with \`sn-\` are sinter's events (\`sn-navigate\`, \`sn-dismiss\`, \`sn-error\`, \`sn-page\`); name the component's event otherwise`, 0);
   // a root is known once its slots are filled: a `<slot>` at the top is its fill, or its default
   const first = content.childNodes.find(isElement) ?? template;
   const use: Use = { name, file: def.file, host, root: first, template, props, propsText, emits, emitsText, chain, ...(slots.size ? { slots } : {}), ...(lateTag(cx, host) ? { late: true } : {}) };
@@ -870,7 +870,7 @@ function expandHead(cx: Compiler, host: P5Element, def: ComponentFile, template:
   if (emitsText !== null && !emits) report(cx, template, 'data-sn-emits', 'SN401', '`data-sn-emits` takes a type literal of the events and their detail types: `{ select: Article; close: null }`', 0);
   // sinter's events are `sn-…` (`sn-navigate`, the guard of every navigation): a component's are named otherwise
   const snEvent = emits?.find((m) => m.name.startsWith('sn-'));
-  if (snEvent) report(cx, template, 'data-sn-emits', 'SN209', `\`${snEvent.name}\`: names starting with \`sn-\` are sinter's events (\`sn-navigate\`, \`sn-dismiss\`, \`sn-error\`, \`sn-progress\`, \`sn-page\`); name the component's event otherwise`, 0);
+  if (snEvent) report(cx, template, 'data-sn-emits', 'SN209', `\`${snEvent.name}\`: names starting with \`sn-\` are sinter's events (\`sn-navigate\`, \`sn-dismiss\`, \`sn-error\`, \`sn-page\`); name the component's event otherwise`, 0);
   const first = fragment.childNodes.find(isElement) ?? template;
   const use: Use = { name, file: def.file, host, root: first, template, props, propsText, emits, emitsText, chain, head: { roots: [], parent: null } };
   for (const a of host.attrs) {

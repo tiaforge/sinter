@@ -71,7 +71,6 @@
     "./runtime/swap": "./dist/swap.js",
     "./runtime/call": "./dist/call.js",
     "./runtime/lazy": "./dist/lazy.js",
-    "./runtime/progress": "./dist/progress.js",
     "./runtime/debounce": "./dist/debounce.js",
     "./runtime/confirm": "./dist/confirm.js",
     "./runtime/models": "./dist/models.js",
