@@ -160,6 +160,17 @@ describe('one page', () => {
     expect((await p.compile(html, base())).html).toContain('<p>2</p>');
   });
 
+  test('a worker woken before its answer is there waits on', async () => {
+    const p = pool(), html = page('<x-y></x-y><p data-sn-text="up(\'a\')"></p>');
+    // (as the notice of an earlier answer does when it comes late)
+    const early = () => { for (const t of (p as unknown as { threads: Array<{ lock: Int32Array }> }).threads) Atomics.notify(t.lock, 0); const until = Date.now() + 20; while (Date.now() < until); };
+    const o = base({ readFile: (f) => { early(); if (f.endsWith('/components/x-y.html')) return '<template><b>x</b></template>'; throw new Error('ENOENT'); }, helpers: { module: '/src/h.js', names: ['up'], namespaces: {} }, helperValues: { up: (s: string) => { early(); return s.toUpperCase(); } }, helperFold: new Map([['up', { fold: true }]]) as never });
+    const out = await p.compile(html, o);
+    expect(p.here).toBe(0);
+    expect(out).toEqual(compile(html, o));
+    expect(out.html).toContain('<b>x</b><p>A</p>');
+  });
+
   test('how many threads: none under vitest unless asked', () => {
     expect(threadsFor(10_000)).toBe(0);
     process.env.SN_THREADS = '3';
