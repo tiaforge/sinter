@@ -10,7 +10,7 @@ import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { flagsModule } from './core-parts.js';
-import { loadEnv, type InlineConfig, type Plugin, type ResolvedConfig, type ViteDevServer } from 'vite';
+import { loadEnv, version as viteVersion, type InlineConfig, type Plugin, type ResolvedConfig, type ViteDevServer } from 'vite';
 import { collectionsIn, loadContent, writeNamespaceTypes, writeSnapshot, type LoadedContent } from './content-node.js';
 import { applyStrict, CODES, compile as ownCompile, describedPrefetch, moduleWith, pageHead, CONTENT_NS, formatDiagnostic, formatWarning, strictPromotes, suggest, type Code, type CheckUnit, type Diagnostic, type CompileOptions, type CompileResult, type SourceMap } from './compiler/index.js';
 import { sinterFile } from './own-files.js';
@@ -51,6 +51,8 @@ import { didYouMean, docsUrl } from './compiler/diagnostics.js';
 import { crossCheck, crossMessage, hashOf, type FoldCall } from './fold-cross.js';
 import { crossWorker, type CrossWorker } from './fold-late.js';
 import { STEP_STAND_IN, viteStepNeeded } from './html-step.js';
+import { epochOf, PageStore, type Finished, type PageCompile } from './incremental.js';
+import { indexHtmlSearch, type HtmlSearch } from './html-search.js';
 import type { CrossAnswer } from './fold-worker.js';
 import { apiOrigins } from './compiler/apis.js';
 import { importModule, loadHelpers, loadingHelpers, unloadedMessage, type NodeHelpers } from './helpers-node.js';
@@ -124,6 +126,13 @@ export interface SinterOptions extends ProjectOptions {
    * Default `true`; `false` leaves the file out (docs/static-pages.md#page-urls)
    */
   redirects?: boolean;
+  /**
+   * Incremental builds (default off; docs/incremental-builds.md): a build keeps each page it compiled in
+   * `node_modules/.cache/sinter/pages`, and the next one compiles only the pages whose content, layouts, components or
+   * settings changed; a static page that is the same is left out of Vite too. What is written is what a full build
+   * writes. For sites with many pages from a CMS, where an edit changes a few of them.
+   */
+  incremental?: boolean;
   /**
    * The site's origin (`'https://example.com'`, no path: a site under a path sets Vite's `base`). With it,
    * `$site` and `$canonical` work in expressions and every page whose URL is known gets a canonical link
@@ -440,7 +449,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   };
   // the options themselves, as nested ones: a typo (`typechek`) fails instead of doing nothing
   retiredOptions(options);
-  const OPTIONS = ['typecheck', 'compiler', 'compileHints', 'firstPaint', 'minifyHtml', 'images', 'redirects', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'compute', 'origins', 'fonts',
+  const OPTIONS = ['typecheck', 'compiler', 'compileHints', 'firstPaint', 'minifyHtml', 'images', 'redirects', 'incremental', 'site', 'sitemap', 'localePrefix', 'prefetch', 'embed', 'compute', 'origins', 'fonts',
     'content', 'messages', 'openapi', 'apis', 'complexity', 'expansionLimit', 'explainWrites', 'static', 'swap', 'lazy', 'libraries', 'strict'];
   const unknown = Object.keys(options).find((k) => !OPTIONS.includes(k));
   if (unknown) throw new Error(`sinter({ ${unknown} }) is not an option.${didYouMean(unknown, OPTIONS)}`);
@@ -865,7 +874,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** a page compiled (or failed): once every entry is, the shared modules can be decided */
   const pageDone = (file: string) => {
     compiled.add(file);
-    if (entries().every((e) => compiled.has(e))) pagesReady();
+    if (compiled.size >= entries().length && entries().every((e) => compiled.has(e))) pagesReady();
   };
   /**
    * What the pages' draws take from packages (docs/first-paint.md#the-draw): the package's modules go into a chunk of
@@ -1609,7 +1618,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const lateSettled = new Set<string>();
   let lateReady: { promise: Promise<void>; resolve(): void } | null = null;
   const lateWait = () => (lateReady ??= (() => { let resolve!: () => void; const promise = new Promise<void>((r) => (resolve = r)); return { promise, resolve }; })());
-  const lateSettle = (file: string) => { lateSettled.add(file); if (entries().every((f) => lateSettled.has(f))) lateWait().resolve(); };
+  const lateSettle = (file: string) => { lateSettled.add(file); if (lateWaiting.length && latePlain!.every((f) => lateSettled.has(f))) for (const ok of lateWaiting.splice(0)) ok(); if (lateSettled.size >= entries().length && entries().every((f) => lateSettled.has(f))) lateWait().resolve(); };
   /**
    * build: the page modules compiled before every page had (`lateWhy`), each with the prefetch import it was given and
    * its result, written again (`moduleWith`) if the import every page decides differs
@@ -1884,6 +1893,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** the build's helper calls that folded, by page and call, for the cross-check at its end */
   /** Vite's HTML step skipped for pages it does not change (configResolved), and those pages, by file, while it runs */
   let htmlSkip = false;
+  /** Vite's HTML step's search for each page's chunk, in a view of the bundle (html-search.ts); null: as Vite does it */
+  let htmlSearch: HtmlSearch | null = null;
   const htmlKept = new Map<string, string>(), htmlCount = { kept: 0, through: 0 };
   const foldCalls = new Map<string, FoldCall[]>();
   /**
@@ -1913,7 +1924,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const coreUsed = new Set<string>(), coreDone = new Set<string>();
   let coreReady: { promise: Promise<void>; resolve(): void } | null = null;
   const coreWait = () => (coreReady ??= (() => { let resolve!: () => void; const promise = new Promise<void>((r) => (resolve = r)); return { promise, resolve }; })());
-  const coreCheck = () => { if (entries().every((f) => coreDone.has(f))) coreWait().resolve(); };
+  const coreCheck = () => { if (coreDone.size >= entries().length && entries().every((f) => coreDone.has(f))) coreWait().resolve(); };
   /**
    * Until `ready` (every page of the build is in `done`). A page that never compiles would hold the wait forever: no page
    * compiled for 30 s is an error naming the pages left.
@@ -1982,32 +1993,165 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     return pageOptions(p, file);
   };
 
-  /** compiles one page; `earlySrc`: where the page loads its early chunk (dev), else the build injects the tag */
-  const build = (html: string, file: string, earlySrc: string | null, styles?: StyleSheet[], lineHeights?: Map<string, number>, zeros?: Map<string, number | null>, minifyStyles?: StyleSheet[], url?: string): { out: CompileResult; p: ReturnType<typeof project> } => {
-    const rel = relOf(file);
-    const p = proj();
-    const v = virtual.get(file), src = v?.source ?? file;
-    const fatal = strictly(p.diagnostics).filter((d) => d.severity === 'error');
-    if (fatal.length) throw new Error(`sinter: ${fatal.map(formatDiagnostic).join('\n')}`);
-    // a warning about the options (a deprecated one): once per build
-    for (const d of p.diagnostics) if (d.severity === 'warning' && !warnedOptions.has(d.message)) { warnedOptions.add(d.message); resolved?.logger.warn(formatDiagnostic(d)); }
-    // a page not seen before may be a new one (dev); a build's pages per entry are all known from the start
-    // (in a build, a page whose source is already one of the source pages changes no list: the pages stay as they were)
-    if (!seen.has(file)) {
-      if (!dev && !pageInputs) sourceEntries();
-      const kept = !dev && !pageInputs ? sourceKept : null, known = !!kept && kept.seen === seen.size && kept.set.has(src);
-      seen.add(file);
-      if (known) kept.seen = seen.size;
-      if (dev || (!pageInputs && !known)) pagesCache = null;
+  /** `incremental` (incremental.ts): the pages kept by the last build, and this one's; null when off */
+  let store: PageStore | null = null;
+  /** the first entry of each `<html data-sn-for>` template, by language: compiled in every build, for what it reports of the list */
+  let firsts: Set<string> | null = null;
+  const firstEntries = () => {
+    if (firsts) return firsts;
+    const by = new Map<string, string>();
+    for (const f of entries()) { const v = virtual.get(f), k = `${v?.source}\0${v?.locale ?? ''}`; if (v?.page && !by.has(k)) by.set(k, f); }
+    return (firsts = new Set(by.values()));
+  };
+  /** the store for this build, or null: `incremental` on, for the pages of a build that writes a site once */
+  const openStore = (config: ResolvedConfig): PageStore | null => {
+    if (!options.incremental || dev || config.build.watch || config.build.ssr) return null;
+    const env = Object.fromEntries(Object.entries(config.env ?? {}));
+    const { rollupOptions: _r, rolldownOptions: _o, ...build } = config.build as unknown as Record<string, unknown>;
+    return new PageStore({
+      dir: resolve(root, 'node_modules/.cache/sinter/pages'), root,
+      epoch: () => epochOf({
+        root, skip: [resolve(root, config.build.outDir)], folders: proj().libraries.map((l) => l.real),
+        files: [...(helpersNow?.files ?? []), ...(config.configFile ? [config.configFile] : []), ...config.configFileDependencies],
+        content: new Set(content?.files ?? []), contentModule: proj().contentFile, self: dirname(fileURLToPath(import.meta.url)),
+        values: [root, viteVersion, options, config.base, config.mode, env, config.define, build, config.css, config.resolve, config.publicDir, config.html, config.plugins.map((x) => x.name), !!images],
+      }),
+      readFile: (f) => readVia(proj())(f), listFiles: (d) => proj().listFiles(d),
+      imageInfo: (f) => (images ? images.info(f) : null),
+      refused: (why) => config.logger.info(`sinter: incremental: some pages are compiled in every build: ${why} (docs/incremental-builds.md)`),
+    });
+  };
+  /** the static pages this build leaves out of Vite, whose finished HTML is the last one's (`leaveOut`), each with a page like it that Vite writes */
+  const left = new Map<string, { page: Finished; like: string }>();
+  /** the audit has Vite write them too, and compares */
+  const incrementalAudit = () => (process.env as Switches).SN_INCREMENTAL_AUDIT === '1';
+  const isLeft = (file: string) => left.has(file) && !incrementalAudit();
+  /** a build's static pages, each with the `data:` URLs its HTML had before Vite's step */
+  const staticHtml = new Map<string, number>();
+  /**
+   * A static page (no script of sinter's) that would compile to what it did, finished by the last build, needs nothing
+   * of Vite but the names of the files it links (a stylesheet's has the hash of its text). Two pages of each set of names
+   * stay in the build: they give the names as they are now, and a file two pages share is a file two pages share.
+   * Not in an app where Vite, or another plugin, does more to a page or reads every page: another plugin's HTML hook, an engine that
+   * makes CSS from the pages' classes, a manifest that lists the pages, asset URLs made by a function.
+   */
+  const leaveOut = async (config: ResolvedConfig, ownHooks: boolean) => {
+    left.clear();
+    engines ??= detectEngines(root, config.plugins.map((x) => x.name));
+    if (!store || !pageInputs || !ownHooks || engines.length || config.build.manifest || config.build.ssrManifest || config.experimental.renderBuiltUrl) return;
+    await helpersReady();
+    const like = new Map<string, string[]>(), sources = new Map<string, string>(), extra = finishedWith();
+    for (const file of pageInputs) {
+      const rel = relOf(file), v = virtual.get(file), page = v?.page ? store.finished(rel, extra) : null;
+      if (!page) continue;
+      if (!sources.has(v!.source)) sources.set(v!.source, readPage(file));
+      const html = sources.get(v!.source)!, css = await pageCssOf(html, file);
+      if (images) await images.analyze(store.images(rel));
+      const { kept } = pageCompile(html, file, null, css, undefined, true);
+      if (!kept || !store.kept(kept)) continue;
+      const k = page.names.join('\n'), same = like.get(k) ?? [];
+      if (same.length < 2) like.set(k, [...same, rel]); else left.set(file, { page, like: same[0]! });
     }
+  };
+  /** what a finished page has that its compile does not say: the Speculation Rules, and what Vite finds in the public folder */
+  const finishedWith = () => {
+    let pub: string[] = [];
+    try { pub = resolved?.publicDir ? (readdirSync(resolved.publicDir, { recursive: true }) as string[]).sort() : []; } catch { /* none */ }
+    return createHash('sha256').update(JSON.stringify([spec()?.delivery === 'inline' ? [rulesJson(false), rulesJson(true)] : null, pub])).digest('base64url');
+  };
+  /** the files of the build (`is`) a finished page names, in the page's order, and the page with other names in their places (`to`) */
+  const namesIn = (html: string, rel: string, is: (name: string) => boolean, to?: (name: string) => string) => {
+    const base = pageBase(resolved?.base ?? '/', rel), names: string[] = [];
+    const text = html.replace(new RegExp(`(?<=["'(,\\s=])${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\s"'()<>,?#]+)`, 'g'), (t, path: string) => {
+      let name = path;
+      try { name = decodeURI(path); } catch { /* as written */ }
+      if (!is(name)) return t;
+      names.push(name);
+      return to ? base + encodeURI(to(name)) : t;
+    });
+    return { names, text };
+  };
+  /** builds with `incremental`, right after Vite's HTML step: its static pages kept as it finished them, and those left out of it put in the bundle, as it would have written them */
+  const finishPages = (ctx: { error(m: string): never; emitFile(f: { type: 'asset'; fileName: string; source: string }): unknown }, bundle: Record<string, { type: string; source?: string | Uint8Array }>) => {
+    if (!store) return;
+    const audit = incrementalAudit(), extra = finishedWith(), text = (rel: string) => { const s = bundle[rel]?.source; return s === undefined ? null : typeof s === 'string' ? s : Buffer.from(s).toString('utf8'); };
+    const now = new Map<string, string[]>();
+    for (const [file, urls] of staticHtml) {
+      const rel = relOf(file), html = !audit && left.has(file) ? null : text(rel);
+      // (a file Vite wrote into the page as a `data:` URL: no name would say that it changed)
+      if (html === null || !virtual.get(file)?.page || dataUrls(html) > urls) continue;
+      const { names } = namesIn(html, rel, (n) => !!bundle[n] && !/\.html?$/i.test(n));
+      now.set(rel, names);
+      store.finish(rel, { names, extra }, html);
+    }
+    for (const [file, { page, like }] of left) {
+      const rel = relOf(file), names = now.get(like);
+      if (names?.length !== page.names.length) ctx.error(`sinter: incremental: ${rel} was left out of the build as a page like ${like}, which links other files now. Build again with \`node_modules/.cache/sinter/pages\` deleted, and report it`);
+      const at = new Map(page.names.map((n, i) => [n, names![i]!])), same = page.names.every((n, i) => n === names![i]);
+      const kept = store.finishedHtml(rel), html = same ? kept : namesIn(kept, rel, (n) => at.has(n), (n) => at.get(n)!).text;
+      if (audit) { if (html !== text(rel)) ctx.error(`sinter incremental audit: ${rel}: the page as it would be left out of the build is not what Vite writes now`); continue; }
+      store.finish(rel, { names: names!, extra }, same ? undefined : html);
+      reportRuntime(rel, undefined, undefined);
+      ctx.emitFile({ type: 'asset', fileName: rel, source: html });
+    }
+  };
+  const dataUrls = (html: string) => html.split('data:').length;
+
+  /** what a page's compile reads of its stylesheets, before it: the cascade, the fonts' `line-height: normal` and `0`, and the minifier's */
+  type PageCss = { styles?: StyleSheet[] | undefined; lineHeights?: Map<string, number> | undefined; zeros?: Map<string, number | null> | undefined; minifyStyles?: StyleSheet[] | undefined };
+  /** builds: by source page, its text and what is read for it: every entry of a template has the same */
+  const cssKept = new Map<string, { html: string; css: Promise<PageCss> }>();
+  const pageCssOf = (html: string, file: string): Promise<PageCss> => {
+    if (dev) return readPageCss(html, file);
+    const src = virtual.get(file)?.source ?? file, had = cssKept.get(src);
+    if (had?.html === html) return had.css;
+    const css = readPageCss(html, file);
+    cssKept.set(src, { html, css });
+    return css;
+  };
+  const readPageCss = async (html: string, file: string): Promise<PageCss> => {
+    // the cascade, for images and for the space of lists (in the page or in its components)
+    const styles = (images && /<img\b|<[a-z][a-z0-9]*-/i.test(html)) || (firstPaint && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html)) ? await stylesOf(html, virtual.get(file)?.source ?? file, proj()) : undefined;
+    // the fonts' `line-height: normal`, for the space of lists (builds)
+    const lineHeights = styles?.length && firstPaint && !dev && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html) ? await lineHeightsOf(styles) : undefined;
+    // the fonts' `0`, for images in a box sized in ch
+    const zeros = images && styles?.some((s) => /\dch\b/i.test(s.css)) && styles.some((s) => /@font-face/i.test(s.css)) ? await zeroWidthsOf(styles) : undefined;
+    await helpersReady();
+    // the minifier reads every page's cascade (builds)
+    const minifyStyles = options.minifyHtml !== false && !dev ? styles ?? await stylesOf(html, virtual.get(file)?.source ?? file, proj()) : undefined;
+    return { styles, lineHeights, zeros, minifyStyles };
+  };
+  /** builds: by group, whether some page can be requested ahead, once every page described from its compile is in (`lateIn`) */
+  const nextKept = new Map<string | undefined, boolean>();
+  const hasNext = (group: string | undefined): boolean => {
+    if (dev) return prefetchPages(group).length > 0;
+    let n = nextKept.get(group);
+    if (n === undefined) nextKept.set(group, (n = prefetchPages(group).length > 0));
+    return n;
+  };
+  /**
+   * builds: a page that is written once (an entry's) waits for the pages described from their compiles, which say whether
+   * there is anything to request ahead: without it, whether its module imports that depended on which compiled first
+   */
+  const lateIn = async (file: string) => {
+    if (dev || !prefetchData || lateWhy(file) === null || isLeft(file)) return;
+    latePlain ??= entries().filter((f) => lateWhy(f) === null);
+    if (latePlain.every((f) => lateSettled.has(f))) return;
+    await everyPage(new Promise((ok) => lateWaiting.push(ok)), lateSettled, 'what a page requests ahead');
+  };
+  let latePlain: string[] | null = null;
+  const lateWaiting: Array<() => void> = [];
+  /** what the build compiles a page with, and as the store of kept pages takes it (null: not kept); `outside`: asked before the build, which decides what is requested ahead */
+  const pageCompile = (html: string, file: string, earlySrc: string | null, { styles, lineHeights, zeros, minifyStyles }: PageCss, url?: string, outside = false) => {
+    const rel = relOf(file), p = proj(), v = virtual.get(file), src = v?.source ?? file;
     const group = groupOf(rel)?.folder;
     // (described off their heads: the import every page decides, guessed from the pages compiled so far, and the
     // module written again where the guess was wrong, once every page has compiled: `latePages`)
     const late = prefetchData && lateWhy(file) === null;
     // (the audit: every page described the old way where the old route describes them, before the first compile)
     if (describeAudit && !dev && !auditedDescriptions.size) for (const f of entries()) if (lateWhy(f) === null) auditedDescriptions.set(f, describeCompiled(f));
-    const prefetch = !prefetchData ? null : late ? ([...lateParts].some(([f, x]) => !!x && !describe(f).off && inGroup(f, group)) ? prefetchId(group) : null) : prefetchPages(group).length ? prefetchId(group) : null;
-    const out = compile(html, {
+    const prefetch = !prefetchData ? null : late ? ([...lateParts].some(([f, x]) => !!x && !describe(f).off && inGroup(f, group)) ? prefetchId(group) : null) : !isLeft(file) && !outside && hasNext(group) ? prefetchId(group) : null;
+    const compileOptions: Parameters<typeof compile>[1] = {
       ...pageOptions(p, file, url),
       sourcemap: dev || !!resolved?.build.sourcemap, moduleSrc: `${PREFIX}${rel}.js`, ...(dev ? {} : { globCache, componentCache, templates, ...((process.env as Switches).SN_NO_LINK ? {} : { definitions }), units: buildUnits }), prefetch,
       check: typecheckOn() && !dev,
@@ -2029,7 +2173,33 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       componentCss: (name) => `${COMPONENT_CSS}${name}.css`,
       ...(p.swap ? { swapList: swapId(group) } : {}),
       ...(late ? { prefetchLater: true as const } : {}),
-    });
+    };
+    // (a late page is written again once every page has compiled, from its compile: it is not kept)
+    const kept: PageCompile | null = store && !late ? { rel, source: src, locale: v?.locale, html, options: compileOptions, heights: lineHeights, zeros, always: firstEntries().has(file) } : null;
+    return { group, late, prefetch, options: compileOptions, kept };
+  };
+
+  /** compiles one page; `earlySrc`: where the page loads its early chunk (dev), else the build injects the tag */
+  const build = (html: string, file: string, earlySrc: string | null, css: PageCss, url?: string): { out: CompileResult; p: ReturnType<typeof project> } => {
+    const rel = relOf(file);
+    const p = proj();
+    const v = virtual.get(file), src = v?.source ?? file;
+    const fatal = strictly(p.diagnostics).filter((d) => d.severity === 'error');
+    if (fatal.length) throw new Error(`sinter: ${fatal.map(formatDiagnostic).join('\n')}`);
+    // a warning about the options (a deprecated one): once per build
+    for (const d of p.diagnostics) if (d.severity === 'warning' && !warnedOptions.has(d.message)) { warnedOptions.add(d.message); resolved?.logger.warn(formatDiagnostic(d)); }
+    // a page not seen before may be a new one (dev); a build's pages per entry are all known from the start
+    // (in a build, a page whose source is already one of the source pages changes no list: the pages stay as they were)
+    if (!seen.has(file)) {
+      if (!dev && !pageInputs) sourceEntries();
+      const kept = !dev && !pageInputs ? sourceKept : null, known = !!kept && kept.seen === seen.size && kept.set.has(src);
+      seen.add(file);
+      if (known) kept.seen = seen.size;
+      if (dev || (!pageInputs && !known)) pagesCache = null;
+    }
+    const { group, late, prefetch, options: compileOptions, kept } = pageCompile(html, file, earlySrc, css, url);
+    if (store && !kept) store.count.compiled++;
+    const out = kept ? store!.compile(kept, (o) => compile(html, o)) : compile(html, compileOptions);
     if (late) takeParts(file, out);
     if (late) latePages.set(`${PREFIX}${rel}.js`, { out, group, prefetch }); else latePages.delete(`${PREFIX}${rel}.js`);
     if (describeAudit && !dev) auditDescription(file, out);
@@ -2100,6 +2270,81 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     return { code: rewriteLazy(code, s), map: null };
   };
 
+  /** a page compiled, with all that the build or the dev server keeps of it, and its HTML as Vite's HTML step takes it */
+  const compilePage = async (html: string, file: string, url?: string): Promise<string> => {
+    const rel = relOf(file);
+    const moduleSrc = `${PREFIX}${rel}.js`;
+    // dev: the tag goes in with the page; a build adds it after bundling (see the post plugin)
+    const earlySrc = dev ? `${resolved?.base ?? '/'}${EARLY.slice(1)}${rel}.js` : null;
+    const css = await pageCssOf(html, file);
+    await lateIn(file);
+    if (store && images) await images.analyze(store.images(rel));
+    let { out, p } = build(html, file, earlySrc, css, url);
+    // images the compiler did not know yet: analysed, then the page is compiled again with them
+    if (images && out.images?.pending.length) {
+      await images.analyze(out.images.pending);
+      ({ out, p } = build(html, file, earlySrc, css, url));
+    }
+    for (const w of out.remoteWidths ?? []) remoteWidths.add(w);
+    // the page's early file from this compile (with the stylesheets), which wrote the page: its ids are the page's
+    if (!dev && firstPaint) { if (out.early) { earlyPages.set(rel, out.early); if (out.earlyRuntime) earlyUsed.set(rel, out.earlyRuntime); else earlyUsed.delete(rel); } else earlyPages.delete(rel); }
+    if (!dev && firstPaint && out.taps) tapPages.add(rel); else tapPages.delete(rel);
+    if (!dev && firstPaint && out.earlyDraw) drawPages.set(rel, out.earlyDraw); else drawPages.delete(rel);
+    if (!dev) drawTakes(rel, drawPages.has(rel) ? out.earlyDrawPackages : undefined);
+    if (!dev && firstPaint && out.early && out.earlyAsk) askPages.set(rel, out.earlyAsk); else askPages.delete(rel);
+    if (!dev) for (const o of out.unlistedOrigins ?? []) unlisted.add(o);
+    // the build says which paginated lists hold no space before their data, and why
+    if (!dev) for (const u of out.waits ?? []) resolved?.logger.info(`sinter: ${relOf(u.file)}:${u.line}: what follows <${u.what}> stays hidden while this list's first rows load: its width follows its content (${u.widths}), so they would move it; data-sn-wait="off" on it keeps it shown (docs/first-paint.md#a-box-whose-width-follows-the-list)`);
+    if (!dev) for (const u of out.unheld ?? []) resolved?.logger.info(`sinter: ${relOf(u.file)}:${u.line}: no space held for this list's rows before its data: ${u.why} (docs/first-paint.md#reserved-space)`);
+    if (out.paint !== undefined && paintCss.get(rel) !== out.paint) {
+      paintCss.set(rel, out.paint);
+      invalidate(`${PAINT_CSS}${rel}.css`);
+    }
+    if (out.images) {
+      for (const v of out.images.variants) variants.set(images!.fileName(v), v);
+      if (imageCss.get(rel) !== out.images.css) {
+        imageCss.set(rel, out.images.css);
+        invalidate(`${IMG_CSS}${rel}.css`);
+      }
+      for (const f of [...out.images.variants.map((v) => v.file), ...out.images.pending]) watch(f);
+    }
+    if (out.check) units.set(file, out.check);
+    for (const f of out.files) watch(f);
+    for (const g of out.globs ?? []) watchGlob(g);
+    for (const f of [p.helpersFile, p.actionsFile]) if (f) watch(f);
+    if (store && out.static) staticHtml.set(file, dataUrls(out.html));
+    const diagnostics = strictly(out.diagnostics);
+    const errors = diagnostics.filter((d) => d.severity === 'error');
+    for (const d of diagnostics) if (d.severity === 'warning') console.warn(formatDiagnostic(d));
+    if (errors.length) {
+      const err = new Error(`sinter: ${errors.length} error(s)\n${errors.map(formatDiagnostic).join('\n')}`) as Error & { loc?: unknown; id?: string };
+      err.id = errors[0]!.file;
+      err.loc = { file: errors[0]!.file, line: errors[0]!.line, column: errors[0]!.col };
+      throw err;
+    }
+    setModule(moduleSrc, out.module, out.map);
+    invalidate(moduleSrc);
+    invalidate(`${EARLY}${rel}.js`);
+    const base = resolved?.base ?? '/';
+    // dev: the console warns about images shown with too few pixels
+    const imageChecked = dev && images ? out.html.replace('</body>', `<script type="module" src="${base}${PREFIX.slice(1)}img-check.js"></script></body>`) : out.html;
+    // dev, strict: the runtime's warnings go to the terminal and the overlay
+    const checked = dev && strict.on ? imageChecked.replace('</body>', `<script type="module" src="${base}${PREFIX.slice(1)}warn-relay.js"></script></body>`) : imageChecked;
+    // Speculation Rules for links to the app's pages: the browser fetches (or prerenders) the next page
+    const samePage = !!out.sameLinks;
+    samePage ? sameLinkPages.add(rel) : sameLinkPages.delete(rel);
+    const rules = speculationTag(samePage), page = rules ? withRulesHash(checked.replace('</head>', `  ${rules}\n</head>`), speculationHash!) : checked;
+    if (rules && !dev && !hasCspMeta(checked)) unhashedPages++;
+    // dev: the app's modules may call any entry of a content namespace they import, in the page's language
+    const at = dev && content?.namespaces.size ? (out.contentNs ?? contentNsAt(pageLang(file))) : null;
+    const tags = at ? Object.entries(at).filter(([, d]) => d.module).map(([ns, d]) => `<script type="application/json" data-sn-ns="${attr(ns)}">${JSON.stringify(packed(d.format ?? '', d.entries)).replace(/</g, '\\u003c')}</script>`).join('') : '';
+    return tags ? page.replace(/<head[^>]*>/, (h) => h + tags) : page;
+  };
+  /** builds: every page compiled (or failed) counts toward deciding the shared modules */
+  const pageHtml = async (html: string, file: string, url?: string) => {
+    try { return await compilePage(html, file, url); } finally { if (!dev) { pageDone(file); lateSettle(file); } }
+  };
+
   const main: SinterPlugins[0] = {
     name: 'sinter',
     enforce: 'pre',
@@ -2159,9 +2404,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       // hook, none of what the step does to every page (a CSP nonce, one CSS file, a chunk import map, extra asset
       // sources); `SN_HTML_SKIP=0` sends every page through it
       const html = config.html as { cspNonce?: string; additionalAssetSources?: unknown } | undefined;
-      htmlSkip = !dev && (process.env as Switches).SN_HTML_SKIP !== '0' && !html?.cspNonce && !html?.additionalAssetSources && config.build.cssCodeSplit !== false
+      const ownHooks = !dev && !html?.cspNonce && !html?.additionalAssetSources && config.build.cssCodeSplit !== false
         && !(config.environments?.client?.build as { chunkImportMap?: unknown } | undefined)?.chunkImportMap
         && !config.plugins.some((x) => x.transformIndexHtml && !SINTER_PLUGINS.has(x.name));
+      htmlSkip = ownHooks && (process.env as Switches).SN_HTML_SKIP !== '0';
+      htmlSearch = ownHooks && (process.env as Switches).SN_HTML_SEARCH !== '0' ? indexHtmlSearch(config.plugins.find((x) => x.name === 'vite:build-html') as { generateBundle?: unknown } | undefined, () => entries()) : null;
       htmlKept.clear();
       const keep = (process.env as Switches).SN_FOLD_CACHE ?? (process.env.VITEST ? '0' : '1');
       foldCache.dir = keep === '0' ? null : resolve(root, 'node_modules/.cache/sinter/fold');
@@ -2235,6 +2482,18 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       if (options.images !== false) {
         images = await loadImages(resolve(root, 'node_modules/.cache/sinter/images'), dev);
         if (!images) config.logger.warn(coded('SN525', 'images are not optimized, since sharp is not installed (npm install -D sharp), or sinter({ images: false }) to silence this'));
+      }
+      // incremental builds: the pages kept, and those of them left out of the input
+      firsts = null;
+      store = openStore(config);
+      if (store) {
+        await leaveOut(config, ownHooks);
+        if (left.size && !incrementalAudit()) {
+          const b = config.build as { rollupOptions?: { input?: unknown }; rolldownOptions?: { input?: unknown } };
+          const input = Object.fromEntries(pageInputs!.filter((f) => !left.has(f)).map((f) => [relOf(f).replace(/\.html$/, ''), f]));
+          if (b.rolldownOptions) b.rolldownOptions.input = input;
+          if (b.rollupOptions) b.rollupOptions.input = input;
+        }
       }
     },
 
@@ -2326,7 +2585,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       uncleanWhy.clear();
       nsResolved = null;
       described.clear(); entriesDescribed.clear(); axisListsKept = null; axisIndexKept = null;
-      lateParts.clear(); latePages.clear(); lateSettled.clear(); lateReady = null; auditedDescriptions.clear();
+      lateParts.clear(); latePages.clear(); lateSettled.clear(); latePlain = null; nextKept.clear(); cssKept.clear(); lateReady = null; auditedDescriptions.clear();
       pagesCache = null;
       buildReads.clear();
       globCache.clear();
@@ -2387,6 +2646,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           if (missing.length) this.warn(coded('SN522', `${missing.length} entr${missing.length === 1 ? 'y' : 'ies'} of \`${d.name}\` not in \`${l}\` (the ${locales.base} one is used): ${missing.slice(0, 10).join(', ')}${missing.length > 10 ? ', …' : ''}`));
         }
       }
+      // the pages left out of Vite: what their compiles give the build beside their HTML (from the store)
+      if (left.size && isClient(this) && !incrementalAudit()) for (const f of left.keys()) await pageHtml(readPage(f), f);
       // Each page is compiled once, by its `transformIndexHtml`: that compile writes the page, its early file and every
       // per-page fact the bundle reads (all read in `generateBundle` or by the page itself). A compile of every page here,
       // before them, was overwritten by it, and doubled the build's compile time.
@@ -2879,6 +3140,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       buildUnits.clear();
       // type errors fail the build, its line counting them and the warnings apart (as `sinter check`'s); warnings alone
       // (SN538) are printed as the pages' are, and strict mode makes them errors
+      if (r.diagnostics.length) store?.forget(new Set(r.diagnostics.map((d) => d.file)));
       const ds = strictly(r.diagnostics), errors = ds.filter((d) => d.severity === 'error').length;
       if (errors) this.error(`sinter check: ${errors} type error(s), ${ds.length - errors} warning(s)\n${ds.map(formatDiagnostic).join('\n')}`);
       for (const d of ds) console.warn(formatDiagnostic(d));
@@ -2886,84 +3148,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
 
     transformIndexHtml: {
       order: 'pre',
-      // builds: every page compiled (or failed) counts toward deciding the shared modules
       async handler(html, ctx) {
-        try { return await compileHtml(); } finally { if (!dev) { pageDone(ctx.filename); lateSettle(ctx.filename); } }
-        async function compileHtml() {
-        const file = ctx.filename;
-        const rel = relOf(file);
-        const moduleSrc = `${PREFIX}${rel}.js`;
-        // dev: the tag goes in with the page; a build adds it after bundling (see the post plugin)
-        const earlySrc = dev ? `${resolved?.base ?? '/'}${EARLY.slice(1)}${rel}.js` : null;
-        // the cascade, for images and for the space of lists (in the page or in its components)
-        const styles = (images && /<img\b|<[a-z][a-z0-9]*-/i.test(html)) || (firstPaint && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html)) ? await stylesOf(html, virtual.get(file)?.source ?? file, proj()) : undefined;
-        // the fonts' `line-height: normal`, for the space of lists (builds)
-        const lineHeights = styles?.length && firstPaint && !dev && /data-sn-for|<[a-z][a-z0-9]*-/i.test(html) ? await lineHeightsOf(styles) : undefined;
-        // the fonts' `0`, for images in a box sized in ch
-        const zeros = images && styles?.some((s) => /\dch\b/i.test(s.css)) && styles.some((s) => /@font-face/i.test(s.css)) ? await zeroWidthsOf(styles) : undefined;
-        await helpersReady();
-        // the minifier reads every page's cascade (builds)
-        const minifyStyles = options.minifyHtml !== false && !dev ? styles ?? await stylesOf(html, virtual.get(file)?.source ?? file, proj()) : undefined;
-        let { out, p } = build(html, file, earlySrc, styles, lineHeights, zeros, minifyStyles, ctx.originalUrl);
-        // images the compiler did not know yet: analysed, then the page is compiled again with them
-        if (images && out.images?.pending.length) {
-          await images.analyze(out.images.pending);
-          ({ out, p } = build(html, file, earlySrc, styles, lineHeights, zeros, minifyStyles, ctx.originalUrl));
-        }
-        for (const w of out.remoteWidths ?? []) remoteWidths.add(w);
-        // the page's early file from this compile (with the stylesheets), which wrote the page: its ids are the page's
-        if (!dev && firstPaint) { if (out.early) { earlyPages.set(rel, out.early); if (out.earlyRuntime) earlyUsed.set(rel, out.earlyRuntime); else earlyUsed.delete(rel); } else earlyPages.delete(rel); }
-        if (!dev && firstPaint && out.taps) tapPages.add(rel); else tapPages.delete(rel);
-        if (!dev && firstPaint && out.earlyDraw) drawPages.set(rel, out.earlyDraw); else drawPages.delete(rel);
-        if (!dev) drawTakes(rel, drawPages.has(rel) ? out.earlyDrawPackages : undefined);
-        if (!dev && firstPaint && out.early && out.earlyAsk) askPages.set(rel, out.earlyAsk); else askPages.delete(rel);
-        if (!dev) for (const o of out.unlistedOrigins ?? []) unlisted.add(o);
-        // the build says which paginated lists hold no space before their data, and why
-        if (!dev) for (const u of out.waits ?? []) resolved?.logger.info(`sinter: ${relOf(u.file)}:${u.line}: what follows <${u.what}> stays hidden while this list's first rows load: its width follows its content (${u.widths}), so they would move it; data-sn-wait="off" on it keeps it shown (docs/first-paint.md#a-box-whose-width-follows-the-list)`);
-        if (!dev) for (const u of out.unheld ?? []) resolved?.logger.info(`sinter: ${relOf(u.file)}:${u.line}: no space held for this list's rows before its data: ${u.why} (docs/first-paint.md#reserved-space)`);
-        if (out.paint !== undefined && paintCss.get(rel) !== out.paint) {
-          paintCss.set(rel, out.paint);
-          invalidate(`${PAINT_CSS}${rel}.css`);
-        }
-        if (out.images) {
-          for (const v of out.images.variants) variants.set(images!.fileName(v), v);
-          if (imageCss.get(rel) !== out.images.css) {
-            imageCss.set(rel, out.images.css);
-            invalidate(`${IMG_CSS}${rel}.css`);
-          }
-          for (const f of [...out.images.variants.map((v) => v.file), ...out.images.pending]) watch(f);
-        }
-        if (out.check) units.set(file, out.check);
-        for (const f of out.files) watch(f);
-        for (const g of out.globs ?? []) watchGlob(g);
-        for (const f of [p.helpersFile, p.actionsFile]) if (f) watch(f);
-        const diagnostics = strictly(out.diagnostics);
-        const errors = diagnostics.filter((d) => d.severity === 'error');
-        for (const d of diagnostics) if (d.severity === 'warning') console.warn(formatDiagnostic(d));
-        if (errors.length) {
-          const err = new Error(`sinter: ${errors.length} error(s)\n${errors.map(formatDiagnostic).join('\n')}`) as Error & { loc?: unknown; id?: string };
-          err.id = errors[0]!.file;
-          err.loc = { file: errors[0]!.file, line: errors[0]!.line, column: errors[0]!.col };
-          throw err;
-        }
-        setModule(moduleSrc, out.module, out.map);
-        invalidate(moduleSrc);
-        invalidate(`${EARLY}${rel}.js`);
-        const base = resolved?.base ?? '/';
-        // dev: the console warns about images shown with too few pixels
-        const imageChecked = dev && images ? out.html.replace('</body>', `<script type="module" src="${base}${PREFIX.slice(1)}img-check.js"></script></body>`) : out.html;
-        // dev, strict: the runtime's warnings go to the terminal and the overlay
-        const checked = dev && strict.on ? imageChecked.replace('</body>', `<script type="module" src="${base}${PREFIX.slice(1)}warn-relay.js"></script></body>`) : imageChecked;
-        // Speculation Rules for links to the app's pages: the browser fetches (or prerenders) the next page
-        const samePage = !!out.sameLinks;
-        samePage ? sameLinkPages.add(rel) : sameLinkPages.delete(rel);
-        const rules = speculationTag(samePage), page = rules ? withRulesHash(checked.replace('</head>', `  ${rules}\n</head>`), speculationHash!) : checked;
-        if (rules && !dev && !hasCspMeta(checked)) unhashedPages++;
-        // dev: the app's modules may call any entry of a content namespace they import, in the page's language
-        const at = dev && content?.namespaces.size ? (out.contentNs ?? contentNsAt(pageLang(file))) : null;
-        const tags = at ? Object.entries(at).filter(([, d]) => d.module).map(([ns, d]) => `<script type="application/json" data-sn-ns="${attr(ns)}">${JSON.stringify(packed(d.format ?? '', d.entries)).replace(/</g, '\\u003c')}</script>`).join('') : '';
-        return tags ? page.replace(/<head[^>]*>/, (h) => h + tags) : page;
-        }
+        return pageHtml(html, ctx.filename, ctx.originalUrl);
       },
     },
   };
@@ -3049,7 +3235,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     },
     transformIndexHtml: {
       order: 'post',
-      handler(html, ctx) {
+      handler(html, ctx0) {
+        // (the bundle itself, not the view Vite's step has of it: html-search.ts)
+        const ctx = htmlSearch && ctx0.bundle ? { ...ctx0, bundle: htmlSearch.real(ctx0.bundle) } : ctx0;
         const rel = relOf(ctx.filename), early = earlyFiles.get(rel), own = headFiles.get(rel);
         reportRuntime(rel, ctx.chunk, ctx.bundle);
         // a relative base: URLs relative to the page, as Vite writes its own (`../assets/…` from `blog/post.html`)
@@ -4151,6 +4339,14 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         crossReport(this, a);
       },
     },
+    // the build is written, every check of it done: what `incremental` kept is what the next build starts from (a strict
+    // build that fails for its warnings keeps none, so that it reports them again)
+    writeBundle() {
+      if (!store || strictFailures.size) return;
+      store.commit();
+      const { kept, compiled } = store.count, out = incrementalAudit() ? 0 : left.size;
+      resolved?.logger.info(`sinter: incremental: ${kept} of ${kept + compiled} pages unchanged${out ? `, ${out} of them left out of Vite` : ''}`);
+    },
   };
   // Vite's HTML step for a page it does not change (html-step.ts): the page is kept after sinter's last HTML hook
   // before the step (`sinter:fonts`), Vite parses a stand-in, and the page is back before the first one after it
@@ -4176,6 +4372,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     transformIndexHtml: {
       order: 'post',
       handler(html, ctx) {
+        htmlSearch?.found(ctx.filename);
         const kept = htmlKept.get(ctx.filename);
         if (kept === undefined) return html;
         htmlKept.delete(ctx.filename);
@@ -4184,7 +4381,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       },
     },
     // `SN_HTML_LOG=1`: how many pages Vite's step parsed, and how many it was given a stand-in for
-    generateBundle() {
+    generateBundle(_, bundle) {
+      if (!dev) finishPages(this as never, bundle as never);
       if ((process.env as Switches).SN_HTML_LOG === '1') console.error(`sinter html: ${htmlCount.kept} pages kept out of Vite's HTML step, ${htmlCount.through} through it${htmlSkip ? '' : ' (off for this app)'}`);
       htmlCount.kept = htmlCount.through = 0;
     },

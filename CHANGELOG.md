@@ -17,6 +17,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Added
 
+- `sinter({ incremental: true })`: a build keeps the pages it compiled, and the next one compiles only those an edit reaches, for
+  sites with many pages from a CMS. Off by default ([incremental builds](docs/incremental-builds.md)).
 - `sinter({ compiler })` compiles the pages with another implementation of `compile()`. Without it nothing changes
   ([another compiler](docs/configuration.md#another-compiler)).
 
@@ -39,6 +41,13 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   Android does not have. A second fallback family (`Inter Fallback Android`), made of Roboto or Noto Serif, now follows
   the first in the font lists. Nothing to do
   ([fonts after the load](docs/first-paint.md#fonts-after-the-load)).
+- The pages of a [page per entry](docs/static-pages.md#a-page-per-entry) import the next-page data module whenever another page has data to
+  request ahead. Before, that could change from one build of the same site to the next, and with it the names of its files.
+
+### Performance
+
+- Vite's HTML step no longer searches the whole bundle for each page, whose time grew with the square of the pages: about a minute less
+  at 10,000 pages. Not with other plugins that have a `transformIndexHtml` hook.
 
 ## 0.25.0 (2026-12-22)
 

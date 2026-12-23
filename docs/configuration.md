@@ -76,6 +76,7 @@ What the build writes for the site as a whole: page URLs, languages, and pages w
 | `localePrefix` | `false` | each page once per language of the [messages](messages.md) (or of the content module's `languages()`), under its prefix (`/de/about/`), its text in the HTML; unprefixed URLs choose a language ([docs/static-pages.md](static-pages.md#languages)) |
 | `redirects` | `true` | write `_redirects` (Netlify, Cloudflare Pages) with the pages' URLs ([docs/static-pages.md](static-pages.md#redirects-and-rewrites)) |
 | `static` | none | pages that must ship no JavaScript, by path from the root (`['about.html', 'docs/**']`), or `true` for all: one that needs the runtime is `SN322` ([docs/static-pages.md](static-pages.md)) |
+| `incremental` | `false` | builds: keep every compiled page and compile only what an edit reaches in the next build, for sites with many pages from a CMS ([docs/incremental-builds.md](incremental-builds.md)) |
 
 ### First paint and loading
 

@@ -25,6 +25,17 @@ export interface HelperManifest {
   namespaces: Record<string, { module: string; members: string[]; from?: Record<string, HelperOrigin>; type?: string }>;
 }
 
+/**
+ * What a `<html data-sn-for>` template's pages read of the list they are built over: a page that reads only its own
+ * entry (`page.value`) stays as it is when another entry changes.
+ */
+export interface ListTrack {
+  /** the list's resource name and `src` (`content:posts`, `file:./posts/*.md`), and for a glob the folder it lists */
+  list?: { name: string; src: string; glob?: { dir: string; match: string } };
+  /** the `file:` and `content:` resources, by name, whose value a page was written from or holds */
+  read: Set<string>;
+}
+
 export interface CompileOptions {
   file: string;
   root: string;
@@ -41,6 +52,11 @@ export interface CompileOptions {
    * entry the list's first (`sinter check`, the editor, and the build's look at it, which lists its entries: `pages`).
    */
   page?: { value: unknown; path: string; key?: string };
+  /**
+   * Builds that keep pages (src/incremental.ts): filled by every compile given this object, which is one template's
+   * entries' (what a kept walk evaluated once counts for all of them).
+   */
+  track?: ListTrack;
   /**
    * Axes (docs/proposals/axes.md): `data-sn-for` on `<html>` (or a layout's) lists, before the page's own entries, that
    * the page is built over, outer first (`tenant in tenants; post in posts`). This compile's value of each, and the path

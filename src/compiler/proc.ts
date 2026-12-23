@@ -37,6 +37,8 @@ export interface Switches {
   SN_FOLD_CACHE?: string;
   /** `0`: every page through Vite's HTML step, none kept out of it (vite.ts, html-step.ts) */
   SN_HTML_SKIP?: string;
+  /** `0`: Vite's HTML step searches the whole bundle for each page's chunk, as it does by itself (vite.ts, html-search.ts) */
+  SN_HTML_SEARCH?: string;
   /** any value: a build compiles its pages without the cache of shared definitions, so nothing is linked (vite.ts) */
   SN_NO_LINK?: string;
   /** `0`: the prefetch rules list every plain path, not one folded pattern for many (prefetch-build.ts) */
@@ -59,6 +61,8 @@ export interface Switches {
   SN_UNITS_VERIFY?: string;
   /** `1`: a page described off its head described the old way beside it, and every build compile compared with its description; counts printed at exit (vite.ts; the exit print is decided when vite.ts loads) */
   SN_DESCRIBE_AUDIT?: string;
+  /** `1`: with `incremental`, every kept page compiled again and written by Vite too, and compared with what was kept; a difference fails the build (incremental.ts) */
+  SN_INCREMENTAL_AUDIT?: string;
   /** `1`: every early script written from a shared shape's build built from its own source too, and compared (early-opaque.ts `shareOpaque`) */
   SN_EARLY_SHAPES_AUDIT?: string;
 

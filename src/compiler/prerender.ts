@@ -602,7 +602,8 @@ export function fileConstants(cx: Compiler, NOT: Error): { r: object; meta: obje
     values.set(name, v && typeof v === 'object' ? (DEEP_FROZEN.has(v) ? v : frozenCopy(v)) : v);
     status.set(name, Object.freeze({ loading: false, error: null, loadedAt: null, total: null, live: null }));
   }
-  const of = (m: Map<string, unknown>) => new Proxy({}, { get: (_, k) => { if (typeof k === 'string' && m.has(k)) return m.get(k); throw NOT; } });
+  const read = cx.opts.track?.read;
+  const of = (m: Map<string, unknown>) => new Proxy({}, { get: (_, k) => { if (typeof k === 'string' && m.has(k)) { read?.add(k); return m.get(k); } throw NOT; } });
   return { r: of(values), meta: of(status) };
 }
 

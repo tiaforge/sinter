@@ -1278,6 +1278,8 @@ export class Compiler {
   readonly fileData = new Map<string, { id: number; value: unknown; el?: P5Element; at?: P5Element; fields?: string[] | null; content?: boolean }>();
   /** the folders `file:` globs listed, and what their files match: the dev server reloads the page when one is added or removed */
   readonly fileGlobs: Array<{ dir: string; match: string }> = [];
+  /** and by the resource that lists one (`track`) */
+  readonly globOf = new Map<string, { dir: string; match: string }>();
   /** `<html data-sn-for>`: the variable, its list, the pattern as written, and the internal resource that holds the entry */
   pagesDecl: { name: string; of: string; pattern: string; html: P5Element; entry: P5Element } | null = null;
   /** `<html data-sn-for>`, compiled as the template: the entries and their paths */

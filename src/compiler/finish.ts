@@ -575,6 +575,7 @@ export function fileJson(cx: Compiler, early?: EarlyParts | null) {
     // so that what a CMS returns and no page shows does not ship (SN344)
     if (d.content && !d.fields && d.at) reportLate(cx, d.at, d.at.tagName === 'html' ? 'data-sn-for' : 'src', 'SN344', `browser code reads \`${name}\`, a collection, so it would ship to the page: name the fields it gets with \`fields="…"\`${d.at.tagName === 'html' ? ' on its list' : ''}`, 0, 'a collection holds what a loader returned, which can be more than a page shows (a CMS\'s internal fields); `fields="sku,name,price"` ships those of each entry, and nothing else');
     parse5.defaultTreeAdapter.insertText(d.el, `\u0001sn-json:${d.id}\u0001`);
+    cx.opts.track?.read.add(name);
     const value = d.fields ? pickFields(d.value, d.fields) : d.value;
     // only what the code reads of it: an object's fields, at each depth the reads name them (a list is kept whole)
     if (reads === undefined) reads = embedReads(cx, early);
