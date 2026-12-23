@@ -218,8 +218,6 @@ export interface App {
     /** action functions (call.ts): runs one with its context (an action's signal aborts on pagehide); what one throws as an `$error` */
     /** `retry`: the action's `data-sn-retry`, for each request the function sends (`ctx.request`), `stop` ending its tries */
     call?: { run(f: number, args: unknown, el: Element | null, signal?: AbortSignal, retry?: { retry: string; stop: AbortSignal }): Promise<unknown>; error(e: unknown): SinterError };
-    /** `sn-progress` (progress.ts): what sends a body with a file and tells the action's element how much of it is sent */
-    progress?: (el: () => Element) => SendInit['upload'];
     /** debounced handlers and actions (debounce.ts): runs `run` once, `ms` after the last call for `key` */
     debounce?: (key: object, ms: number, run: () => void) => void;
     /** `data-sn-confirm` (confirm.ts): runs `go` once the user agrees to `question` (at once when it is falsy) */
@@ -1880,7 +1878,7 @@ export function mount(root: Document | Element, o: MountOptions): App {
       const retry = a.retry ? { retry: a.retry, stop: (st.r = new AbortController()).signal } : undefined;
       const result = a.call
         ? await app.ext.call!.run(a.call.run, body, el, undefined, retry)
-        : await req.send(url, { method: a.method, body, ...(F.PROGRESS ? { upload: app.ext.progress?.(() => st.el) } : {}), ...retry });
+        : await req.send(url, { method: a.method, body, ...retry });
       // a success keeps the optimistic change, under what `then` writes
       drop(true);
       // the page is gone (a swap, a navigation): the write still went through, but its `then` and write-through

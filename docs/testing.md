@@ -51,9 +51,6 @@ The events a test dispatches (`click()`, `dispatchEvent(new Event('input'))`) co
 their `$url` writes push a history entry; the custom events sinter dispatches itself (`emit`,
 `sn-error`) do not.
 
-Requests are answered by the test, so an upload reports no progress. Send the event yourself to test what the page shows:
-`form.dispatchEvent(new CustomEvent('sn-progress', { bubbles: true, detail: { loaded: 1, total: 4 } }))`.
-
 A full document keeps its `<html>` attributes (`lang`, `data-sn-state`, `data-sn-persist`, bindings), as in the browser. Each `render` replaces the previous page.
 
 | Option | Purpose |

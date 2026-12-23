@@ -22,8 +22,6 @@ export interface SendInit {
    * sent once; a GET without one uses the policy `retry.get` names, if any.
    */
   retry?: string | false;
-  /** sends a `FormData` body in place of fetch, with a time limit of its own (the progress module) */
-  upload?: ((req: Request) => Promise<Response>) | undefined;
   /** a write's retry: no further try once this aborts (a newer `latest` trigger replaced it); a running try is never aborted */
   stop?: AbortSignal;
 }
@@ -95,7 +93,7 @@ export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer 
       // failed early request fails this one (a retry policy's next try fetches: it is taken once)
       const early = ahead || !F.EARLY_REQ ? undefined : takeEarly(req, c.signal);
       if (early === null) layer.resent?.(req.url);
-      const sent = early || (F.PROGRESS && files && init.upload || env.fetch)(new Request(out, { signal: c.signal }));
+      const sent = early || env.fetch(new Request(out, { signal: c.signal }));
       if (F.SWAP && ahead) layer.ahead?.(out, sent, c);
       const res = await sent;
       // the session is gone: cached data must not outlive it, whatever the app does next

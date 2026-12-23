@@ -90,7 +90,7 @@ export function onceKey(el: P5Element): { id: string; label: string } | null {
 }
 
 /** the events the runtime itself sends, which bubble up the page */
-export const SINTER_EVENTS = ['sn-error', 'sn-dismiss', 'sn-navigate', 'sn-progress'];
+export const SINTER_EVENTS = ['sn-error', 'sn-dismiss', 'sn-navigate'];
 /** sinter's own events before they took the `sn-` prefix, as every one of them has now */
 export const UNPREFIXED: Record<string, string> = { navigate: 'sn-navigate', dismiss: 'sn-dismiss' };
 
@@ -112,6 +112,6 @@ export const USER_EVENTS = new Set(['click', 'dblclick', 'auxclick', 'contextmen
   'keydown', 'keyup', 'keypress', 'pointerdown', 'pointerup', 'pointermove', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave',
   'pointercancel', 'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave', 'touchstart', 'touchend',
   'touchmove', 'touchcancel', 'wheel', 'dragstart', 'drag', 'dragend', 'dragenter', 'dragover', 'dragleave', 'drop', 'copy', 'cut', 'paste',
-  'close', 'cancel', 'navigate', 'dismiss', 'sn-progress']);
+  'close', 'cancel', 'navigate', 'dismiss']);
 /** a helper's module that a package provides: a bare name, or a file in node_modules (not the app's own, nor a content namespace's) */
 export const isPackageModule = (m: string) => !isContentNsModule(m) && (/[\\/]node_modules[\\/]/.test(m) || (!/^[./\0]/.test(m) && !/^[A-Za-z]:/.test(m)));
