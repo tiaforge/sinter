@@ -143,6 +143,18 @@ sinter({ compiler: { name: 'my-compiler', sinter: '0.25.0', compile(html, option
 page's code runs only on the runtime it was compiled for, so another version than the installed one is an error. The
 compiler is used for the pages of `vite build` and the dev server. `sinter check` on the command line, the editor and `render()` keep sinter's own.
 
+Three more members are optional. `compileAsync(html, options)` gives a promise of what `compile` gives: a build then compiles
+several pages at once. It calls the options' functions on the thread it was called on. `describedPrefetch(result)` and
+`moduleWith(result, prefetch)`, sinter's own of that name for results of this compiler, save a second compile of each page that
+is not one of a list's.
+
+### Builds of many pages
+
+A build of 300 pages or more compiles them in worker threads, one less than the machine has cores and at most 8. The files are
+the same. Your helpers, content module and plugins still run on the build's own thread. Each thread keeps a copy of the
+collections its pages read, so a build with a lot of content takes more memory. The environment variable `SN_THREADS` sets the
+number of threads whatever the number of pages, and `SN_THREADS=0` compiles on the build's thread.
+
 ## The config module
 
 `src/sinter.config.js` is imported before the page mounts. It calls `configure()` once. It runs on the

@@ -12,7 +12,7 @@
 // - `<style>` and `style` attributes with `url()`/`image-set()` moved into the bundle's CSS: no `<style`, no `url(` or
 //   `image-set(` anywhere;
 // - asset URLs of `audio`, `embed`, `img`, `image`, `input`, `object`, `source`, `track`, `use`, `video` (src, srcset,
-//   href, data, poster): none of these elements;
+//   href, data, poster): none that names a file, so none at all or of another origin, and no srcset (rewritten as read);
 // - `<link href>` (a stylesheet into the bundle, icons and the like hashed or from the public directory) and
 //   `imagesrcset`: only links to another origin (`https://…`, `//…`) or `data:`/`#`, no `imagesrcset`;
 // - `<meta content>` of the image names and properties it lists (`og:image`, `twitter:image`, `msapplication-…`):
@@ -21,8 +21,10 @@
 // plugin's HTML hook) are checked by the plugin.
 
 const ENV = /%(\S+?)%/;
-const ASSET_ELEMENTS = /<(?:audio|embed|img|image|input|object|source|track|use|video|style)(?=[\s/>])/i;
+const ASSET_ELEMENTS = 'audio|embed|img|image|input|object|source|track|use|video';
+const ASSET_URLS = ['src', 'href', 'xlink:href', 'data', 'poster'];
 const TAG = (name: string) => new RegExp(`<${name}(?=[\\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>`, 'gi');
+const ASSET_TAGS = TAG(`(?:${ASSET_ELEMENTS})`), ASSET_STARTS = new RegExp(`<(?:${ASSET_ELEMENTS})(?=[\\s/>])`, 'gi');
 const SCRIPT = /<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script\s*>/gi;
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const EXTERNAL = /^([a-z]+:)?\/\//;
@@ -37,7 +39,7 @@ function attrsOf(text: string): Map<string, string> {
 
 /** whether Vite's HTML step can change this built page, or might (in doubt: true) */
 export function viteStepNeeded(html: string): boolean {
-  if (ENV.test(html) || html.includes('__VITE_') || /vite-ignore/i.test(html) || /url\(|image-set\(/i.test(html) || ASSET_ELEMENTS.test(html)) return true;
+  if (ENV.test(html) || html.includes('__VITE_') || /vite-ignore/i.test(html) || /url\(|image-set\(/i.test(html) || /<style(?=[\s/>])/i.test(html)) return true;
   // the scripts: the Speculation Rules only (a classic inline script, which the step scans for `import()`)
   let scripts = 0;
   for (const m of html.matchAll(SCRIPT)) {
@@ -47,10 +49,18 @@ export function viteStepNeeded(html: string): boolean {
   }
   // a `<script` the pattern above did not read whole (no end tag, an odd attribute): in doubt
   if ((html.match(/<script(?=[\s/>])/gi) ?? []).length !== scripts) return true;
+  const own = (url: string | undefined) => !!url && !(url[0] === '#' || EXTERNAL.test(url) || /^\s*data:/i.test(url));
+  let assets = 0;
+  for (const m of html.matchAll(ASSET_TAGS)) {
+    assets++;
+    const a = attrsOf(m[1]!);
+    if (a.has('srcset') || ASSET_URLS.some((k) => own(a.get(k)))) return true;
+  }
+  if ((html.match(ASSET_STARTS) ?? []).length !== assets) return true;
   for (const m of html.matchAll(TAG('link'))) {
-    const a = attrsOf(m[1]!), href = a.get('href');
+    const a = attrsOf(m[1]!);
     if (a.has('imagesrcset') || a.has('vite-ignore')) return true;
-    if (href && !(href[0] === '#' || EXTERNAL.test(href) || /^\s*data:/i.test(href))) return true;
+    if (own(a.get('href'))) return true;
   }
   if ((html.match(/<link(?=[\s/>])/gi) ?? []).length !== [...html.matchAll(TAG('link'))].length) return true;
   for (const m of html.matchAll(TAG('meta'))) {
@@ -63,3 +73,20 @@ export function viteStepNeeded(html: string): boolean {
 
 /** what Vite's step is given instead of a page it does not change: it parses this, and the page is put back after */
 export const STEP_STAND_IN = '<!doctype html><html><head></head><body></body></html>';
+
+/** what stands for a page's body while Vite's step runs */
+export const BODY_STAND_IN = '<sinter-body></sinter-body>';
+const BODY = /<\/head\s*>\s*<body(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/i;
+/**
+ * A page whose `<body>` the step has nothing to do in (its scripts and stylesheets are in the head): the page with a
+ * stand-in there, which the step parses instead, and what it stands for. Null in any doubt, and for a body too small to
+ * matter.
+ */
+export function withoutBody(html: string): { page: string; body: string } | null {
+  const m = BODY.exec(html);
+  if (!m || html.includes(BODY_STAND_IN) || html.match(/<\/head(?=[\s>])/gi)!.length !== 1 || html.match(/<body(?=[\s/>])/gi)!.length !== 1) return null;
+  const from = m.index + m[0].length, to = html.lastIndexOf('</body>');
+  if (to - from < 1024) return null;
+  const body = html.slice(from, to);
+  return viteStepNeeded(body) ? null : { page: html.slice(0, from) + BODY_STAND_IN + html.slice(to), body };
+}

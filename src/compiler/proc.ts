@@ -39,6 +39,8 @@ export interface Switches {
   SN_HTML_SKIP?: string;
   /** `0`: Vite's HTML step searches the whole bundle for each page's chunk, as it does by itself (vite.ts, html-search.ts) */
   SN_HTML_SEARCH?: string;
+  /** the threads a build compiles its pages in, whatever their number; `0`: this one; unset, one less than the cores for a build of 300 pages or more, none under vitest or an audit (compile-pool.ts `threadsFor`) */
+  SN_THREADS?: string;
   /** any value: a build compiles its pages without the cache of shared definitions, so nothing is linked (vite.ts) */
   SN_NO_LINK?: string;
   /** `0`: the prefetch rules list every plain path, not one folded pattern for many (prefetch-build.ts) */
