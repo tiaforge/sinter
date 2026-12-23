@@ -48,6 +48,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 - Vite's HTML step no longer searches the whole bundle for each page, whose time grew with the square of the pages: about a minute less
   at 10,000 pages. Not with other plugins that have a `transformIndexHtml` hook.
+- A build of 300 pages or more compiles them in worker threads, several at once: 1,000 Markdown posts build in about 12 seconds
+  instead of 16 on four cores, with the same files ([builds of many pages](docs/configuration.md#builds-of-many-pages)).
+- Vite's HTML step is no longer given the body of a page that has nothing for it there: a second less for 1,000 Markdown posts.
 
 ## 0.25.0 (2026-12-22)
 

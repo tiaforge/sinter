@@ -237,12 +237,22 @@ export class PageStore {
 
   /** the page's result: the kept one when nothing it was compiled from changed, else `run`'s, kept for the next build */
   compile(c: PageCompile, run: (o: CompileOptions) => CompileResult): CompileResult {
+    const s = this.begin(c);
+    return 'kept' in s ? s.kept : s.end(run(s.options));
+  }
+  /** the same with a compile that goes on elsewhere, which tells `read` the files it had read before */
+  async compileAsync(c: PageCompile, run: (o: CompileOptions, read: (file: string) => void) => Promise<CompileResult>): Promise<CompileResult> {
+    const s = this.begin(c);
+    return 'kept' in s ? s.kept : s.end(await run(s.options, s.read));
+  }
+  /** the page's kept result, or the options to compile it with and what then keeps its result */
+  private begin(c: PageCompile): { kept: CompileResult } | { options: CompileOptions; read: (file: string) => void; end: (out: CompileResult) => CompileResult } {
     let key: string;
     try { key = this.keyOf(c); } catch (e) {
       const m = `an option that cannot be compared (${String((e as Error)?.message ?? e).split('\n')[0]})`;
       if (!this.why.has(m)) { this.why.add(m); this.host.refused(m); }
       this.count.compiled++;
-      return run(c.options);
+      return { options: c.options, read: () => {}, end: (out) => out };
     }
     const audit = (process.env as Switches).SN_INCREMENTAL_AUDIT === '1';
     const e = c.always && !audit ? null : this.entry(c.rel), good = e && this.holds(e, c, key) ? e : null;
@@ -251,7 +261,7 @@ export class PageStore {
       this.reused.add(this.template(c));
       this.now.pages.set(c.rel, good.id);
       this.now.files.set(c.rel, [c.source, ...good.files.map(([f]) => f)]);
-      return this.revive(good, c);
+      return { kept: this.revive(good, c) };
     }
     this.count.compiled++;
     const infos = new Map<string, ImageInfo | null | undefined>(), img = c.options.images;
@@ -259,26 +269,28 @@ export class PageStore {
     const t = this.template(c);
     let track = this.tracks.get(t);
     if (!track) this.tracks.set(t, (track = { read: new Set() }));
-    const out = run({
+    const end = (out: CompileResult): CompileResult => {
+      if (good) {
+        const { check: _c, contentNs: _n, ...now } = out;
+        const was = this.revive(good, c), { contentNs: _w, ...kept } = was;
+        const a = deserialize(serialize(now)) as Record<string, unknown>;
+        // (a static page's module is not loaded, whatever it imports)
+        const k = [...new Set([...Object.keys(a), ...Object.keys(kept)])].find((x) => !(out.static && /^(?:module|map)$/.test(x)) && !isDeepStrictEqual(a[x], (kept as Record<string, unknown>)[x]));
+        if (k) throw new Error(`sinter incremental audit: ${c.rel}: the kept page's \`${k}\` is not what it compiles to now, and nothing it was compiled from changed`);
+      }
+      // (images it asked about that are analysed next: it is compiled again with them)
+      if ([...infos.values()].some((i) => i === undefined) || out.diagnostics.some((d) => d.severity === 'error')) return out;
+      // (a namespace loaded per axis: the page's own entries, which the plugin reads from the result)
+      if (out.contentNs && out.contentNs !== c.options.contentNs) return out;
+      this.keep(c, key, out, { infos, names, read, track });
+      return out;
+    };
+    return { read: (f) => { read.add(f); }, end, options: {
       ...c.options, track,
       readFile: (f) => { read.add(f); return c.options.readFile(f); },
       ...(c.options.collections ? { collections: new Named(c.options.collections, names) } : {}),
       ...(img ? { images: { ...img, info: (f: string) => { const i = img.info(f); infos.set(f, i); return i; } } } : {}),
-    });
-    if (good) {
-      const { check: _c, contentNs: _n, ...now } = out;
-      const was = this.revive(good, c), { contentNs: _w, ...kept } = was;
-      const a = deserialize(serialize(now)) as Record<string, unknown>;
-      // (a static page's module is not loaded, whatever it imports)
-      const k = [...new Set([...Object.keys(a), ...Object.keys(kept)])].find((x) => !(out.static && /^(?:module|map)$/.test(x)) && !isDeepStrictEqual(a[x], (kept as Record<string, unknown>)[x]));
-      if (k) throw new Error(`sinter incremental audit: ${c.rel}: the kept page's \`${k}\` is not what it compiles to now, and nothing it was compiled from changed`);
-    }
-    // (images it asked about that are analysed next: it is compiled again with them)
-    if ([...infos.values()].some((i) => i === undefined) || out.diagnostics.some((d) => d.severity === 'error')) return out;
-    // (a namespace loaded per axis: the page's own entries, which the plugin reads from the result)
-    if (out.contentNs && out.contentNs !== c.options.contentNs) return out;
-    this.keep(c, key, out, { infos, names, read, track });
-    return out;
+    } };
   }
 
   private keep(c: PageCompile, key: string, out: CompileResult, seen: { infos: Map<string, ImageInfo | null | undefined>; names: Set<string>; read: Set<string>; track: ListTrack }) {

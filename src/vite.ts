@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { flagsModule } from './core-parts.js';
 import { loadEnv, version as viteVersion, type InlineConfig, type Plugin, type ResolvedConfig, type ViteDevServer } from 'vite';
 import { collectionsIn, loadContent, writeNamespaceTypes, writeSnapshot, type LoadedContent } from './content-node.js';
-import { applyStrict, CODES, compile as ownCompile, describedPrefetch, moduleWith, pageHead, CONTENT_NS, formatDiagnostic, formatWarning, strictPromotes, suggest, type Code, type CheckUnit, type Diagnostic, type CompileOptions, type CompileResult, type SourceMap } from './compiler/index.js';
+import { applyStrict, CODES, compile as ownCompile, describedPrefetch as ownDescribed, moduleWith as ownModuleWith, pageHead, CONTENT_NS, formatDiagnostic, formatWarning, strictPromotes, suggest, type Code, type CheckUnit, type Diagnostic, type CompileOptions, type CompileResult, type SourceMap } from './compiler/index.js';
 import { sinterFile } from './own-files.js';
 import { buildInput, checkOptionsOf, compileOptionsOf, htmlInputs, lazyOf, lazyReachOf, project, retiredExport, retiredOptions, staticPages, strictOf, type PluginApi, type ProjectOptions } from './project.js';
 import { CHUNK_MARK, chainText, componentOfHtml, isComponentScript, LAZY, lazyPackage, type LazyScan, lineCol, loaderModule, mentions, parseLazyId, reachLazy, rewriteLazy, scanLazy, stubModule } from './lazy-build.js';
@@ -50,7 +50,8 @@ import { type FoldArg } from './compiler/types.js';
 import { didYouMean, docsUrl } from './compiler/diagnostics.js';
 import { crossCheck, crossMessage, hashOf, type FoldCall } from './fold-cross.js';
 import { crossWorker, type CrossWorker } from './fold-late.js';
-import { STEP_STAND_IN, viteStepNeeded } from './html-step.js';
+import { CompilePool, threadsFor } from './compile-pool.js';
+import { BODY_STAND_IN, STEP_STAND_IN, viteStepNeeded, withoutBody } from './html-step.js';
 import { epochOf, PageStore, type Finished, type PageCompile } from './incremental.js';
 import { indexHtmlSearch, type HtmlSearch } from './html-search.js';
 import type { CrossAnswer } from './fold-worker.js';
@@ -66,6 +67,17 @@ export interface PageCompiler {
   /** the version of sinter it implements: a page's code runs on the runtime of that version */
   sinter: string;
   compile(html: string, options: CompileOptions): CompileResult;
+  /**
+   * `compile()` away from this thread, if it has one: a build then compiles several pages at once. What the options' functions
+   * do is as in `compile()`: they are called on this thread, one page's calls in their order.
+   */
+  compileAsync?(html: string, options: CompileOptions): Promise<CompileResult>;
+  /**
+   * For a result of `compileOptions.prefetchLater`, as sinter's own: a build then takes what other pages read of a page from
+   * its one compile. Without both, every page is compiled once more for its description.
+   */
+  describedPrefetch?: typeof ownDescribed;
+  moduleWith?: typeof ownModuleWith;
 }
 
 export interface SinterOptions extends ProjectOptions {
@@ -457,6 +469,20 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     throw new Error(`sinter({ fonts }): takes \`false\` or \`{ bundle, preload }\`, not ${JSON.stringify(options.fonts)}`);
   }
   if (options.compiler !== undefined) checkCompiler(options.compiler);
+  /** builds of many pages: the threads they compile in (none: this one) */
+  let pool: CompilePool | null = null;
+  // (a page may have been compiled here or by a thread: which has its description says which)
+  const { describedPrefetch, moduleWith } = options.compiler ?? {
+    describedPrefetch: (out: CompileResult) => pool?.describedPrefetch(out) ?? ownDescribed(out),
+    moduleWith: (out: CompileResult, prefetch: string | null) => pool?.moduleWith(out, prefetch) ?? ownModuleWith(out, prefetch),
+  };
+  /** `compile` away from this thread; null: there is none for this build */
+  const compileAsync = (): ((html: string, o: CompileOptions, read?: (file: string) => void) => Promise<CompileResult>) | null => {
+    const c = options.compiler;
+    if (dev) return null;
+    if (c) return c.compileAsync ? (html, o) => c.compileAsync!(html, o) : null;
+    return pool && ((html, o, read) => pool!.compile(html, o, read));
+  };
   const compile: typeof ownCompile = options.compiler ? (html, o) => options.compiler!.compile(html, o) : ownCompile;
   keysOf('fonts', options.fonts, ['bundle', 'preload']);
   if (options.compute != null && (!Array.isArray(options.compute) || options.compute.some((x) => typeof x !== 'string'))) {
@@ -1233,7 +1259,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     return false;
   };
   const watch = (file: string) => {
-    if (watched.has(file)) return;
+    if (!dev || watched.has(file)) return;
     watched.add(file);
     server?.watcher.add(file);
     // a library's file through a workspace link: the watcher reports its real path
@@ -1548,7 +1574,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     if (dev) return 'dev';
     if ((process.env as Switches).SN_LATE_DESCRIBE === '0') return 'off';
     // (a first pass's description and a module written again are read off sinter's own compile: `describedPrefetch`, `moduleWith`)
-    if (options.compiler) return 'another compiler';
+    if (!describedPrefetch || !moduleWith) return 'another compiler';
     if (virtual.get(file)?.page) return 'an entry';
     if (spec()?.mode === 'auto') return "prerender: 'auto'";
     if (options.swap) return 'swaps';
@@ -1600,7 +1626,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    */
   const lateParts = new Map<string, PrefetchParts | null>();
   const takeParts = (file: string, out: CompileResult) => {
-    const r = describedPrefetch(out);
+    const r = describedPrefetch!(out);
     if (r && 'parts' in r) { lateParts.set(file, r.parts); return; }
     const why = r?.why ?? 'not compiled for it';
     LATE_STATS.late[why] = (LATE_STATS.late[why] ?? 0) + 1;
@@ -1895,6 +1921,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   let htmlSkip = false;
   /** Vite's HTML step's search for each page's chunk, in a view of the bundle (html-search.ts); null: as Vite does it */
   let htmlSearch: HtmlSearch | null = null;
+  /** the bodies kept out of the step, of the pages that go through it without them */
+  const htmlBodies = new Map<string, string>();
   const htmlKept = new Map<string, string>(), htmlCount = { kept: 0, through: 0 };
   const foldCalls = new Map<string, FoldCall[]>();
   /**
@@ -2179,9 +2207,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     return { group, late, prefetch, options: compileOptions, kept };
   };
 
+  type Compiled = Built & { c: ReturnType<typeof pageCompile> };
+  type Built = { out: CompileResult; p: ReturnType<typeof project> };
   /** compiles one page; `earlySrc`: where the page loads its early chunk (dev), else the build injects the tag */
-  const build = (html: string, file: string, earlySrc: string | null, css: PageCss, url?: string): { out: CompileResult; p: ReturnType<typeof project> } => {
-    const rel = relOf(file);
+  const build = (html: string, file: string, earlySrc: string | null, css: PageCss, url?: string): Built | Promise<Compiled> => {
     const p = proj();
     const v = virtual.get(file), src = v?.source ?? file;
     const fatal = strictly(p.diagnostics).filter((d) => d.severity === 'error');
@@ -2197,9 +2226,16 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       if (known) kept.seen = seen.size;
       if (dev || (!pageInputs && !known)) pagesCache = null;
     }
-    const { group, late, prefetch, options: compileOptions, kept } = pageCompile(html, file, earlySrc, css, url);
+    const c = pageCompile(html, file, earlySrc, css, url), { options: compileOptions, kept } = c;
     if (store && !kept) store.count.compiled++;
+    const away = compileAsync();
+    if (away) return (kept ? store!.compileAsync(kept, (o, read) => away(html, o, read)) : away(html, compileOptions)).then((out) => ({ out, p, c }));
     const out = kept ? store!.compile(kept, (o) => compile(html, o)) : compile(html, compileOptions);
+    return taken(file, out, p, c);
+  };
+  /** what the build keeps of a page's compile */
+  const taken = (file: string, out: CompileResult, p: ReturnType<typeof project>, { group, late, prefetch }: ReturnType<typeof pageCompile>): Built => {
+    const rel = relOf(file), v = virtual.get(file), src = v?.source ?? file;
     if (late) takeParts(file, out);
     if (late) latePages.set(`${PREFIX}${rel}.js`, { out, group, prefetch }); else latePages.delete(`${PREFIX}${rel}.js`);
     if (describeAudit && !dev) auditDescription(file, out);
@@ -2273,17 +2309,26 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** a page compiled, with all that the build or the dev server keeps of it, and its HTML as Vite's HTML step takes it */
   const compilePage = async (html: string, file: string, url?: string): Promise<string> => {
     const rel = relOf(file);
-    const moduleSrc = `${PREFIX}${rel}.js`;
     // dev: the tag goes in with the page; a build adds it after bundling (see the post plugin)
     const earlySrc = dev ? `${resolved?.base ?? '/'}${EARLY.slice(1)}${rel}.js` : null;
     const css = await pageCssOf(html, file);
     await lateIn(file);
     if (store && images) await images.analyze(store.images(rel));
-    let { out, p } = build(html, file, earlySrc, css, url);
+    const first = build(html, file, earlySrc, css, url);
+    // (pages compiled at once: what the build keeps of each is taken in the order they were given, as if one after the other)
+    let end: (() => void) | undefined;
+    if (first instanceof Promise) { const before = turn; turn = new Promise((ok) => (end = ok)); first.catch(() => {}); await before; }
+    try { return await writePage(html, file, first instanceof Promise ? await first.then((x) => taken(file, x.out, x.p, x.c)) : first, earlySrc, css, url); } finally { end?.(); }
+  };
+  /** the pages compiled before are taken */
+  let turn: Promise<void> = Promise.resolve();
+  const writePage = async (html: string, file: string, { out, p }: Built, earlySrc: string | null, css: PageCss, url?: string): Promise<string> => {
+    const rel = relOf(file), moduleSrc = `${PREFIX}${rel}.js`;
     // images the compiler did not know yet: analysed, then the page is compiled again with them
     if (images && out.images?.pending.length) {
       await images.analyze(out.images.pending);
-      ({ out, p } = build(html, file, earlySrc, css, url));
+      const again = build(html, file, earlySrc, css, url);
+      ({ out, p } = again instanceof Promise ? await again.then((x) => taken(file, x.out, x.p, x.c)) : again);
     }
     for (const w of out.remoteWidths ?? []) remoteWidths.add(w);
     // the page's early file from this compile (with the stylesheets), which wrote the page: its ids are the page's
@@ -2410,6 +2455,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       htmlSkip = ownHooks && (process.env as Switches).SN_HTML_SKIP !== '0';
       htmlSearch = ownHooks && (process.env as Switches).SN_HTML_SEARCH !== '0' ? indexHtmlSearch(config.plugins.find((x) => x.name === 'vite:build-html') as { generateBundle?: unknown } | undefined, () => entries()) : null;
       htmlKept.clear();
+      htmlBodies.clear();
       const keep = (process.env as Switches).SN_FOLD_CACHE ?? (process.env.VITEST ? '0' : '1');
       foldCache.dir = keep === '0' ? null : resolve(root, 'node_modules/.cache/sinter/fold');
       foldCache.fresh = !!config.optimizeDeps?.force;
@@ -2593,6 +2639,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       templates.clear();
       definitions.clear();
       buildUnits.clear();
+      pool?.fresh();
       describedDefinitions.clear();
       templatesKept.clear();
       sourceKept = null;
@@ -2629,6 +2676,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           helperFiles.add(f);
         }
       }
+      const threads = !options.compiler && isClient(this) ? threadsFor(entries().length) : 0;
+      if (threads) pool ??= new CompilePool(threads, ownCompile);
       pagesDone = new Promise((ok) => { pagesReady = ok; });
       if (!helperFiles.size || !entries().length) pagesReady();
       appEarly = p.early;
@@ -3070,7 +3119,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         if (latePages.get(key) === lp) {
           latePages.delete(key);
           if (want !== lp.prefetch) {
-            const again = moduleWith(lp.out, want);
+            const again = moduleWith!(lp.out, want);
             if (!again) throw new Error(`sinter: page module ${key} cannot be written again`);
             setModule(key, again.module, again.map);
             LATE_STATS.rewritten++;
@@ -3133,6 +3182,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       }
       crossLater?.stop();
       crossLater = null;
+      pool?.stop();
       if (error || !typecheckOn() || dev || !units.size) return;
       const { check } = await import('./check/index.js');
       const p = proj();
@@ -4359,7 +4409,15 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       order: 'pre',
       handler(html, ctx) {
         if (dev) return html;
-        if (!htmlSkip || typeof html !== 'string' || viteStepNeeded(html)) { htmlCount.through++; return html; }
+        if (!htmlSkip || typeof html !== 'string') { htmlCount.through++; return html; }
+        // (its body read once: what needs nothing of the step is left out of both)
+        const w = withoutBody(html);
+        if (viteStepNeeded(w ? w.page : html)) {
+          htmlCount.through++;
+          if (!w) return html;
+          htmlBodies.set(ctx.filename, w.body);
+          return w.page;
+        }
         htmlCount.kept++;
         htmlKept.set(ctx.filename, html);
         return STEP_STAND_IN;
@@ -4373,6 +4431,13 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       order: 'post',
       handler(html, ctx) {
         htmlSearch?.found(ctx.filename);
+        const body = htmlBodies.get(ctx.filename);
+        if (body !== undefined) {
+          htmlBodies.delete(ctx.filename);
+          const parts = html.split(BODY_STAND_IN);
+          if (parts.length !== 2) throw new Error(`sinter: ${relOf(ctx.filename)}: Vite's HTML step changed the part of the page sinter kept out of it (another plugin's HTML hook?); build with SN_HTML_SKIP=0 and report it`);
+          return parts[0] + body + parts[1];
+        }
         const kept = htmlKept.get(ctx.filename);
         if (kept === undefined) return html;
         htmlKept.delete(ctx.filename);
