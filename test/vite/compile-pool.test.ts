@@ -10,7 +10,9 @@ import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 import { CompilePool, threadsFor } from '../../src/compile-pool.js';
 import { compile, describedPrefetch, moduleWith } from '../../src/compiler/index.js';
 import type { CompileOptions } from '../../src/compiler/types.js';
+import { hashOf } from '../../src/fold-cross.js';
 import { memo } from '../../src/memo.js';
+import { loadHelpers } from '../../src/helpers-node.js';
 import sinter, { type SinterOptions } from '../../src/vite.js';
 
 const src = resolve(__dirname, '../../src');
@@ -99,6 +101,11 @@ describe('a build compiles its pages in threads', () => {
     expect((await both(root, () => ({ typecheck: true }))).failed).toMatch(/type error/);
   }, 240_000);
 
+  test('a helper whose result depends on the calls before it fails the build, as on the build\'s thread', async () => {
+    const { root } = site({ ...BLOG, 'src/sinter.helpers.js': `${HELPERS}const kept = { ids: {}, n: 0 };\nexport const idOf = (s) => (kept.ids[s] ??= ++kept.n);\n`, 'post.html': page('<sn-resource name="posts" src="file:/posts/*.md" type="any"></sn-resource><b data-sn-text="idOf(post.title)"></b>', ' data-sn-path="/post/:slug" data-sn-for="post in posts"') });
+    for (const threads of ['0', '2']) expect((await run(root, threads)).failed, threads).toMatch(/SN534.*idOf\(\)/);
+  }, 120_000);
+
   test('a page that does not compile fails the build with the same words', async () => {
     const { root } = site({ ...BLOG, 'items.html': page('<p data-sn-text="a +"></p><nope-nope></nope-nope>') });
     expect((await both(root)).failed).not.toBe('');
@@ -135,6 +142,34 @@ describe('one page', () => {
     expect(out).toEqual(compile(html, o));
     expect(out.html).toContain('<i>a</i><i>a</i>');
     expect([calls, asked]).toEqual([1, 4]);
+  });
+
+  test('its thread runs the helpers itself, from the code the build ran: modules that share one, a package of Node\'s', async () => {
+    const { root } = site({
+      'src/h.js': "import { a } from './a.js';\nimport { b } from './b.js';\nexport const both = (s) => ({ all: [a(s), b(s)] });\nexport const isBad = () => { throw new TypeError('no'); };\n",
+      'src/a.js': "import { join } from 'node:path';\nimport { up } from './up.js';\nexport const a = (s) => up(join(s, 'a'));\n",
+      'src/b.js': "import { up } from './up.js';\nexport const b = (s) => up(s + 'b');\n",
+      'src/up.js': 'export const up = (s) => s.toUpperCase();\n',
+    });
+    const h = await loadHelpers({ root, helpersFile: join(root, 'src/h.js'), manifest: { module: '/src/h.js', names: ['both', 'isBad'], namespaces: {} }, configFile: false });
+    expect(h.error).toBe(null);
+    let asked = 0;
+    const here = h.module as Record<string, (...a: unknown[]) => unknown>, log: unknown[] = [];
+    const o = base({ helpers: { module: '/src/h.js', names: ['both', 'isBad'], namespaces: {} }, helperValues: { both: (s: string) => { asked++; return here.both!(s); }, isBad: () => { asked++; return here.isBad!(); } }, helperFold: new Map([['both', { fold: true }], ['isBad', { fold: true }]]) as never, foldLog: (...a) => { log.push(a); } });
+    const html = page('<template data-sn-for="x in both(\'x\').all"><i data-sn-text="x"></i></template><p data-sn-text="isBad()"></p>'), p = pool();
+    p.ownHelpers(h.code!);
+    const out = await p.compile(html, o);
+    expect(asked).toBe(0);
+    expect(p.here).toBe(0);
+    expect(out.html).toContain('<i>X/A</i><i>XB</i>');
+    expect(log).toEqual([['both', [{ v: 'x' }], `#${hashOf('j{"all":["X/A","XB"]}')}`, 0]]);
+    expect(out).toEqual(compile(html, o));
+    // (code that does not run there: the build's thread is asked)
+    asked = 0;
+    const q = pool();
+    q.ownHelpers({ ...h.code!, modules: [] });
+    expect(await q.compile(html, o)).toEqual(out);
+    expect(asked).toBeGreaterThan(0);
   });
 
   test('a page described from its compile, and its module written again with another `prefetch`', async () => {

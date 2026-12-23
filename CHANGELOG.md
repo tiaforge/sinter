@@ -53,6 +53,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - Vite's HTML step is no longer given the body of a page that has nothing for it there: a second less for 1,000 Markdown posts.
 - A build reads and parses a folder of posts once, not again after the configuration, and leaves out bundler hooks it has no use
   for: about 0.3 seconds less for 1,000 Markdown posts.
+- The worker threads of a large build run your helpers themselves instead of waiting for the build's thread: about 9% less for 1,000
+  Markdown posts ([builds of many pages](docs/configuration.md#builds-of-many-pages)).
 
 ## 0.25.0 (2026-12-22)
 

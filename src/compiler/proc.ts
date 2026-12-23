@@ -41,6 +41,8 @@ export interface Switches {
   SN_HTML_SEARCH?: string;
   /** the threads a build compiles its pages in, whatever their number; `0`: this one; unset, one less than the cores for a build of 300 pages or more, none under vitest or an audit (compile-pool.ts `threadsFor`) */
   SN_THREADS?: string;
+  /** `0`: the threads a build compiles its pages in ask the build's thread for each helper call, not an instance of their own (compile-worker.ts) */
+  SN_OWN_HELPERS?: string;
   /** any value: a build compiles its pages without the cache of shared definitions, so nothing is linked (vite.ts) */
   SN_NO_LINK?: string;
   /** `0`: the prefetch rules list every plain path, not one folded pattern for many (prefetch-build.ts) */
