@@ -1,4 +1,4 @@
-<!-- A code block. A fill can highlight it: at build time, with a helper over the constant code. -->
+<!-- A code block; with `highlighted` (md.highlight), its coloured pieces as spans. build.ts writes the same. -->
 <template data-sn-props="{ node: Code }">
-  <slot name="code" data-sn-with="{ node }"><pre><code data-sn-attr="{ class: node.lang ? 'language-' + node.lang : null }" data-sn-text="node.value"></code></pre></slot>
+  <slot name="code" data-sn-with="{ node }"><pre><code data-sn-attr="{ class: node.lang ? 'language-' + node.lang : null }"><template data-sn-if="node.highlighted"><template data-sn-text="node.highlighted.lead"></template><template data-sn-for="s in node.highlighted.spans"><span data-sn-attr="{ class: 'hl-' + s[0] }" data-sn-text="s[1]"></span><template data-sn-text="s[2]"></template></template></template><template data-sn-else><template data-sn-text="node.value"></template></template></code></pre></slot>
 </template>

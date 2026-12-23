@@ -78,7 +78,24 @@ export interface Code {
   /** the rest of the info string, or null */
   meta: string | null;
   value: string;
+  /** the code in coloured pieces (`md.highlight`), whose texts joined are `value`; left out when the highlighter has none */
+  highlighted?: Highlighted;
 }
+
+/** highlighted code: the plain text it starts with, then each coloured piece with the plain text after it */
+export interface Highlighted {
+  lead: string;
+  spans: readonly (readonly [kind: string, text: string, after: string])[];
+}
+
+/** a piece of highlighted code: its kind (`'keyword'`, rendered as the class `hl-keyword`), or `''` for plain text, and its text */
+export type CodeToken = readonly [kind: string, text: string];
+
+/**
+ * What `md.highlight` takes: the pieces of a code block, in order, whose texts joined are `code`; or null for a language
+ * it does not know. `lang` is as the fence writes it (` ```C# ` → `C#`). It must be pure, to run at build time.
+ */
+export type Highlighter = (code: string, lang: string) => readonly CodeToken[] | null | undefined;
 
 export type Align = 'left' | 'right' | 'center' | null;
 

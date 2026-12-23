@@ -152,6 +152,48 @@ whichever let, prop or row asks. Equal options are one policy (`{}` and `{ html:
 is frozen, at every depth, and shared: to change one, change a copy (`structuredClone(doc)`). About
 8 MiB of trees are kept, the least recently used dropped first.
 
+## Highlighted code
+
+`md.highlight(doc, highlighter)` is the document with its code blocks coloured by a highlighter you pass in. The package
+has none of its own, and a page that does not call it ships nothing for it. Call it in a helper of your own:
+
+```ts
+// src/sinter.helpers.ts
+import * as md from '@tiaforge-ui/sinter-markdown';
+import { highlighter } from './highlighter.js';
+
+export * as md from '@tiaforge-ui/sinter-markdown';
+export const article = (source: string) => md.highlight(md.parse(source), highlighter);
+```
+
+```html
+<main data-sn-let="{ doc: article(post.body) }"><md-doc data-sn-with="{ doc }"></md-doc></main>
+```
+
+A highlighter is a function from the code and its language to a flat list of pieces, `[kind, text]`:
+
+```ts
+import type { Highlighter } from '@tiaforge-ui/sinter-markdown';
+
+export const highlighter: Highlighter = (code, lang) =>
+  lang === 'json' ? code.split(/("[^"]*")/).map((s, i) => [i % 2 ? 'string' : '', s] as const) : null;
+```
+
+- `kind` becomes a class: `'keyword'` is `<span class="hl-keyword">`. `''` is plain text. The texts joined must be `code`;
+  they are written as text, never as markup.
+- `lang` is the fence's first word, as written. Return `null` for a language it does not know: the block stays plain, as one
+  without a language does.
+- **At build time** it runs over a file's markdown, and the page ships only the spans, if it is pure: it and what it
+  imports may use [only JavaScript's own globals](https://github.com/tiaforge/sinter/blob/main/docs/static-pages.md#helpers-and-files-at-build-time).
+  Many highlighting libraries reach for `window`, `console` or `.constructor`; the build then leaves the call, the
+  parser and the library to the browser, and `SN322` says why on a page listed as static.
+- Pass the same function each time, not one made in the call: a document's highlighted tree is kept by the function.
+- `highlight.css` has colours for the kinds `comment`, `keyword`, `string`, `number`, `type`, `function`, `meta`, `label`,
+  `property`, `tag` and `attribute`, light and dark by the page's `color-scheme`:
+  `@import '@tiaforge-ui/sinter-markdown/highlight.css';`. Use it or write your own.
+- A `code` fill gets the pieces as `$slot.node.highlighted`: `lead`, the plain text the code starts with, and `spans`, each
+  coloured piece as `[kind, text, after]` with the plain text after it.
+
 ## `<md-doc>` and `<md-inline>`
 
 | | Renders | Root |
@@ -231,7 +273,7 @@ in the tree, in a list item, a quote or a table cell. Each passes the node as `$
   state. Over a file, a fill that reads only constants is expanded at build time with the rest of the
   tree, the ones above included. Two kinds render in the browser instead: a fill that holds a
   component with slots of its own (another `<md-doc>`), and one your wrapper passes on with
-  `<slot name="link" slot="link">`; on a static page, `SN322` names the fill and why. A code block's fill can highlight at build time with a helper of yours over `$slot.node.value`.
+  `<slot name="link" slot="link">`; on a static page, `SN322` names the fill and why. To colour code, see [highlighted code](#highlighted-code).
 - To give every page the same looks, write a wrapper component whose root is `<md-doc>` with your
   fills, and use it instead
   ([app-wide looks](https://github.com/tiaforge/sinter/blob/main/docs/components.md#tree-slots)).
@@ -239,7 +281,7 @@ in the tree, in a list item, a quote or a table cell. Each passes the node as `$
 
 ## Styles
 
-The components carry no CSS. Style the tree under `.md`, which both roots have:
+The components carry no CSS (for code's colours, see [highlighted code](#highlighted-code)). Style the tree under `.md`, which both roots have:
 
 ```css
 .md > * + * { margin-block-start: 1em; }

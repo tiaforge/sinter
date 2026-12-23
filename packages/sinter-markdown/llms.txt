@@ -22,6 +22,12 @@
 - `html`: 'text' (default: raw HTML shown as written) | 'drop' | 'allow' (kbd, sub, sup, mark, details/summary; only `open`)
 - `base`: '/folder/' (relative URLs become root paths; .md links, #fragments and absolute URLs stay)
 
+## Highlighted code
+
+- `md.highlight(doc, highlighter)`: the tree with its code blocks coloured by the app's highlighter (the package has none). Call it in an app helper, with one function each time: `export const article = (s: string) => md.highlight(md.parse(s), highlighter)`.
+- `Highlighter`: `(code, lang) => [kind, text][] | null` (null: unknown language, stays plain). The texts joined are the code. `kind` is rendered as `<span class="hl-KIND">`, `''` as plain text. Pure (no `window`, `console`, …) to run at build time.
+- Colours, optional: `@import '@tiaforge-ui/sinter-markdown/highlight.css'`.
+
 ## Helpers that read a tree
 
 - `md.headings(doc)`: `{ depth, id, text }[]`; `id` is the heading's anchor in <md-doc>, `md-` + slug (`#md-getting-started`).

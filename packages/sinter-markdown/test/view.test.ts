@@ -12,6 +12,7 @@ import { chromium, type Browser } from 'playwright';
 import sinter from '@tiaforge-ui/sinter/vite';
 import { app, page, PKG } from './app.js';
 import { CSP, POST, COMMENTS } from './data.js';
+import { highlight } from '../sinter/highlight.js';
 import { parse } from '../sinter/parse.js';
 
 const EVERY = `# One *em* **strong** ~~del~~ \`code\`
@@ -87,7 +88,10 @@ const DOCS: [string, string][] = [
   ...COMMENTS.map((c): [string, string] => [`comment ${c.id}`, c.body]),
   ['empty', ''],
 ];
-const trees = DOCS.map(([name, src]) => [name, JSON.stringify(parse(src, { html: 'allow' }))] as const);
+const trees = [
+  ...DOCS.map(([name, src]) => [name, JSON.stringify(parse(src, { html: 'allow' }))] as const),
+  ['highlighted code', JSON.stringify(highlight(parse('```x\nlet a = <b>;\n```\n\n> ```x\n> let\n> ```\n\n```x\nplain\n```'), (code) => code.split(/(let|<b>)/).map((s, i) => [i % 2 ? 'keyword' : '', s] as const)))] as const,
+];
 
 const a = app({ 'index.html': page('<sn-resource name="doc" src="/api/doc" type="Root"></sn-resource><md-doc id="a" data-sn-with="{ doc, templates: true }"></md-doc><md-doc id="b" data-sn-with="{ doc }"></md-doc>', `<meta http-equiv="Content-Security-Policy" content="${CSP}">`) });
 const out = join(a.root, 'dist');
