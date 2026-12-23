@@ -20,7 +20,7 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - `sinter({ incremental: true })`: a build keeps the pages it compiled, and the next one compiles only those an edit reaches, for
   sites with many pages from a CMS. Off by default ([incremental builds](docs/incremental-builds.md)).
 - `sinter({ compiler })` compiles the pages with another implementation of `compile()`. Without it nothing changes
-  ([another compiler](docs/configuration.md#another-compiler)).
+  ([another compiler](docs/configuration.md#another-compiler)). With `helperThread` it can call your helpers in a worker thread.
 
 ### Changed
 
@@ -51,6 +51,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - A build of 300 pages or more compiles them in worker threads, several at once: 1,000 Markdown posts build in about 12 seconds
   instead of 16 on four cores, with the same files ([builds of many pages](docs/configuration.md#builds-of-many-pages)).
 - Vite's HTML step is no longer given the body of a page that has nothing for it there: a second less for 1,000 Markdown posts.
+- A build reads and parses a folder of posts once, not again after the configuration, and leaves out bundler hooks it has no use
+  for: about 0.3 seconds less for 1,000 Markdown posts.
 
 ## 0.25.0 (2026-12-22)
 

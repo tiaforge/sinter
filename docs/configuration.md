@@ -143,10 +143,15 @@ sinter({ compiler: { name: 'my-compiler', sinter: '0.25.0', compile(html, option
 page's code runs only on the runtime it was compiled for, so another version than the installed one is an error. The
 compiler is used for the pages of `vite build` and the dev server. `sinter check` on the command line, the editor and `render()` keep sinter's own.
 
-Three more members are optional. `compileAsync(html, options)` gives a promise of what `compile` gives: a build then compiles
+More members are optional. `compileAsync(html, options)` gives a promise of what `compile` gives: a build then compiles
 several pages at once. It calls the options' functions on the thread it was called on. `describedPrefetch(result)` and
 `moduleWith(result, prefetch)`, sinter's own of that name for results of this compiler, save a second compile of each page that
 is not one of a list's.
+
+A compiler with `compileAsync` can call your helpers away from the build's thread too. `helperThread` is the URL of a module that
+exports `serve(helpers, id, hashOf)`: a build of 300 pages or more calls it in a worker thread that has loaded your helpers
+module, and gives the same `id` to `compileAsync(html, options, id)`. For a call made there, the compiler passes `foldLog` the
+text `#` and `hashOf(result)` instead of the result. Calls from before `serve` ran go to `options.helperValues` as without it.
 
 ### Builds of many pages
 
