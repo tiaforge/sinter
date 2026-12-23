@@ -15,6 +15,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Added
+
+- `sinter({ compiler })` compiles the pages with another implementation of `compile()`. Without it nothing changes
+  ([another compiler](docs/configuration.md#another-compiler)).
+
 ### Changed
 
 - A `request` middleware that leaves every GET alone (`if (req.method === 'GET') return next(req);` first) no longer turns off

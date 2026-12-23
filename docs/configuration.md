@@ -58,6 +58,7 @@ fixture pages, in `fixtures/` ([docs/libraries.md](libraries.md)).
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `typecheck` | on with TypeScript | run `sinter check` at the end of `vite build` and fail the build on type errors; `false` turns it off |
+| `compiler` | sinter's own | the compiler the pages are compiled with, in builds and in the dev server ([below](#another-compiler)) |
 | `compileHints` | `false` | each page module starts with V8's `//# allFunctionsCalledOnLoad`, so Chromium compiles it as the page loads instead of each function at its first call: worth it where a first render runs much of the code at once (a large parse in the browser); a large page module compiles longer up front. The file with sinter's core gets it too, as nearly all of it runs at every load. Other browsers ignore the comment |
 | `complexity` | warnings | `SN507`, expressions that outgrew markup ([below](expressions.md#what-belongs-in-markup)): `{ level: 'error' }` fails the build, `false` turns it off |
 | `explainWrites` | `false` | `SN548` at each alias whose value the compiler cannot follow, which makes the handlers it reaches mark every state scope and resource (each re-renders everything that reads state): where it was made, what it holds, the handlers; and at each helper call whose result, held in state, makes the handlers that write inside that state also mark the state the helper was given (`draft = newDraft(item, today)`): the call, the handlers, the fields ([docs/diagnostics.md](diagnostics.md#sn548-untraceable-writes)). A warning, also in strict mode |
@@ -128,6 +129,18 @@ To self-host fonts (no requests to Google, `font-src 'self'`), use a local packa
 | `images.remote` | none | images from the API: `{ url, cover, origins }` for a resizing service |
 
 [docs/images.md](images.md) covers both steps.
+
+### Another compiler
+
+`compiler` takes another implementation of `compile()` (`@tiaforge-ui/sinter/compiler`), as an object:
+
+```js
+sinter({ compiler: { name: 'my-compiler', sinter: '0.25.0', compile(html, options) { /* … */ } } })
+```
+
+`compile` takes the options sinter's own takes and gives the same result; `sinter` is the version of sinter it implements. A
+page's code runs only on the runtime it was compiled for, so another version than the installed one is an error. The
+compiler is used for the pages of `vite build` and the dev server. `sinter check` on the command line, the editor and `render()` keep sinter's own.
 
 ## The config module
 
