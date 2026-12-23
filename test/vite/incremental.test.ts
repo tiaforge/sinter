@@ -2,7 +2,7 @@
 // Incremental builds (`sinter({ incremental: true })`, src/incremental.ts): after every kind of edit a site gets, a build
 // that starts from the last one's pages writes what a full build writes, file by file, with the same warnings; and it
 // compiles what the edit reaches, not the site. Each site is edited step by step, its kept pages carried along.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { build, createLogger, type Plugin } from 'vite';
@@ -12,6 +12,8 @@ import sinter, { type SinterOptions } from '../../src/vite.js';
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
 const tmp = mkdtempSync(join(tmpdir(), 'sinter-incremental-'));
+mkdirSync(join(tmp, 'node_modules'));
+symlinkSync(resolve(__dirname, '../../node_modules/typescript'), join(tmp, 'node_modules/typescript'), 'dir');
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 afterEach(() => { delete process.env.SN_INCREMENTAL_AUDIT; });
 const walk = (d: string): string[] => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
@@ -350,6 +352,18 @@ describe('how it is built', () => {
     await same(s);
     expect(readdirSync(dir).length).toBeLessThan(n);
   }, 120_000);
+  test('the config, and a native addon a script it imports from outside the project loads: every page is compiled again', async () => {
+    const s = site('addon');
+    put(tmp, { 'tool/index.mjs': "import { createRequire } from 'node:module';\nexport const load = () => createRequire(import.meta.url)('./tool.node');\n", 'tool/tool.node': 'one' });
+    put(s.root, { 'vite.config.mjs': `import { load } from '../tool/index.mjs';\nexport default { define: { TOOL: JSON.stringify(typeof load) }, resolve: { alias: [${alias.map((a) => `{ find: ${a.find}, replacement: ${JSON.stringify(a.replacement)} }`).join(', ')}] } };\n` });
+    s.vite = { configFile: join(s.root, 'vite.config.mjs') };
+    await same(s);
+    expect((await same(s)).kept).toBe(5);
+    put(tmp, { 'tool/tool.node': 'two' });
+    expect((await same(s)).kept).toBe(0);
+    expect((await same(s)).kept).toBe(5);
+  });
+
   test('the audit finds a page that is not what was kept', async () => {
     const s = site('audited'), dir = join(s.root, 'node_modules/.cache/sinter/pages'), { deserialize, serialize } = await import('node:v8');
     await run(s, true);

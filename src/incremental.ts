@@ -438,11 +438,18 @@ export function epochOf(o: EpochOptions): string {
     if (dirname(d) === d) break;
   }
   const others: string[] = [], named = new Set<string>(), done = new Set<string>();
-  const script = (f: string, text: string) => { if (f !== o.contentModule) for (const m of text.matchAll(/["'`]([^"'`\n]*\.[a-z0-9]+)(?:\?[^"'`\n]*)?["'`]/gi)) named.add(basename(m[1]!)); add(f, text); };
+  const script = (f: string, text: string) => {
+    if (f !== o.contentModule) for (const m of text.matchAll(/["'`]([^"'`\n]*\.[a-z0-9]+)(?:\?[^"'`\n]*)?["'`]/gi)) {
+      named.add(basename(m[1]!));
+      // (a native addon beside a script the config imports from outside the project: a build of it changes nothing else)
+      if (/^\.\.?\/.*\.(?:node|wasm)$/.test(m[1]!) && existsSync(join(dirname(f), m[1]!))) one(join(dirname(f), m[1]!));
+    }
+    add(f, text);
+  };
   const one = (f: string) => {
     if (done.has(f)) return;
     done.add(f);
-    if (SCRIPT.test(f)) script(f, readOr(f)); else add(f, readOr(f));
+    if (SCRIPT.test(f)) script(f, readOr(f)); else add(f, existsSync(f) ? readFileSync(f) : '');
   };
   const skip = new Set(o.skip.map((x) => resolve(x)));
   const linkedTo = new Set<string>();
