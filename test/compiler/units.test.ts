@@ -32,3 +32,17 @@ test('under the type check: each page, and its check unit, as compiled without u
   }
   expect(UNIT_STATS.placed).toBeGreaterThan(placed);
 });
+
+test('a first pass\'s unit is made for the second page that asks for it, and every page is the same whichever came first', () => {
+  const units = new Map<string, unknown>();
+  const made = () => UNIT_STATS.made, rounds: unknown[] = [], n: number[] = [];
+  for (let round = 0; round < 3; round++) { const was = made(); rounds.push(build('live', PAGES.live!, units)); n.push(made() - was); }
+  expect(n).toEqual([0, 1, 0]);
+  expect(rounds[1]).toEqual(rounds[0]);
+  expect(rounds[2]).toEqual(rounds[0]);
+  // (one whose first pass is its output too: compiled again, its unit made or not)
+  for (const name of Object.keys(PAGES)) {
+    const store = new Map<string, unknown>(), first = build(name, PAGES[name]!, store);
+    for (let i = 0; i < 2; i++) expect(build(name, PAGES[name]!, store), name).toEqual(first);
+  }
+});

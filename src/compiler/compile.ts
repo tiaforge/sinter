@@ -34,6 +34,7 @@ import { computeCalls, liveJobs, type ComputeJob } from './compute.js';
 import { fileScripts, declareLayers, addPlaceholders, placeholders, markLowPriority, dropConstants, anchors, shareTemplates, signedInGuard, placeTemplates, fixedDeps, runtimeReasons, linkStyles, injectScript, urlArrays, checkUrlArrays, checkListWrites, urlReads, ownPaths, checkDroppedQuery, seesSameLink, fileJson, embedSlots } from './finish.js';
 import { applyAliases } from './aliases.js';
 import { earlyParts, prefetchParts } from './early-parts.js';
+import { foldUrls } from './bindings.js';
 import { planSpace } from './space.js';
 import { EARLY_FORMATTERS, isContentNsModule } from './markup-names.js';
 import { parsedDocument } from './parse-caches.js';
@@ -376,6 +377,8 @@ export class Compiler {
   readonly pointNames: string[] = [];
   /** the unit this first pass placed or made (`placeUnits`): its first pass must not be its output */
   placedUnit: BuildUnit | null = null;
+  /** a first pass whose definitions are the first of their unit's key: compiled in place, none made yet (`placeUnits`) */
+  unitAsked = false;
   /** its definitions were compiled before its walk (a unit made here, kept or refused): its first pass must not be its output */
   earlyDefs = false;
   /** under the type check: the unit's names whose check data the walk took (`unitCheck`), the last one's place, whether in order */
@@ -943,6 +946,7 @@ export class Compiler {
     // (before the early file and the head templates: both number the templates that are left)
     if (this.opts.prerender && !this.opts.dev) shareTemplates(this);
     this.guard = signedInGuard(this);
+    foldUrls(this);
     let early = this.opts.early ? earlyParts(this) : undefined;
     placeTemplates(this, doc, early);
     placeFolded(this, doc, early);

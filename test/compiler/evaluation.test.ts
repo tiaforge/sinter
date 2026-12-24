@@ -243,7 +243,8 @@ describe('the paints of rows, read back from their records where they are commit
     expect(body).toContain('title="b"');
   });
   test('rendered rows: the paints the layout reads (a class a selector names, a style) committed, the others not read', () => {
-    for (const sheet of ['.on { color: blue }', 'i { display: block }']) routes(page(`<ul><template data-sn-for="(r, i) in grid.rows"><li data-sn-class="{ on: !!i }"><template data-sn-for="c in r.cells"><i data-sn-style="{ width: c.cells.length + 'px' }" data-sn-text="c.name"></i></template></li></template></ul>`), { ...css(sheet), minify: true } as never);
+    // (one sheet after another: what the last one names is not what the next one does, `classNamed`)
+    for (const sheet of ['.on { color: blue }', 'i { display: block }', '.on { color: blue }', '.once { color: red }']) routes(page(`<ul><template data-sn-for="(r, i) in grid.rows"><li data-sn-class="{ on: !!i }"><template data-sn-for="c in r.cells"><i data-sn-style="{ width: c.cells.length + 'px' }" data-sn-text="c.name"></i></template></li></template></ul>`), { ...css(sheet), minify: true } as never);
   });
 });
 

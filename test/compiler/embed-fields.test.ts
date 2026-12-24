@@ -31,9 +31,31 @@ describe('fold: a read down to a small primitive is written into the code', () =
       <button data-sn-on-click="open = !open"></button><template data-sn-if="open"><i data-sn-text="comments.length"></i></template></section>`);
     expect(errors(out)).toEqual([]);
     expect(embedded(out)).toEqual([]);
-    expect(out.module).toContain('"/api/comments" + $hq([["post", ((("hello")))]])');
+    expect(out.module).toContain('"/api/comments?post=hello"');
     expect(out.module).not.toContain('$r.post');
     expect(out.module).not.toMatch(/"name":"post"/);
+  });
+
+  test('a URL of such values alone is written whole, as the runtime fills it, and its request preloaded; any other stays a template', () => {
+    const at = (src: string) => build(`${post}<sn-resource name="c" src="${src}" type="any"></sn-resource><p data-sn-text="c.length"></p>`, { early: { url: '/early.js', module: null } } as Partial<CompileOptions>);
+    const url = (out: ReturnType<typeof build>) => /<link rel="preload" as="fetch"[^>]*href="([^"]*)"/.exec(out.html)?.[1];
+    for (const [src, want] of [
+      ['/api/c/{post.slug}', '/api/c/hello'],
+      ['/api/c/{post.author.avatar.url}?n={post.n}#x', '/api/c/%2Fa.png?n=3#x'],
+      ['/api/c?a={post.title}&amp;n={post.n}&amp;sort=new', '/api/c?a=Hello&n=3&sort=new'],
+      ['/api/c?q=x{post.title}', '/api/c?q=xHello'],
+    ] as const) {
+      const out = at(src);
+      expect(errors(out)).toEqual([]);
+      expect(out.module, src).toContain(JSON.stringify(want));
+      expect(url(out), src).toBe(want.replace(/&/g, '&amp;'));
+    }
+    // a value the page alone knows, one the entry has none of; one the runtime refuses in a path
+    expect(url(at('/api/c?a={post.none}'))).toBeUndefined();
+    const live = at('/api/c?post={post.slug}&amp;q={$url.q}');
+    expect(url(live)).toBeUndefined();
+    expect(live.module).toContain('$.$url.q');
+    expect(url(at("/api/{post.n ? '..' : 'a'}/c"))).toBeUndefined();
   });
 
   test('numbers, booleans, nested fields; a method of the value reads the literal', () => {

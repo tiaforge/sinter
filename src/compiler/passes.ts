@@ -411,12 +411,15 @@ function compileTwice(html: string, options: CompileOptions, pass: { first: Comp
   // objects it shares and whose numbers would then reach the output (`units.ts`)
   // (A2, stage5-a1.md: compiled again with a finished unit of its own, as a second pass places one, its output copied
   // off it; not under the type check, whose unit this pass's output carries and a finished unit has no part of)
+  // (one whose unit is not made yet, `unitAsked`, too, so that its output is the same whichever page came first; where the
+  // pages after it are compiled without units, it is that already)
   let finished: CompiledParts & { canonicalOnly?: boolean } | null = null;
-  if (first.placedUnit || first.earlyDefs) {
+  const own = !!options.units && units2On() && !options.check && !options.dev;
+  if (first.placedUnit || first.earlyDefs || (own && first.unitAsked)) {
     unitFallback('a first pass that is finished');
     restoreUnit(first);
     const again = (units: boolean) => { first = new Compiler(units ? options : { ...options, units: undefined }); walk = walkFirst(first, units); };
-    if (options.units && units2On() && !options.check && !options.dev) {
+    if (own) {
       const c = new Compiler(options);
       finished = unitPass(c, () => { first = c; walk = walkFirst(c, true); return c.finishPage(walk, true); },
         () => { again(false); return first.finishPage(walk, true); });

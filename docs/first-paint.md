@@ -351,7 +351,8 @@ Without embedded data, a resource's request still leaves before the page script 
 
 - **Preload.** A resource with a literal same-origin `src`, no `when` and not `for`, `call` or
   embedded gets `<link rel="preload" as="fetch" crossorigin>` in the head. The request starts while
-  the head is parsed. A paginated resource is preloaded at its first page.
+  the head is parsed. A paginated resource is preloaded at its first page. A `src` that takes only values known at
+  build time counts as literal (`/api/comments?post={post.slug}` on a page per entry).
 - **Early request.** A resource whose URL reads only things the early script knows (state without
   data, persisted values, `$now`, `$url`, helpers) is requested as soon as the early script runs,
   if its `when` holds. A resource with a `for` that they read is the empty list it is when the page script starts
@@ -366,6 +367,14 @@ The page's resource takes the response when it loads, so there is one request. I
 request middleware as always: the early response is used at the end of the chain if the request is
 exactly the one sent early (a plain GET with no extra headers), so response middleware such as
 `onUnauthorized` still runs.
+
+### One file for pages alike
+
+Pages whose head, request or draw scripts have the same text get one file for it, `pages-…`, so a visitor who goes from one
+to the next has it already. On the pages of a [page per entry](static-pages.md#a-page-per-entry) those scripts often
+differ in a request's URL alone (`/api/comments?post=…`). They share a file too: it has the start of the URL, and each
+page's tag holds the end, in `data-sn-lit`. Pages that differ in anything else, or in more than 200 characters, get files
+of their own. A strict CSP needs nothing for it ([what the tag can do](security.md#no-runtime-template-processing)).
 
 ### Request middleware and sign-in
 

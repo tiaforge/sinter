@@ -24,6 +24,8 @@ import { useDepth } from './component-uses.js';
 import { inPageLanguage } from './finish.js';
 import { earlyOrigin } from './early-parts.js';
 import { entered } from '../taps.js';
+import { expand } from '../runtime/url.js';
+import { touch } from './units.js';
 
 /**
  * Whether a `<meta>`'s sinter attributes may stay: only `data-sn-attr`, on a meta with a literal
@@ -731,6 +733,32 @@ export function encodedBody(cx: Compiler, el: P5Element, attrName: string, ast: 
 export function preloaded(cx: Compiler, r: ResourceDef): boolean {
   const a = cx.apiOfResource.get(r.name);
   return !loadsLate(cx, r.name) && fixedRequest(r) && !!earlyOrigin(cx, r.src) && !a?.headers && a?.credentials !== 'omit' && (!a?.token || anonymous(cx, r.name));
+}
+
+/**
+ * A second pass's resources whose URL takes only values the build wrote into the code (`PageInfo.folds`: a page per entry's
+ * `/api/comments?post={post.slug}`): the URL itself, as the runtime would fill the template. Its request is then fixed at
+ * build time (`fixedRequest`), so the HTML preloads it and the page needs no head script to send it. One the runtime
+ * refuses (a dot segment as a path value) stays a template, which fails in the browser as before.
+ */
+export function foldUrls(cx: Compiler) {
+  if (!cx.page.folds) return;
+  for (const r of cx.resources) {
+    const at = r.src.filter((p): p is number => typeof p === 'number');
+    const values = at.map((f) => literalOf(cx.fns[f]!));
+    if (!at.length || !values.every((v) => v !== null)) continue;
+    let url: string;
+    try { url = expand(r.src.map((p) => (typeof p === 'number' ? at.indexOf(p) : p)), null, values.map((v) => () => v!.value)); } catch { continue; }
+    touch(cx, r);
+    r.src = [url];
+    for (const f of at) if (--cx.fnUses[f]! === 0) cx.fns[f] = '0';
+  }
+}
+
+/** the value of a function that is a literal alone, as the build writes a constant (`jsLiteral`), or null */
+function literalOf(code: string): { value: unknown } | null {
+  const m = /^\(\$\) => \(\(*("(?:[^"\\]|\\.)*"|-?[\d.]+(?:e[+-]?\d+)?|true|false|null)\)*\)$/.exec(code);
+  try { return m ? { value: JSON.parse(m[1]!) } : null; } catch { return null; }
 }
 
 /** The spec says the answer does not depend on a token: public, or answered with cookies. */

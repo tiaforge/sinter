@@ -3,7 +3,8 @@
 // nested build, and each page's head script has the bytes it has when its page is built alone; a page whose early
 // source differs gets its own build. Every one goes through one Vite builder (one resolved config) per build. Pages whose
 // early sources differ only in literals share one build of their shape (src/early-opaque.ts), each a correct build of
-// its page and, on these pages, its bytes; the shapes' rules are tested on the bundler directly at the end.
+// its page and, on these pages, its bytes; the shapes' rules are tested on the bundler directly at the end. A script
+// several pages have, as it is or with each one's literals in its tag (`data-sn-lit`), is one file, `pages-…`.
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
@@ -62,14 +63,23 @@ async function site(names: string[], tag = '') {
   const before = early.n, builders = early.builders;
   await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter()], build: { outDir: join(root, 'dist'), emptyOutDir: true, rollupOptions: { input: Object.fromEntries(names.map((n) => [n, join(root, `${n}.html`)])) } } });
   const assets = readdirSync(join(root, 'dist/assets'));
+  // a page's script: its file, what is in it, and the page's own: the file's with the literals of its tag put back
+  const script = (file: string, attrs: string) => {
+    const text = readFileSync(join(root, 'dist/assets', file), 'utf8'), lit = / data-sn-lit='([^']*)'/.exec(attrs);
+    if (!lit) return { file, text, code: text };
+    // (the ends of its URLs in the tag, their starts in the script)
+    const m = /^\(\(([^)]*)\)=>\{([\s\S]*)\n\}\)\(\.\.\.\(l=>(\[.*\])\.map\(\(s,i\)=>s\+l\[i\]\)\)\(JSON\.parse\(d/.exec(text)!;
+    const ends = JSON.parse(lit[1]!) as string[], values = (JSON.parse(m[3]!) as string[]).map((x, i) => x + ends[i]!);
+    return { file, text, code: m[1]!.split(',').reduce((c, name, i) => c.replaceAll(name, () => `\`${values[i]}\``), m[2]!) + '\n' };
+  };
   const heads = Object.fromEntries(names.map((n) => {
     const html = readFileSync(join(root, 'dist', n, 'index.html'), 'utf8');
-    const own = [...html.matchAll(/<script src="\/assets\/([\w-]+-head-[\w-]+\.js)">/g)].map((m) => m[1]!).find((f) => !f.startsWith('sinter-head-'))!;
-    return [n, { file: own, code: readFileSync(join(root, 'dist/assets', own), 'utf8') }];
+    const own = [...html.matchAll(/<script src="\/assets\/([\w-]+-head-[\w-]+\.js)"([^>]*)>/g)].find((m) => !m[1]!.startsWith('sinter-head-'))!;
+    return [n, script(own[1]!, own[2]!)];
   }));
   const asks = Object.fromEntries(names.map((n) => {
-    const file = /<script src="\/assets\/([\w-]+-ask-[\w-]+\.js)">/.exec(readFileSync(join(root, 'dist', n, 'index.html'), 'utf8'))![1]!;
-    return [n, { file, code: readFileSync(join(root, 'dist/assets', file), 'utf8') }];
+    const m = /<script src="\/assets\/([\w-]+-ask-[\w-]+\.js)"([^>]*)>/.exec(readFileSync(join(root, 'dist', n, 'index.html'), 'utf8'))!;
+    return [n, script(m[1]!, m[2]!)];
   }));
   const files = Object.fromEntries(walk(join(root, 'dist')).map((f) => [relative(root, f), readFileSync(f, 'utf8')]));
   return { heads, asks, files, builds: early.n - before, builders: early.builders - builders, shared: assets.find((f) => f.startsWith('sinter-head-')) };
@@ -85,11 +95,19 @@ test('pages with the same early source share one build, with the bytes each has 
   expect(all.asks.a!.code).toBe(all.asks.b!.code);
   expect(all.asks.a!.code).not.toBe(all.asks.c!.code);
   expect(all.asks.c!.code).toContain('/api/other');
+  // one file for the pages that have the same, under a name of no page's; c's own for its requests
+  expect(all.heads.a!.file).toMatch(/^pages-head-/);
+  expect(all.heads.b!.file).toBe(all.heads.a!.file);
+  expect(all.heads.c!.file).toBe(all.heads.a!.file);
+  expect(all.asks.a!.file).toMatch(/^pages-ask-/);
+  expect(all.asks.b!.file).toBe(all.asks.a!.file);
+  expect(Object.keys(all.files).filter((f) => /-(?:head|ask|draw)-/.test(f)).length).toBe(5);
   for (const n of ['a', 'c']) {
     const alone = await site([n]);
     expect(alone.builds).toBe(4);
-    expect(alone.heads[n]).toEqual(all.heads[n]);
-    expect(alone.asks[n]).toEqual(all.asks[n]);
+    expect(alone.heads[n]!.code).toBe(all.heads[n]!.code);
+    expect(alone.asks[n]!.code.trimEnd()).toBe(all.asks[n]!.code.trimEnd());
+    expect(alone.asks[n]!.file).toMatch(new RegExp(`^${n}-ask-`));
   }
 }, 120_000);
 
@@ -102,18 +120,27 @@ test('pages whose early sources differ in one literal share one build of their s
   expect(all.builders).toBe(1);
   expect(all.asks.s1!.code).toContain('/api/item-aa');
   expect(all.asks.s6!.code).toContain('/api/item-ff');
+  // one file for the shape, which names no page's API; t's own
+  expect(new Set(names.map((n) => all.asks[n]!.file)).size).toBe(2);
+  expect(all.asks.s1!.file).toMatch(/^pages-ask-/);
+  expect(all.asks.s1!.text).not.toContain('/api/item-');
+  expect(all.asks.t!.file).toMatch(/^t-ask-/);
   for (const n of ['s3', 's6', 't']) {
     const alone = await site([n]);
     expect(alone.builds).toBe(4);
-    expect(alone.heads[n]).toEqual(all.heads[n]);
-    expect(alone.asks[n]).toEqual(all.asks[n]);
+    expect(alone.heads[n]!.code).toBe(all.heads[n]!.code);
+    expect(alone.asks[n]!.code.trimEnd()).toBe(all.asks[n]!.code.trimEnd());
   }
-  // with the sharing off, a build of its own per source and the same files (and the one draw file)
+  // with the sharing off, a build of its own per source, and the same scripts, each page's requests in a file of its own
   process.env.SN_EARLY_SHAPES = '0';
   try {
     const off = await site(names, '-off');
     expect(off.builds).toBe(11);
-    expect(off.files).toEqual(all.files);
+    for (const n of names) {
+      expect(off.heads[n]).toEqual(all.heads[n]);
+      expect(off.asks[n]!.code.trimEnd()).toBe(all.asks[n]!.code.trimEnd());
+      expect(off.asks[n]!.file).toMatch(new RegExp(`^${n}-ask-`));
+    }
   } finally {
     delete process.env.SN_EARLY_SHAPES;
   }
@@ -131,7 +158,7 @@ const of = (f: (i: number) => string, n = 6) => Array.from({ length: n }, (_, i)
 // The scheme (src/early-opaque.ts): a free identifier in each varying literal's place, the page's literal put
 // back into the built output as syntax. Correct for every value; the bytes of the page's own build unless the
 // minifier computed something from the value.
-const { shareOpaque, opaqueStats, substitute, sites, liftable } = await import('../../src/early-opaque.js');
+const { shareOpaque, urlStart, opaqueStats, substitute, sites, liftable } = await import('../../src/early-opaque.js');
 /** each literal of `src` and whether a placeholder may stand for it */
 const lifts = (src: string) => { const c = sites(src)!; liftable(src, c); return c.sites.map((x) => [x.value, x.lift]); };
 const { runInNewContext } = await import('node:vm');
@@ -150,7 +177,7 @@ async function opaque(srcs: string[], audit = false) {
   }
 }
 /** what a script leaves in `x` when run, its helpers recording their arguments */
-const run = (code: string) => { const g: Record<string, unknown> = { calls: [] as unknown[] }; g.globalThis = g; g.f = (...a: unknown[]) => ((g.calls as unknown[]).push(a), a); g.g = {}; g.h = (a: unknown) => a; runInNewContext(code, g); return JSON.stringify([g.x, g.calls, typeof g.req === 'function' ? (g.req as (q: (u: () => string) => string, n: unknown[]) => unknown)((u) => u(), ['n']) : null]); };
+const run = (code: string, document?: unknown) => { const g: Record<string, unknown> = { calls: [] as unknown[], document }; g.globalThis = g; g.f = (...a: unknown[]) => ((g.calls as unknown[]).push(a), a); g.g = {}; g.h = (a: unknown) => a; runInNewContext(code, g); return JSON.stringify([g.x, g.calls, typeof g.req === 'function' ? (g.req as (q: (u: () => string) => string, n: unknown[]) => unknown)((u) => u(), ['n']) : null]); };
 
 test('opaque: every literal kind shares one build, with the bytes of each page\'s own', async () => {
   for (const src of [
@@ -185,6 +212,37 @@ test('opaque: where the minifier would compute from the value, the shared script
     for (const [i, code] of r.got.entries()) expect(run(code)).toBe(run(r.own[i]!));
   }
 }, 60_000);
+
+test('opaque: one script for the whole shape where the literals that differ are URLs, each page\'s end of them in its tag', async () => {
+  /** each page's run of the shape's script, the ends of its URLs read off the tag that runs it; and of its own build */
+  const both = async (srcs: string[]) => {
+    const got = await shareOpaque(srcs.map((src, i) => ({ src, extra: '', what: `p${i}` })), (src) => mini(src), (x) => gzipSync(x).length);
+    return got.map((g) => [g.shared && run(g.shared.code, { currentScript: { getAttribute: (n: string) => (n === 'data-sn-lit' ? g.shared!.values : null) } }), run(g.code)] as const);
+  };
+  const pad = `f(${JSON.stringify('x'.repeat(400))});`;
+  for (const src of [
+    of((i) => `${pad} globalThis.x = [f("/api/a?q=it's \\"${i}\\" \`$\{x}\` </script>&amp;\\u2028\\ud800"), g["/n/${i}"], ("https://x.test/a/${i}").length];`),
+    // a name the script has already
+    of((i) => `${pad} const $0 = f("a"), $1 = "$$0"; globalThis.x = [$0, $1, "/x/ab-${i}/c", "/ab/${i}"];`),
+  ]) for (const [shared, own] of await both(src)) { expect(shared).toBeTruthy(); expect(shared).toBe(own); }
+  // one text for them all
+  const got = await shareOpaque(of((i) => `${pad} f("/api/c?post=ab-${i}&n=1");`).map((src) => ({ src, extra: '', what: 'p' })), (src) => mini(src), (x) => gzipSync(x).length);
+  expect(new Set(got.map((g) => g.shared!.code)).size).toBe(1);
+  expect(got.map((g) => g.shared!.values)).toEqual(of((i) => `["ab-${i}&n=1"]`));
+  expect(got[0]!.shared!.code).toContain('["/api/c?post="]');
+  const none = Array.from({ length: 6 });
+  // not a long one, and nothing but URLs: the tag is markup, which must not say what a script does
+  for (const x of [(i: number) => `f("/a/${'y'.repeat(200)}${i}")`, (i: number) => `f("ab-${i}")`, (i: number) => `f(${i})`, (i: number) => `f("/a/${i}", g["k${i}"])`]) expect((await both(of((i) => `${pad} ${x(i)};`))).map((r) => r[0])).toEqual(none);
+}, 60_000);
+
+test('opaque: the start of a URL a shared script holds: its origin always, whatever a tag says', () => {
+  for (const [values, want] of [
+    [['/api/c?post=a-1&s=1', '/api/c?post=a-2&s=1'], '/api/c?post='], [['/api/p/a/comments', '/api/p/b/comments'], '/api/p/'], [['/api/a', '/api/a'], '/api/'],
+    [['https://x.test:81/a', 'https://x.test:81/b'], 'https://x.test:81/'], [['/a', '/b'], null], [['/a', '/ab/c'], null], [['//x.test/a', '//x.test/b'], null], [['/\\\\x.test/a', '/\\\\x.test/b'], null],
+    [['https://x.test/a', 'https://y.test/a'], null], [['https://x.test@y.test/a', 'https://x.test@y.test/b'], null], [['javascript:a/1', 'javascript:a/2'], null], [['a/1', 'a/2'], null], [[1, 2], null], [['/a/1', 2], null],
+  ] as const) expect(urlStart([...values]), values.join(' ')).toBe(want);
+  for (const start of ['/api/', '/api/c?post=', 'https://x.test:81/']) for (const end of ['//evil.test/', '../..//evil.test/', '\\\\evil.test', '@evil.test/', '\t//evil.test', ':80@evil.test/', '#']) expect(new URL(start + end, 'https://here.test/x').origin).toBe(new URL(start, 'https://here.test').origin);
+});
 
 test('opaque: what is not lifted, and the refusals of the substitution', async () => {
   // a key, a module specifier and a directive are not lifted: pages differing there build apart (a pair shares)
