@@ -36,6 +36,14 @@ export interface ListTrack {
   read: Set<string>;
 }
 
+/** a `file:` glob's (or a collection's) list as a build keeps it: the entries, their files, and what building it reported */
+export interface GlobList {
+  value: unknown[];
+  files: string[];
+  said: Array<{ attr: string; code: Code; message: string; at: number }>;
+  values?: Array<{ file: string; json: string }>;
+}
+
 export interface CompileOptions {
   file: string;
   root: string;
@@ -117,9 +125,11 @@ export interface CompileOptions {
   describeOnly?: boolean;
   /**
    * builds: the `file:` lists already built, by their glob, key, order, drafts, mode and language, with what they reported
-   * (their files do not change during a build); every page that reads one gets it and its diagnostics from here
+   * (their files do not change during a build); every page that reads one gets it and its diagnostics from here. With it, a
+   * result's `files` leaves out the ones a glob lists, which its `globs` name. `values`: each entry's value as the type check
+   * reads it, once a page with `type` asks
    */
-  globCache?: Map<string, { value: unknown[]; files: string[]; said: Array<{ attr: string; code: Code; message: string; at: number }> }>;
+  globCache?: Map<string, GlobList>;
   helpers: HelperManifest;
   dev: boolean;
   /** URL the injected `<script type="module">` loads the page module from */
@@ -397,6 +407,7 @@ export interface CompileResult {
   /** with `sourcemap`: the early module's source map */
   earlyMap?: SourceMap;
   diagnostics: Diagnostic[];
+  /** the files the page was made from; in a build (`globCache`) those a glob lists are named by `globs` alone */
   files: string[];
   /**
    * `<html data-sn-for>`: the variable, the list, the pattern, and each entry with the path it fills (compiled as the

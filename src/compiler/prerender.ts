@@ -1654,6 +1654,25 @@ function rowRenderer(cx: Compiler, handlerOnly: (b: Binding) => boolean, ROW: Se
 }
 
 /**
+ * Whether some selector of these stylesheets names the class (as a stylesheet writes it: `.md\:w-1\/2` for
+ * `md:w-1/2`): one none names changes nothing. Kept for the last stylesheets asked about: a build's pages mostly have the same.
+ */
+let lastSheets: { css: string[]; selectors: string[]; named: Map<string, boolean> } | null = null;
+function classNamed(css: string[], name: string): boolean {
+  if (lastSheets?.css.length !== css.length || !css.every((x, i) => x === lastSheets!.css[i])) {
+    // (the rules' selectors; at-rules' preludes too, which name no class)
+    const selectors = [...css.join('\n').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*)\{/g)].flatMap((m) => m[1]!.split(',').map((x) => x.trim()));
+    lastSheets = { css, selectors, named: new Map() };
+  }
+  let is = lastSheets!.named.get(name);
+  if (is === undefined) {
+    const token = new RegExp(`\\.${name.replace(/[^\w-]/g, (c) => `\\\\?\\${c}`)}(?![\\w-])`);
+    lastSheets!.named.set(name, (is = lastSheets!.selectors.some((x) => token.test(x))));
+  }
+  return is;
+}
+
+/**
  * The first pass, after `dropConstants`: each value attribute whose every binding is a constant for good, by
  * where it was written, with what it writes, when the layout or the images read it: any of an `<img>`'s
  * (`data-sn-text`, `-show`, `-attr`, `-class`, `-style`), so it is a static image, and `data-sn-class` and
@@ -1667,15 +1686,9 @@ function rowRenderer(cx: Compiler, handlerOnly: (b: Binding) => boolean, ROW: Se
  * a page with none collects no constants, whatever its values.
  */
 export function constantSources(cx: Compiler): Array<{ s: Compiler['attrSources'][number]; key: string; layoutFold: boolean }> {
+  if (!cx.attrSources.length) return [];
   const els = new Map<NodeDef, P5Element>([...cx.paints.map((x) => [x.node, x.el] as const), ...cx.tplEls]);
-  const sheets = (cx.opts.styles ?? cx.opts.images?.styles ?? []).map((x) => x.css).join('\n');
-  // the selectors of the stylesheets' rules (at-rules' preludes too, which name no class)
-  const selectors = [...sheets.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*)\{/g)].flatMap((m) => m[1]!.split(',').map((x) => x.trim()));
-  /** whether some selector names the class (as the stylesheet writes it: `.md\:w-1\/2` for `md:w-1/2`): one none names changes nothing */
-  const named = (name: string) => {
-    const token = new RegExp(`\\.${name.replace(/[^\w-]/g, (c) => `\\\\?\\${c}`)}(?![\\w-])`);
-    return selectors.some((x) => token.test(x));
-  };
+  const css = (cx.opts.styles ?? cx.opts.images?.styles ?? []).map((x) => x.css);
   const out: ReturnType<typeof constantSources> = [];
   for (const s of cx.attrSources) {
     const key = s.bindings.length && !s.noted ? constKey(cx, s.src, s.attr) : null;
@@ -1683,7 +1696,7 @@ export function constantSources(cx: Compiler): Array<{ s: Compiler['attrSources'
     // an image's own attributes: always; a class some selector names, or a style: when the dry run finds that the
     // layout's answers change (`collectConstants`)
     const img = target?.tagName === 'img' && !!cx.opts.images;
-    const layoutFold = !img && !!cx.layout && !!target && (s.attr === 'data-sn-style' || (s.attr === 'data-sn-class' && s.bindings.some((b) => !!b.n && named(b.n))));
+    const layoutFold = !img && !!cx.layout && !!target && (s.attr === 'data-sn-style' || (s.attr === 'data-sn-class' && s.bindings.some((b) => !!b.n && classNamed(css, b.n))));
     if (key && (img || layoutFold)) out.push({ s, key, layoutFold });
   }
   return out;

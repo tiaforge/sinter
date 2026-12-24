@@ -129,7 +129,7 @@ describe('a build compiles its pages in threads', () => {
 describe('one page', () => {
   const base = (o: Partial<CompileOptions> = {}): CompileOptions => ({ file: '/app/index.html', root: '/app', readFile: (f) => { throw new Error(`ENOENT: ${f}`); }, helpers: { module: null, names: [], namespaces: {} }, dev: false, prerender: true, moduleSrc: '/m.js', ...o });
   const pools: CompilePool[] = [];
-  const pool = () => { const p = new CompilePool(1, compile); pools.push(p); return p; };
+  const pool = () => { const p = new CompilePool(1, compile, 0); pools.push(p); return p; };
   afterEach(() => { for (const p of pools.splice(0)) p.stop(); });
 
   test('a helper that gives one frozen object is asked once for the compiler\'s two calls', async () => {
@@ -180,6 +180,20 @@ describe('one page', () => {
       expect(p.describedPrefetch(out)).toEqual(describedPrefetch(own));
       for (const want of [null, '/virtual/prefetch']) expect(p.moduleWith(out, want)).toEqual(moduleWith(own, want));
     }
+  });
+
+  test('a few pages asked for while no thread runs are compiled here; more start the threads, and then every page is theirs', async () => {
+    let here = 0;
+    const p = new CompilePool(2, (h, o) => { here++; return compile(h, o); }, 3), html = page('<p data-sn-text="1 + 1"></p>'), own = compile(html, base());
+    pools.push(p);
+    const ask = async (n: number) => { const was = here; expect(await Promise.all(Array.from({ length: n }, () => p.compile(html, base())))).toEqual(Array.from({ length: n }, () => own)); return here - was; };
+    expect([await ask(1), await ask(3), await ask(4), await ask(1)]).toEqual([1, 3, 0, 0]);
+    // (stopped before any is compiled: here too, and none is left waiting)
+    p.stop();
+    const last = p.compile(html, base());
+    p.stop();
+    expect(await last).toEqual(own);
+    expect(p.here).toBe(1);
   });
 
   test('an option that cannot be copied, a compile that throws, a stopped pool: compiled here', async () => {

@@ -200,6 +200,7 @@ export const LINK_FIELDS: Record<string, { kinds: string[]; how: 'table' | 'weak
   pointOf: { kinds: ['Map'], how: 'table' },
   placedUnit: { kinds: ['empty', 'object'], how: 'linker' },
   earlyDefs: { kinds: ['boolean'], how: 'linker' },
+  unitAsked: { kinds: ['boolean'], how: 'linker' },
   checkDone: { kinds: ['Set'], how: 'linker' },
   checkLast: { kinds: ['number'], how: 'linker' },
   checkOrder: { kinds: ['boolean'], how: 'linker' },

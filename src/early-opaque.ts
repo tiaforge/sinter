@@ -13,7 +13,19 @@ const env = (k: keyof Switches) => (globalThis as { process?: { env: Record<stri
 /** sharing off, one nested build per distinct source (the reference the audit compares with): `SN_EARLY_SHAPES=0` */
 export const shapesOn = () => env('SN_EARLY_SHAPES') !== '0';
 /** what one nested build gives: the script, its modules (by id: rendered length and code) and the content keys its modules call */
-export type Built = { code: string; map: null | unknown; modules: Record<string, { renderedLength: number; code?: string | null }>; keys: Set<string> };
+export type Built = { code: string; map: null | unknown; modules: Record<string, { renderedLength: number; code?: string | null }>; keys: Set<string>; shared?: SharedScript };
+/**
+ * one script for every page of a shape: the shape's build with its literals as arguments. Only where each of them is a
+ * URL: the script has its start, the origin and the path as far as the pages agree (`urlStart`), and each page's
+ * `<script>` tag what follows (`values`, JSON: `SHARED_ATTR`). So the script takes nothing from the page's markup but
+ * the end of a URL: a tag an attacker gets into the page cannot send a request, or its token, to another origin
+ * (docs/security.md#no-runtime-template-processing)
+ */
+export type SharedScript = { code: string; values: string };
+/** the attribute of a page's `<script>` with what a shared script takes from it */
+export const SHARED_ATTR = 'data-sn-lit';
+/** the longest such list (JSON), in characters: the HTML holds it, uncached */
+const SHARED_MAX = 200;
 
 /** a string or number literal of the source: where, as written, its value, and whether a free identifier may stand in its place */
 type Site = { start: number; end: number; raw: string; value: string | number; lift: boolean };
@@ -214,7 +226,8 @@ export async function shareOpaque(items: Array<{ src: string; extra: string; wha
       const entry = Object.keys(shape.modules).find((id) => shape.modules[id]!.code?.includes(names[0]!));
       const refs = references(shape.code, names), mrefs = entry ? references(shape.modules[entry]!.code!, names) : [];
       let ok = !!refs && !!mrefs && ![...shape.keys].some((k) => names.some((x) => k.includes(x)));
-      const written: Built[] = [];
+      const written: Built[] = [], starts = lifted.map((j) => urlStart(ms.map((m) => cuts[m]!.sites[j]!.value)));
+      const script = ok && starts.every((s) => s !== null) ? asArguments(shape.code, refs!, starts) : null;
       if (ok) for (const [n, m] of ms.entries()) {
         const t = values[n]!.map((r) => texts.get(r)!), num = lifted.map((j) => typeof cuts[m]!.sites[j]!.value === 'number');
         const modules = { ...shape.modules };
@@ -222,7 +235,9 @@ export async function shareOpaque(items: Array<{ src: string; extra: string; wha
           const mc = writeRefs(shape.modules[entry]!.code!, mrefs!, values[n]!, num);
           modules[entry] = { ...shape.modules[entry]!, code: mc, renderedLength: shape.modules[entry]!.renderedLength + mc.length - shape.modules[entry]!.code!.length };
         }
-        written.push({ code: writeRefs(shape.code, refs!, t, num), map: null, modules, keys: new Set(shape.keys) });
+        const own = script ? JSON.stringify(lifted.map((j, i) => String(cuts[m]!.sites[j]!.value).slice(starts[i]!.length))) : '';
+        const shared = script && own.length <= SHARED_MAX ? { code: script, values: own } : undefined;
+        written.push({ code: writeRefs(shape.code, refs!, t, num), map: null, modules, keys: new Set(shape.keys), shared });
       }
       if (!ok) { fallback('an output where a placeholder is not a plain reference', ms.length); todo.push(...ms); continue; }
       opaqueStats.shapes++; opaqueStats.shared += ms.length;
@@ -245,6 +260,31 @@ export async function shareOpaque(items: Array<{ src: string; extra: string; wha
   }
   for (const i of todo.sort((a, b) => a - b)) { opaqueStats.builds++; out[i] = await build(items[i]!.src, i, items[i]!.what); }
   return out as Built[];
+}
+
+/**
+ * What the URLs `values` all start with, up to a `/`, `?`, `&` or `=` (so that a new page seldom changes it), or null:
+ * a value is no URL, or they share less than an origin and, on the page's own, the first letter of the path (`//` or
+ * `/\\` after it would name another host). Whatever follows it, the URL is of that origin.
+ */
+export function urlStart(values: Array<string | number>): string | null {
+  const [first] = values;
+  if (typeof first !== 'string') return null;
+  let n = first.length;
+  for (const v of values) { if (typeof v !== 'string') return null; for (let i = 0; i < n; i++) if (v[i] !== first[i]) n = i; }
+  const start = /^.*[/?&=]/.exec(first.slice(0, n))?.[0] ?? '';
+  return /^(?:https?:\/\/[\w.-]+(?::\d+)?\/|\/\w)/.test(start) ? start : null;
+}
+
+/**
+ * A shape's build as a script of its own, its placeholders (at `refs`) the parameters of a function called with the
+ * URLs: `starts`, each with its end from the `<script>` tag that runs it. Around the output, not in it: a directive
+ * stays one.
+ */
+function asArguments(code: string, refs: Ref[], starts: Array<string | null>): string {
+  let p = '$', names: string[];
+  do { names = starts.map((_, i) => p + i); p += '$'; } while (names.some((n) => code.includes(n)));
+  return `((${names.join(',')})=>{${writeRefs(code, refs, names, names.map(() => false)).trim()}\n})(...(l=>${JSON.stringify(starts)}.map((s,i)=>s+l[i]))(JSON.parse(document.currentScript.getAttribute(\`${SHARED_ATTR}\`))))\n`;
 }
 
 /** each literal of `raws` as printed in `code` (one call of them all), or null when a printed argument is not that literal */

@@ -11,7 +11,7 @@
 import { relative, sep } from 'node:path';
 import type { HelperManifest } from './compiler/types.js';
 import { parseModule } from './compiler/index.js';
-import { FoldCache, moduleOf, resolveImport, targetOf } from './fold-check.js';
+import { FoldCache, keepFacts, keptFacts, moduleOf, resolveImport, targetOf, treeOf, type ModuleInfo } from './fold-check.js';
 import { lineCol } from './line-col.js';
 
 /** Where a helper writes into one of its parameters: the place, what it does there, and the functions on the way. */
@@ -228,19 +228,36 @@ function analyzeFn(fn: N, top: Map<string, true>, imports: Map<string, { spec: s
 }
 let currentCode = '';
 
-/** A module's functions (top-level declarations, `const f = (…) => …`, the default export), read once per text. */
+/**
+ * A module's functions (top-level declarations, `const f = (…) => …`, the default export), read once per text. With
+ * `of`: the module's fold analysis, whose syntax tree is read when it is still there, and what an earlier process found
+ * is read from beside that analysis on disk (`FoldCache.dir`): a build parses no module twice.
+ */
 const parsed = new Map<string, { code: string; module: Module }>();
-function readModule(file: string, code: string): Module {
+/** as a new process starts: nothing read yet (tests) */
+export const forget = () => parsed.clear();
+function readModule(file: string, code: string, of?: { info: ModuleInfo; cache: FoldCache }): Module {
   const hit = parsed.get(file);
   if (hit && hit.code === code) return hit.module;
   const module: Module = { code, fns: new Map() };
+  parsed.set(file, { code, module });
+  const kept = of && factsOf(keptFacts(of.cache, 'writes', import.meta.url, file, code));
+  if (kept) { module.fns = kept; return module; }
   let ast: N;
-  try { ast = parseModule(code, file) as unknown as N; } catch { parsed.set(file, { code, module }); return module; }
+  try { ast = (of && treeOf(of.info)) ?? parseModule(code, file) as unknown as N; } catch { return module; }
   const { top, imports, bodies } = moduleContext(ast);
   currentCode = code;
   for (const [name, body] of bodies) module.fns.set(name, analyzeFn(body, top, imports));
-  parsed.set(file, { code, module });
+  if (of) keepFacts(of.cache, 'writes', import.meta.url, file, code, [...module.fns]);
   return module;
+}
+/** the functions kept on disk (`readModule`), or null when they do not read as such */
+function factsOf(x: unknown): Map<string, Fn> | null {
+  const num = (v: unknown) => typeof v === 'number', str = (v: unknown) => typeof v === 'string';
+  const ok = Array.isArray(x) && x.every((e) => Array.isArray(e) && str(e[0]) && num(e[1]?.params) && Array.isArray(e[1].direct) && Array.isArray(e[1].passes)
+    && e[1].direct.length === e[1].params && e[1].direct.every((d: any) => d === null || (num(d?.at) && str(d.what)))
+    && e[1].passes.every((p: any) => num(p?.arg) && num(p.param) && num(p.at) && (str(p.to?.local) || (str(p.to?.spec) && str(p.to.name)))));
+  return ok ? new Map(x as Array<[string, Fn]>) : null;
 }
 
 /** A module's top-level functions (by name, with their bodies) and its imports (local name to specifier and export). */
@@ -283,7 +300,7 @@ export function exportWrites(file: string, name: string, root: string, cache: Fo
     const m = moduleOf(f, cache);
     if (m.broken) return null;
     const e = m.exports.get(exp);
-    if (e && 'local' in e) return readModule(f, m.code).fns.has(e.local) ? { file: f, local: e.local } : null;
+    if (e && 'local' in e) return readModule(f, m.code, { info: m, cache }).fns.has(e.local) ? { file: f, local: e.local } : null;
     const via = e && 'spec' in e ? [e] : m.stars.map((spec) => ({ spec, name: exp }));
     for (const r of via) {
       if (r.name === '*') return null;
@@ -302,7 +319,7 @@ export function exportWrites(file: string, name: string, root: string, cache: Fo
   while (stack.length) {
     const s = stack.pop()!;
     if (fns.has(key(s))) continue;
-    const m = readModule(s.file, moduleOf(s.file, cache).code);
+    const info = moduleOf(s.file, cache), m = readModule(s.file, info.code, { info, cache });
     const fn = m.fns.get(s.local)!;
     fns.set(key(s), { ...s, fn, code: m.code, writes: fn.direct.map((d) => (d ? { file: s.file, ...lineCol(m.code, d.at), what: d.what, chain: [s.local] } : null)) });
     for (const p of fn.passes) {

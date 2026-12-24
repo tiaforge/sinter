@@ -197,6 +197,8 @@ function analyze(file: string, code: string): ModuleInfo {
   if (/\.json$/i.test(file)) { info.units.set('<top>', { name: '<top>', edges: [], bad: null }); info.exports.set('default', { local: '<top>' }); return info; }
   let ast: N;
   try { ast = parseModule(code, file) as unknown as N; } catch (e) { info.broken = `cannot be parsed: ${(e as Error).message}`; return info; }
+  // (kept only while nothing else needs the memory: `treeOf`)
+  trees.set(info, new WeakRef(ast));
   // module-level bindings: imports, and the names of top-level declarations (a function is a unit of its own)
   const imports = new Map<string, { spec: string; name: string | '*' }>();
   const topNames = new Map<string, string>();
@@ -539,13 +541,40 @@ const versionOfAnalysis = (): string => (analysisVersion ??= (() => {
 const keptFile = (dir: string, file: string) => join(dir, `${createHash('sha256').update(file).digest('hex').slice(0, 40)}.json`);
 const textHash = (code: string) => createHash('sha256').update(code).digest('hex');
 
+/** the syntax trees of the modules analysed in this process, for the next check of the same module (helper-writes.ts) */
+const trees = new WeakMap<ModuleInfo, WeakRef<N>>();
+export const treeOf = (info: ModuleInfo): N | null => trees.get(info)?.deref() ?? null;
+
+/**
+ * What another check keeps of a module beside its analysis (`kind`; helper-writes.ts): as the analyses are, by the
+ * module's path, its text, the analysis's version and the check's own (`self`: its module's URL). Null for none.
+ */
+export function keptFacts(cache: FoldCache, kind: string, self: string, file: string, code: string): unknown {
+  return cache.dir && !cache.fresh ? readKept(cache.dir, `${file}\0${kind}`, code, versionWith(self)) : null;
+}
+export function keepFacts(cache: FoldCache, kind: string, self: string, file: string, code: string, info: unknown): void {
+  if (cache.dir) writeKept(cache.dir, `${file}\0${kind}`, code, versionWith(self), info);
+}
+const versionsWith = new Map<string, string>();
+const versionWith = (self: string): string => {
+  let v = versionsWith.get(self);
+  if (v === undefined) { let text = '?'; try { text = readFileSync(fileURLToPath(self), 'utf8'); } catch { /* as in the analysis's */ } versionsWith.set(self, (v = textHash(versionOfAnalysis() + '\0' + text))); }
+  return v;
+};
+
+/** what is kept on disk under `file` for this text and version; null when there is none, or it does not read */
+function readKept(dir: string, file: string, code: string, version: string): any {
+  try {
+    const k = JSON.parse(readFileSync(keptFile(dir, file), 'utf8'));
+    return k?.v === version && k.file === file && k.hash === textHash(code) ? k.info : null;
+  } catch { return null; }
+}
+
 /** an analysis kept on disk for this file, text and version; null when there is none, or one that does not read */
 function keptAnalysis(cache: FoldCache, file: string, code: string): ModuleInfo | null {
   if (cache.fresh) return null;
   try {
-    const k = JSON.parse(readFileSync(keptFile(cache.dir!, file), 'utf8'));
-    if (k?.v !== versionOfAnalysis() || k.file !== file || k.hash !== textHash(code)) return null;
-    const i = k.info;
+    const i = readKept(cache.dir!, file, code, versionOfAnalysis());
     if (!Array.isArray(i?.units) || !Array.isArray(i.exports) || !Array.isArray(i.stars)) return null;
     for (const [name, u] of i.units) if (typeof name !== 'string' || typeof u?.name !== 'string' || !Array.isArray(u.edges) || (u.bad !== null && (typeof u.bad?.reason !== 'string' || typeof u.bad.at !== 'number'))) return null;
     return { file, code, units: new Map(i.units), exports: new Map(i.exports), stars: i.stars, ...(i.broken !== undefined ? { broken: String(i.broken) } : {}), ...(i.any !== undefined ? { any: String(i.any) } : {}) };
@@ -554,11 +583,14 @@ function keptAnalysis(cache: FoldCache, file: string, code: string): ModuleInfo 
 
 /** keeps an analysis on disk, written whole or not at all (another build may write it at the same time); never fails */
 function keepAnalysis(dir: string, file: string, code: string, info: ModuleInfo): void {
+  const info2 = { units: [...info.units], exports: [...info.exports], stars: info.stars, ...(info.broken !== undefined ? { broken: info.broken } : {}), ...(info.any !== undefined ? { any: info.any } : {}) };
+  writeKept(dir, file, code, versionOfAnalysis(), info2);
+}
+function writeKept(dir: string, file: string, code: string, version: string, info: unknown): void {
   const to = keptFile(dir, file), tmp = `${to}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
     mkdirSync(dir, { recursive: true });
-    const info2 = { units: [...info.units], exports: [...info.exports], stars: info.stars, ...(info.broken !== undefined ? { broken: info.broken } : {}), ...(info.any !== undefined ? { any: info.any } : {}) };
-    writeFileSync(tmp, JSON.stringify({ v: versionOfAnalysis(), file, hash: textHash(code), info: info2 }));
+    writeFileSync(tmp, JSON.stringify({ v: version, file, hash: textHash(code), info }));
     renameSync(tmp, to);
   } catch { try { unlinkSync(tmp); } catch { /* not written */ } }
 }

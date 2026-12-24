@@ -98,7 +98,7 @@ export type BuildUnit = {
  * itself) the part, numbered from 0, which each page holds by reference (`unitCheck`)
  */
 type Seg = { f0: number; f1: number; e0: number; e1: number; part?: CheckPart };
-export type UnitStore = Map<string, BuildUnit | { refused: string }>;
+export type UnitStore = Map<string, BuildUnit | { refused: string } | { asked: true }>;
 
 /** counts, for the log and the tests: units made, placed, and the pages that compiled their definitions in place, by reason */
 export const UNIT_STATS = { made: 0, placed: 0, made2: 0, placed2: 0, fallback: new Map<string, number>() };
@@ -147,7 +147,11 @@ export function placeUnits(c: Compiler, store: UnitStore, key: string, second = 
     const kv = second ? `${k}\u0002p2\u0002${v}` : k;
     const known = store.get(kv);
     if (known && 'refused' in known) { why(known.refused); return null; }
-    if (known) {
+    // a first pass's unit is made for the second page that asks for it: made on the first, a page no other one is like
+    // (a site's only post page) would pay for recording it and for its copies. The page then compiles its definitions in
+    // place, its numbers its own: they reach nothing (a first pass that is the output is compiled again, `compileTwice`)
+    if (!known && !second) { store.set(kv, { asked: true }); c.unitAsked = true; return null; }
+    if (known && !('asked' in known)) {
       if (!readsHold(c, known.reads)) {
         // (`SN_UNITS_WHY=1`: the read that differs, for the log)
         if (proc?.env.SN_UNITS_WHY) console.error(`sinter units: ${c.opts.file}${second ? ` (pass 2, ${v})` : ''} reads otherwise: ${JSON.stringify(known.reads.find((r) => !readsHold(c, [r])))?.slice(0, 400)}`);

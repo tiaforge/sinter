@@ -169,7 +169,7 @@ describe('the early runtime\'s stateless exports a page alone uses', () => {
     expect(table).not.toContain('requests');
     expect(table).not.toContain('withParams');
     // index's early file has its own, and takes the rest from the head script's global
-    expect(b.read(b.heads('index.html').find((f) => f.startsWith('index-head-'))!)).toContain('sinter.early.rt');
+    expect(b.read(b.heads('index.html').find((f) => /^(?:index|pages)-head-/.test(f))!)).toContain('sinter.early.rt');
     const ask = (p: string) => b.read(b.assets.find((f) => f.startsWith(`${p}-ask-`))!);
     expect(ask('index')).toContain('URLSearchParams');
     expect(ask('other')).not.toContain('URLSearchParams');

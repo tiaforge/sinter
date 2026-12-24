@@ -1,11 +1,12 @@
 // Which parameters a helper writes into (src/helper-writes.ts; docs/spec.md, Method classes): a syntactic check with
 // no false positives. Each write form, a `const` chain, a `for...of` element and a callback's element, a call that
 // passes the parameter on (across modules), and what is not a write into a parameter.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { exportWrites, functionWrites } from '../src/helper-writes.js';
+import { FoldCache } from '../src/fold-check.js';
+import { exportWrites, forget, functionWrites } from '../src/helper-writes.js';
 
 /** the parameters `fn` writes, with what it does there */
 const writes = (fn: unknown) => (functionWrites(fn, 'f') ?? []).map((w) => w?.what ?? null);
@@ -73,4 +74,33 @@ describe('a call that passes the parameter on', () => {
   test('a copy passed on is not', () => expect(at('copyFirst')).toEqual([null]));
   test('a re-export is read where it is declared', () => expect(at('scrollTo')).toEqual(['`el.scrollTop = …` 2:45 scrollTo']));
   test('a pure helper', () => expect(at('pure')).toEqual([null]));
+});
+
+test('kept on disk beside the fold analysis: the same writes with no cache, a cold one and a warm one; an edit is read again', () => {
+  const root = mkdtempSync(join(tmpdir(), 'sinter-writes-kept-')), dir = join(root, 'cache');
+  const put = (f: string, text: string) => writeFileSync(join(root, f), text);
+  put('a.ts', `import { sorted } from './b.ts';\nexport const top = (p: { items: number[] }, q: number) => { sorted(p.items); return q; };\nexport function own(p: { n: number }) { p.n++; }\nexport const none = (p: number[]) => p.slice();\n`);
+  put('b.ts', 'export function sorted(xs: number[]) { return xs.sort(); }\n');
+  const all = (cache: FoldCache) => ['top', 'own', 'none'].map((n) => exportWrites(join(root, 'a.ts'), n, root, cache));
+  const cached = () => { const c = new FoldCache(); c.dir = dir; return c; };
+  const want = [[{ file: join(root, 'b.ts'), line: 1, col: expect.any(Number), what: '`xs.sort()`', chain: ['top', 'sorted'] }, null], [{ file: join(root, 'a.ts'), line: 3, col: expect.any(Number), what: '`p.n++`', chain: ['own'] }], [null]];
+  const cold = all(cached());
+  expect(cold).toEqual(want);
+  const files = () => readdirSync(dir).map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as { file: string; info: unknown });
+  const kept = files().filter((k) => k.file.endsWith('\0writes'));
+  expect(kept.map((k) => k.file.split('\0')[0]!.replace(/^.*\//, '')).sort()).toEqual(['a.ts', 'b.ts']);
+  forget();
+  // a warm one: read from the kept facts (one changed on disk shows)
+  expect(all(cached())).toEqual(want);
+  forget();
+  const f = join(dir, readdirSync(dir).find((x) => JSON.parse(readFileSync(join(dir, x), 'utf8')).file === `${join(root, 'b.ts')}\0writes`)!);
+  writeFileSync(f, readFileSync(f, 'utf8').replace('xs.sort()', 'kept.sort()'));
+  expect(all(cached())[0]![0]!.what).toBe('`kept.sort()`');
+  forget();
+  // facts that do not read as such, and an edit: read from the module
+  writeFileSync(f, readFileSync(f, 'utf8').replace('"params":1', '"params":"1"'));
+  expect(all(cached())).toEqual(want);
+  forget();
+  put('b.ts', 'export function sorted(xs: number[]) { return [...xs]; }\n');
+  expect(all(cached())[0]).toEqual([null, null]);
 });

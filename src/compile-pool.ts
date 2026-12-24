@@ -63,6 +63,8 @@ export const OTHER_PREFETCH = '\0sinter-prefetch';
 
 /** pages enough that starting the threads is worth it: each loads the compiler, and is slow until it is warm */
 const MANY = 300;
+/** pages few enough to compile here while no thread runs: an incremental build has the others from the last one, and a thread takes longer to load than these to compile */
+const FEW = 32;
 /** How many threads a build of so many pages compiles in; 0: this one. */
 export function threadsFor(pages: number): number {
   const env = process.env as Switches, asked = env.SN_THREADS;
@@ -74,7 +76,7 @@ export function threadsFor(pages: number): number {
 }
 
 interface Thread { worker: Worker; port: MessagePort; lock: Int32Array; sent: Set<number>; page: number }
-interface Page { options: CompileOptions; html: string; done: (m: Done) => void; here: () => void }
+interface Page { options: CompileOptions; html: string; done: (m: Done) => void; here: () => void; few: () => void }
 type Later = { described: ReturnType<typeof describedPrefetch>; given: string | null; other: ReturnType<typeof moduleWith> };
 
 /** the member of the helpers that code names `fmt` or `ns$fmt` */
@@ -95,8 +97,11 @@ export class CompilePool {
   here = 0;
   private last = 0;
   private build = 0;
+  /** no thread runs yet, and pages wait: how many is seen once this turn has asked for all it does */
+  private soon: NodeJS.Immediate | null = null;
 
-  constructor(private readonly size: number, private readonly own: typeof Compile) {}
+  /** `few`: so many pages or fewer are compiled here while no thread runs (`SN_THREADS` given: none, it asks for threads) */
+  constructor(private readonly size: number, private readonly own: typeof Compile, private readonly few = (process.env as Switches).SN_THREADS ? 0 : FEW) {}
 
   /** what the threads run their own helpers from; null: they ask for each call */
   private helpers: HelpersCode | null = null;
@@ -112,16 +117,28 @@ export class CompilePool {
   /** `compile(html, options)`, in a worker; `read`: told each file the page read that was not asked for again */
   compile(html: string, options: CompileOptions, read?: (file: string) => void): Promise<CompileResult> {
     return new Promise((resolve, reject) => {
-      const page = ++this.last;
+      const page = ++this.last, few = () => { try { resolve(this.own(html, options)); } catch (e) { reject(e); } };
       this.pages.set(page, {
         html, options,
         done: (m) => resolve(this.taken(m, options, read)),
-        here: () => { this.here++; try { resolve(this.own(html, options)); } catch (e) { reject(e); } },
+        here: () => { this.here++; few(); },
+        few,
       });
       this.queue.push(page);
+      if (!this.threads.length) { this.soon ??= setImmediate(() => this.first()); return; }
       if (this.threads.length < this.size) this.start();
       this.next();
     });
+  }
+  /** the pages asked for before any thread runs: a few are compiled here, more start the threads */
+  private first(): void {
+    this.soon = null;
+    if (this.queue.length <= this.few) {
+      for (const page of this.queue.splice(0)) { const p = this.pages.get(page); this.pages.delete(page); p?.few(); }
+      return;
+    }
+    while (this.threads.length < this.size) this.start();
+    this.next();
   }
   describedPrefetch(out: CompileResult) { return this.later.get(out)?.described ?? null; }
   /** (none: compiled on this thread, or with two that both name a module) */
@@ -135,6 +152,7 @@ export class CompilePool {
   stop(): void {
     for (const t of this.threads.splice(0)) { t.port.close(); void t.worker.terminate(); }
     this.idle.length = 0;
+    if (this.soon) { clearImmediate(this.soon); this.soon = null; }
     for (const p of [...this.pages.values()]) p.here();
     this.pages.clear();
     this.queue.length = 0;
