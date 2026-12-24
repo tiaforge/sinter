@@ -8,6 +8,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { build, createLogger, type Plugin } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { compile, type CompileOptions } from '../../src/compiler/index.js';
+import { PageStore } from '../../src/incremental.js';
 import sinter, { type SinterOptions } from '../../src/vite.js';
 
 const src = resolve(__dirname, '../../src');
@@ -381,6 +382,24 @@ describe('how it is built', () => {
     expect((await same(s)).kept).toBe(0);
   }, 60_000);
 
+  test('the pages of a folder of files: the folder is listed once a build, not once a page', () => {
+    const files = [0, 1, 2, 3].map((i) => `/app/posts/p${i}.md`), folder = [...files, '/app/posts/draft.txt'];
+    let listed = 0;
+    const store = () => new PageStore({ dir: join(tmp, 'store'), root: '/app', epoch: () => 'e', readFile: (f) => f, listFiles: () => { listed++; return folder; }, imageInfo: () => null, refused: (why) => { throw new Error(why); } });
+    const options: CompileOptions = { file: '/app/post.html', root: '/app', readFile: (f) => f, helpers: { module: null, names: [], namespaces: {} }, dev: false, moduleSrc: '/m.js' };
+    /** a build of the pages over the folder; how many it compiled */
+    const pages = () => {
+      const s = store();
+      listed = 0;
+      for (const f of files) s.compile({ rel: `${f}.html`, source: '/app/post.html', locale: undefined, html: '<p></p>', options, always: false }, (o) => ({ ...compile('<p></p>', o), files, globs: [{ dir: '/app/posts/', match: '^[^/]*\\.md$' }] }));
+      s.commit();
+      return s.count.compiled;
+    };
+    expect([pages(), listed]).toEqual([4, 1]);
+    expect([pages(), listed]).toEqual([0, 1]);
+    folder.push('/app/posts/p4.md');
+    expect([pages(), listed]).toEqual([4, 1]);
+  });
   test('the audit finds a page that is not what was kept', async () => {
     const s = site('audited'), dir = join(s.root, 'node_modules/.cache/sinter/pages'), { deserialize, serialize } = await import('node:v8');
     await run(s, true);

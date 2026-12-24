@@ -123,7 +123,7 @@ export class PageStore {
   private readonly tracks = new Map<string, ListTrack>();
   private readonly shared = new Map<string, string>();
   private readonly fileDigests = new Map<string, string | null>();
-  private readonly globDigests = new Map<string, string>();
+  private readonly globs = new Map<string, { files: ReadonlySet<string>; digest: string }>();
   private readonly texts = new Map<string, string>();
   private readonly lists = new WeakMap<object, string>();
   private readonly mentions = new Map<string, Mentions>();
@@ -161,13 +161,16 @@ export class PageStore {
     if (d === undefined) { try { d = sha(this.host.readFile(f)); } catch { d = null; } this.fileDigests.set(f, d); }
     return d;
   }
-  private glob(g: { dir: string; match: string }): { files: Set<string>; digest: string } {
-    const k = `${g.dir}\0${g.match}`, top = g.dir.replace(/\/$/, '') + '/', re = new RegExp(g.match);
+  /** a glob's files and their digest, listed once a build: every page of a template asks */
+  private glob(g: { dir: string; match: string }): { files: ReadonlySet<string>; digest: string } {
+    const k = `${g.dir}\0${g.match}`, had = this.globs.get(k);
+    if (had) return had;
+    const top = g.dir.replace(/\/$/, '') + '/', re = new RegExp(g.match);
     let files: string[] = [];
     try { files = this.host.listFiles(g.dir).filter((f) => f.startsWith(top) && re.test(f.slice(top.length))).sort(); } catch { /* no folder: an empty list */ }
-    let d = this.globDigests.get(k);
-    if (d === undefined) this.globDigests.set(k, (d = digest(files.map((f) => [f, this.file(f)]))));
-    return { files: new Set(files), digest: d };
+    const made = { files: new Set(files), digest: digest(files.map((f) => [f, this.file(f)])) };
+    this.globs.set(k, made);
+    return made;
   }
 
   /** the digest of what a page is compiled with, apart from what it reads by name; throws for an option that cannot be compared */

@@ -57,6 +57,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   for: about 0.3 seconds less for 1,000 Markdown posts.
 - The worker threads of a large build run your helpers themselves instead of waiting for the build's thread: about 9% less for 1,000
   Markdown posts ([builds of many pages](docs/configuration.md#builds-of-many-pages)).
+- With `incremental: true`, the first build of a large folder of posts no longer lists the folder again for each page: 24 seconds
+  instead of 43 for 3,000 Markdown posts ([incremental builds](docs/incremental-builds.md)).
 
 ## 0.25.0 (2026-12-22)
 
