@@ -156,9 +156,10 @@ text `#` and `hashOf(result)` instead of the result. Calls from before `serve` r
 ### Builds of many pages
 
 A build of 300 pages or more compiles them in worker threads, one less than the machine has cores and at most 8. The files are
-the same. Your helpers, content module and plugins still run on the build's own thread. Each thread keeps a copy of the
-collections its pages read, so a build with a lot of content takes more memory. The environment variable `SN_THREADS` sets the
-number of threads whatever the number of pages, and `SN_THREADS=0` compiles on the build's thread.
+the same. Each thread runs your helpers module for itself, so what the module does when it loads happens once per thread. Your
+content module and plugins still run on the build's own thread. Each thread keeps a copy of the collections its pages read, so
+a build with a lot of content takes more memory. The environment variable `SN_THREADS` sets the number of threads whatever the
+number of pages, and `SN_THREADS=0` compiles on the build's thread.
 
 ## The config module
 
