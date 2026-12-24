@@ -15,7 +15,8 @@ class NotPlain {}
 /** what the pages of a build share, on this thread */
 const tables = () => ({ templates: new Map(), definitions: new Map(), units: new Map(), componentCache: new Map(), globCache: new Map() }) as Pick<CompileOptions, 'templates' | 'definitions' | 'units' | 'componentCache' | 'globCache'>;
 let build = -1, shared = tables();
-const files = new Map<string, string>(), sheets = new Map<string, string>();
+/** the files read, those there are not (with the error reading one gave), and the components' stylesheets */
+const files = new Map<string, string>(), missing = new Map<string, unknown>(), sheets = new Map<string, string>();
 const tracks = new Map<number, NonNullable<CompileOptions['track']>>();
 /** the values given by their number, and the helpers */
 const kept = new Map<number, unknown>();
@@ -89,7 +90,13 @@ function optionsOf(j: Job, seen: { log: Done['log']; read: Set<string>; names: S
   // (files do not change during a build: read once here, and the build told of each a page reads)
   const once = (m: Map<string, string>, f: (k: string) => string) => (k: string) => { let v = m.get(k); if (v === undefined) m.set(k, (v = f(k))); return v; };
   const readFile = o.readFile;
-  o.readFile = (f) => { const v = files.get(f); if (v !== undefined) { seen.read.add(f); return v; } const text = readFile(f); files.set(f, text); return text; };
+  o.readFile = (f) => {
+    const v = files.get(f);
+    if (v !== undefined) { seen.read.add(f); return v; }
+    // (one that is not there is looked for by every page too: a component's folder, each extension of its script)
+    if (missing.has(f)) { seen.read.add(f); throw missing.get(f); }
+    try { const text = readFile(f); files.set(f, text); return text; } catch (e) { missing.set(f, e); throw e; }
+  };
   if (o.componentCss) o.componentCss = once(sheets, o.componentCss);
   if (o.images) o.images = { ...o.images, info: ask('images:info') as never, url: ask('images:url') as never };
   if (j.helpers === null) o.helperValues = null;
@@ -114,7 +121,7 @@ parentPort!.on('message', async (j: Job | { load: HelpersCode | null }) => {
   if ('load' in j) { own = j.load && runHelpers(j.load).catch(() => null); ownHelpers = null; return; }
   if (own) { ownHelpers = await own; own = null; }
   page = j.page;
-  if (j.build !== build) { build = j.build; shared = tables(); files.clear(); sheets.clear(); tracks.clear(); }
+  if (j.build !== build) { build = j.build; shared = tables(); files.clear(); missing.clear(); sheets.clear(); tracks.clear(); }
   try {
     const seen = { log: [] as Done['log'], read: new Set<string>(), names: new Set<string>() }, o = optionsOf(j, seen), out = compile(j.html, o);
     const later = o.prefetchLater ? { described: describedPrefetch(out), other: moduleWith(out, o.prefetch ? null : OTHER_PREFETCH) } : null;
