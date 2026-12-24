@@ -809,7 +809,7 @@ export function signedOut(cx: Compiler, name: string): boolean {
  * There the page's own request is the only one, as it was the one used. A browser that knows none of these (an older
  * Chromium) loads the data with the page's own request too. test/vite/preload-once.test.ts checks all three engines.
  */
-export const PRELOAD_MEDIA = '(prefers-reduced-transparency:no-preference) and (device-posture:continuous),(-moz-device-pixel-ratio)';
+export const PRELOAD_MEDIA = '(device-posture) and (prefers-reduced-transparency:no-preference),(-moz-device-pixel-ratio)';
 
 /**
  * `<link rel="preload" as="fetch">` for the resources whose URL is fixed at build time. A link cannot

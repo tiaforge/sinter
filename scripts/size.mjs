@@ -223,8 +223,10 @@ const entries = {
 // Raised on 2026-12-22, when a page with nothing early but preloaded data got a draw (one `async` file with the requests in
 // it, no head script: first paint level, the status shown ~465 to ~407 ms at 4x CPU / 1.6 Mbps): the multilingual status
 // page to 12.125 KB (12,305 B)
+// Raised on 2026-12-24, when a preload of data got a `media` that leaves out WebKit, which showed such data stale or asked for
+// it twice (PRELOAD_MEDIA in src/compiler/bindings.ts): the multilingual status page's HTML to 0.9375 KB (928 B, from 867)
 const BUDGET = {
-  'multilingual de/status': 12.125 * 1024, 'multilingual de/status, html': 0.875 * 1024,
+  'multilingual de/status': 12.125 * 1024, 'multilingual de/status, html': 0.9375 * 1024,
   minimal: 8.375 * 1024, 'minimal, swaps': 10.625 * 1024, 'realworld article': 64.5 * 1024,
   'minimal, link': 9 * 1024, 'minimal, token': 9.75 * 1024, 'minimal, token, early': 1.875 * 1024, 'realworld early, shared': 2.9375 * 1024,
 };
