@@ -1,10 +1,12 @@
 // A build's page compiled in a worker thread (compile-pool.ts, which says what crosses): `compile()` over the options as
 // this thread has them. The functions among them ask the build's thread, and this one waits for each answer.
 import { parentPort, receiveMessageOnPort, workerData, type MessagePort } from 'node:worker_threads';
-import { OTHER_PREFETCH, type Answer, type Done, type Entry, type Job, type Ref, type Said } from './compile-pool.js';
+import { helperOf, OTHER_PREFETCH, type Answer, type Done, type Entry, type Job, type Ref, type Said } from './compile-pool.js';
 import { compile, describedPrefetch, moduleWith } from './compiler/index.js';
 import { deepFreeze } from './compiler/plain-data.js';
 import type { CompileOptions } from './compiler/types.js';
+import { hashOf } from './fold-cross.js';
+import { runHelpers, type HelpersCode } from './helpers-code.js';
 
 const { port, lock } = workerData as { port: MessagePort; lock: Int32Array };
 /** what a helper gives here that is no plain data there: no plain data either */
@@ -57,6 +59,13 @@ function helpers(names: string[]): Record<string, unknown> {
   return out;
 }
 
+/**
+ * This thread's own instance of the helpers module, run from the code the build's instance was: a helper's result is then
+ * used where it is made, not copied here. Null: there is none (yet), and the helpers are asked for. What an instance
+ * keeps between calls cannot show: a helper whose results depend on it fails the build's cross-check (fold-cross.ts).
+ */
+let own: Promise<Record<string, unknown> | null> | null = null, ownHelpers: Record<string, unknown> | null = null;
+
 const valueOf = (r: Ref) => { if ('v' in r) kept.set(r.id, r.v); return kept.get(r.id); };
 const entryAt = ([list, at]: Entry) => (kept.get(list) as unknown[])[at];
 
@@ -85,7 +94,10 @@ function optionsOf(j: Job, seen: { log: Done['log']; read: Set<string>; names: S
   if (o.images) o.images = { ...o.images, info: ask('images:info') as never, url: ask('images:url') as never };
   if (j.helpers === null) o.helperValues = null;
   else if (j.helpers) {
-    if (j.helpers.names) kept.set(j.helpers.id, helpers(j.helpers.names));
+    if (j.helpers.names) {
+      const mine = ownHelpers;
+      kept.set(j.helpers.id, mine && j.helpers.names.every((k) => typeof helperOf(mine, k) === 'function') ? mine : helpers(j.helpers.names));
+    }
     o.helperValues = kept.get(j.helpers.id) as Record<string, unknown>;
   }
   if (j.track !== undefined) {
@@ -93,11 +105,14 @@ function optionsOf(j: Job, seen: { log: Done['log']; read: Set<string>; names: S
     if (!t) tracks.set(j.track, (t = { read: new Set() }));
     o.track = t;
   }
-  if (j.log) o.foldLog = (...a) => seen.log.push(a);
+  // (the build keeps a hash of each result: made here, so the result itself does not cross)
+  if (j.log) o.foldLog = (key, args, result, id) => seen.log.push([key, args, `#${hashOf(result)}`, id]);
   return o;
 }
 
-parentPort!.on('message', (j: Job) => {
+parentPort!.on('message', async (j: Job | { load: HelpersCode | null }) => {
+  if ('load' in j) { own = j.load && runHelpers(j.load).catch(() => null); ownHelpers = null; return; }
+  if (own) { ownHelpers = await own; own = null; }
   page = j.page;
   if (j.build !== build) { build = j.build; shared = tables(); files.clear(); sheets.clear(); tracks.clear(); }
   try {

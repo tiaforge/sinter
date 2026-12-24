@@ -2721,7 +2721,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         }
       }
       const threads = isClient(this) ? threadsFor(entries().length) : 0;
-      if (threads && !options.compiler) pool ??= new CompilePool(threads, ownCompile);
+      if (threads && !options.compiler) {
+        pool ??= new CompilePool(threads, ownCompile);
+        // (`SN_OWN_HELPERS=0`: their pages' helpers are called on this thread)
+        pool.ownHelpers(((process.env as Switches).SN_OWN_HELPERS !== '0' && helpersNow?.code) || null);
+      }
       pagesDone = new Promise((ok) => { pagesReady = ok; });
       if (!helperFiles.size || !entries().length) pagesReady();
       appEarly = p.early;

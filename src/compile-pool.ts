@@ -10,6 +10,7 @@ import type { compile as Compile, describedPrefetch, moduleWith, SourceMap } fro
 import { frozenPlain, plainData } from './compiler/plain-data.js';
 import type { Switches } from './compiler/proc.js';
 import type { CompileOptions, CompileResult } from './compiler/types.js';
+import type { HelpersCode } from './helpers-code.js';
 import { threadOf } from './own-worker.js';
 
 /** a value sent before (`id`), or now (`v` too) */
@@ -97,8 +98,16 @@ export class CompilePool {
 
   constructor(private readonly size: number, private readonly own: typeof Compile) {}
 
+  /** what the threads run their own helpers from; null: they ask for each call */
+  private helpers: HelpersCode | null = null;
+
   /** another build: what its pages share is made anew */
   fresh(): void { this.build++; }
+  /** the helpers of the pages from now on (`HelpersCode`): each thread runs an instance of its own */
+  ownHelpers(helpers: HelpersCode | null): void {
+    this.helpers = helpers;
+    for (const t of this.threads) t.worker.postMessage({ load: helpers });
+  }
 
   /** `compile(html, options)`, in a worker; `read`: told each file the page read that was not asked for again */
   compile(html: string, options: CompileOptions, read?: (file: string) => void): Promise<CompileResult> {
@@ -159,6 +168,7 @@ export class CompilePool {
     worker.on('error', gone);
     worker.on('exit', gone);
     worker.unref();
+    if (this.helpers) worker.postMessage({ load: this.helpers });
     this.threads.push(t);
     this.idle.push(t);
   }

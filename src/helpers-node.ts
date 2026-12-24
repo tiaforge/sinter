@@ -12,6 +12,7 @@ import type { HelperManifest } from './compiler/types.js';
 import type { Diagnostic } from './compiler/diagnostics.js';
 import { FoldCache, foldVerdicts, setAppAliases, type FoldVerdict } from './fold-check.js';
 import { helperWrites, writePlace } from './helper-writes.js';
+import { moduleKey, type HelpersCode } from './helpers-code.js';
 
 /** set while sinter loads a helpers module through a Vite server of its own: that server's sinter plugin does nothing */
 const LOADING = Symbol.for('sinter.helpers.loading');
@@ -32,6 +33,8 @@ export interface NodeHelpers {
   fold: Map<string, FoldVerdict>;
   /** per helper, per parameter, where its module writes into it (helper-writes.ts): SN214 for a call over page data */
   writes: Map<string, Array<{ what: string; place: string } | null>>;
+  /** what a worker thread runs an instance of its own from (helpers-code.ts); none in dev */
+  code?: HelpersCode;
   /** the app's files the static check read (the helpers module and what it reaches): a change in one reloads */
   files: string[];
 }
@@ -70,8 +73,9 @@ export async function loadHelpers(o: LoadOptions): Promise<NodeHelpers> {
   // the app's aliases apply to the static check too, as they do to the module
   const aliasesOf = (alias: unknown) => cache.setAliases((alias as Array<{ find: string | RegExp; replacement: string }>).filter((a) => typeof a.replacement === 'string'));
   try {
-    const module = await importModule(o, o.helpersFile, aliasesOf);
-    return { module, error: null, ...check() };
+    const code: HelpersCode | undefined = o.fresh ? undefined : { file: o.helpersFile, builtins: [], modules: [] };
+    const module = await importModule(o, o.helpersFile, aliasesOf, code);
+    return { module, error: null, ...(code?.modules.length ? { code } : {}), ...check() };
   } catch (e) {
     return { module: null, error: (e as Error)?.message ?? String(e), ...check() };
   }
@@ -80,9 +84,9 @@ export async function loadHelpers(o: LoadOptions): Promise<NodeHelpers> {
 /**
  * A module of the app, imported in Node through Vite with the app's own config: by the dev server's SSR environment
  * when there is one, else by a short-lived module runner in which sinter's own plugin stays inert (the helpers
- * module, the content module). Throws what the import threw.
+ * module, the content module). Throws what the import threw. `code`: takes down what the runner ran.
  */
-export async function importModule(o: Omit<LoadOptions, 'helpersFile' | 'manifest' | 'cache'>, file: string, aliases?: (alias: unknown) => void): Promise<Record<string, unknown>> {
+export async function importModule(o: Omit<LoadOptions, 'helpersFile' | 'manifest' | 'cache'>, file: string, aliases?: (alias: unknown) => void, code?: HelpersCode): Promise<Record<string, unknown>> {
   const server = o.fresh ? null : o.server ?? null;
   if (server) {
     aliases?.(server.config.resolve.alias);
@@ -108,6 +112,15 @@ export async function importModule(o: Omit<LoadOptions, 'helpersFile' | 'manifes
     setAppAliases(o.root, config.resolve.alias);
     const e = createRunnableDevEnvironment('ssr', config, { runnerOptions: { hmr: { logger: false } }, hot: false });
     env = e;
+    if (code) {
+      code.builtins = (e.config.resolve as { builtins?: unknown[] }).builtins ?? [];
+      const fetch = e.fetchModule.bind(e);
+      e.fetchModule = async (url, importer, options) => {
+        const r = await fetch(url, importer, options);
+        if (!('cache' in r)) code.modules.push([moduleKey(url, importer), r]);
+        return r;
+      };
+    }
     // Vite's CSS plugin sets itself up at the client's start in a dev server, which there is none of here: a
     // module that imports a stylesheet (a component's, a library's) loads as in the app, its CSS an empty module
     css = config.plugins.find((p) => p.name === 'vite:css') ?? null;
