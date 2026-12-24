@@ -117,9 +117,11 @@ for (const name of browsers) {
   });
   page.on('console', (m) => {
     // WebKit refuses Speculation Rules prefetches over http; the 404 page is the one the last step loads.
+    // The files of the pages a page links to are requested ahead (src/swap-run.ts), and WebKit names those of the pages not
+    // opened a few seconds after a load. The page's own data (`/api/`) must not be among them: test/vite/preload-once.test.ts
     // (headed browsers also ask for /favicon.ico, which this app has not)
     // (the other origin's scripts the steps block, or whose integrity does not match: the browser reports them, as on a load)
-    if (/Prefetch request denied/.test(m.text()) || m.text().includes(elsewhere) || (m.location().url ?? '').startsWith(elsewhere) || ['/nope/', '/favicon.ico'].includes(new URL(m.location().url || base).pathname)) return;
+    if (/Prefetch request denied|The resource \S+\/assets\/\S+ was preloaded using link preload but not used/.test(m.text()) || m.text().includes(elsewhere) || (m.location().url ?? '').startsWith(elsewhere) || ['/nope/', '/favicon.ico'].includes(new URL(m.location().url || base).pathname)) return;
     if (['error', 'warning'].includes(m.type())) errors.push(m.text());
   });
   const steps = [];
