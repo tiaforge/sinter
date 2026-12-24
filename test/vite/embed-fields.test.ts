@@ -77,7 +77,7 @@ test('the built pages embed what their code reads: nothing for the entry, the re
     expect(html(f)).not.toContain('data-sn-for');
   }
   const mod = readdirSync(join(out, 'assets/blog')).find((f) => /^post-1-.*\.js$/.test(f))!;
-  expect(readFileSync(join(out, 'assets/blog', mod), 'utf8')).toMatch(/"\/api\/comments" \+ \$hq\(\[\["post", \(*"post-1"\)*\]\]\)/);
+  expect(readFileSync(join(out, 'assets/blog', mod), 'utf8')).toContain('"/api/comments?post=post-1"');
   expect(json('pruned.html')).toEqual([{ body: long, author: { links: author.links } }]);
   for (const f of ['spread.html', 'keys.html', 'state.html', 'body.html']) expect(json(f), f).toEqual([data]);
   expect(json('computed.html')).toEqual([{ author }]);

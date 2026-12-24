@@ -62,6 +62,9 @@ The runtime reads only the `data-sn` ids the build assigned, and checks them at 
   clobbering gadgets.
 - Configuration comes only from `configure()` in JavaScript, never from the DOM, so injected markup
   cannot change request scope, headers or schemes.
+- One script of a build reads its own tag: a [script that pages share](first-paint.md#one-file-for-pages-alike) takes the
+  end of a request's URL from `data-sn-lit`. The start is in the script, the origin always and the path as far as the
+  pages agree, so an injected `<script>` tag for such a file cannot send a request, or an API's token, to another origin.
 
 ## Requests and origins
 

@@ -48,7 +48,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 test('the build: the early file and the page module carry the same tables, for the styles the page uses', () => {
   const html = readFileSync(join(out, 'index.html'), 'utf8');
-  const early = readFileSync(join(out, /src="\/(assets\/index-head-[\w-]+\.js)"/.exec(html)![1]!), 'utf8');
+  const early = readFileSync(join(out, /src="\/(assets\/(?:index|pages)-head-[\w-]+\.js)"/.exec(html)![1]!), 'utf8');
   const module = readFileSync(join(out, /src="\/(assets\/index-[\w-]+\.js)" async/.exec(html)![1]!), 'utf8');
   for (const code of [early, module]) {
     expect(code).toContain('Dezember');

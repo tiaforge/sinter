@@ -28,7 +28,7 @@ async function site(name: string, pages: Record<string, string>, earlyModule?: s
   for (const [n, html] of Object.entries(pages)) writeFileSync(join(root, `${n}.html`), html);
   await build({ root, logLevel: 'silent', resolve: { alias }, plugins: [sinter()], build: { outDir: out, emptyOutDir: true, rollupOptions: { input: Object.fromEntries(Object.keys(pages).map((n) => [n, join(root, `${n}.html`)])) } } });
   const files = readdirSync(join(out, 'assets')), read = (f: string) => readFileSync(join(out, 'assets', f), 'utf8');
-  return { shared: read(files.find((f) => /^sinter-head-/.test(f))!), own: Object.fromEntries(Object.keys(pages).map((n) => [n, read(files.find((f) => new RegExp(`^${n}-head-`).test(f))!)])) };
+  return { shared: read(files.find((f) => /^sinter-head-/.test(f))!), own: Object.fromEntries(Object.keys(pages).map((n) => [n, read(/\/assets\/((?!sinter-)[\w-]+-head-[\w-]+\.js)/.exec(readFileSync(join(out, n, 'index.html'), 'utf8'))![1]!)])) };
 }
 // the reader walks a resource's `select` path, the guard refuses `__proto__`: each names what only it does
 const reader = (code: string) => /\.select\b/.test(code), guard = (code: string) => code.includes('__proto__') && code.includes('is not allowed');

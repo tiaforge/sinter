@@ -53,8 +53,23 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - A build of 300 pages or more compiles them in worker threads, several at once: 1,000 Markdown posts build in about 12 seconds
   instead of 16 on four cores, with the same files ([builds of many pages](docs/configuration.md#builds-of-many-pages)).
 - Vite's HTML step is no longer given the body of a page that has nothing for it there: a second less for 1,000 Markdown posts.
+- Pages whose head, request or draw scripts are the same, or differ only in the end of a request's URL, load one shared file. On a
+  [page per entry](docs/static-pages.md#a-page-per-entry) with a live resource (a blog's comments) the next post now loads
+  0.5 kB of new JavaScript instead of 3.2 kB (gzip), and 1,000 posts are 1,000 files instead of 4,000
+  ([one file for pages alike](docs/first-paint.md#one-file-for-pages-alike)).
+- A resource's URL that takes only values known at build time (`/api/comments?post={post.slug}` on a page per entry) is written
+  into the page, which preloads it. Such a page needs no blocking head script.
+- A page's build no longer reads all its stylesheets' selectors again: 300 posts with a 180 kB stylesheet build in 3 seconds
+  instead of 4.5.
+- A site of a few pages with a large component, such as sinter-markdown's `md-doc`, builds up to 0.1 seconds faster: helper
+  modules are parsed once, and a component's shared form is made only when a second page needs it.
+- With a `type` on a folder of files, a page per entry checks the entries once a build, not once a page: 1,000 Markdown posts
+  build about 0.5 seconds faster.
 - A build reads and parses a folder of posts once, not again after the configuration, and leaves out bundler hooks it has no use
   for: about 0.3 seconds less for 1,000 Markdown posts.
+- With `incremental`, a folder of posts is listed once a build, not for every page, and a build that finds nearly all pages unchanged
+  starts no worker threads: at 3,000 posts the first build takes 11 seconds instead of 50, and one after an edit 3 instead of 9.
+- Vite no longer lists all of a large site's pages again for each of them: 27.5 seconds instead of 35 for 10,000 posts.
 - The worker threads of a large build run your helpers themselves instead of waiting for the build's thread: about 9% less for 1,000
   Markdown posts ([builds of many pages](docs/configuration.md#builds-of-many-pages)).
 

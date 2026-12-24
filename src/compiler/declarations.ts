@@ -14,7 +14,7 @@ import type { Paginate, ResourceDef, UrlTemplate, EventDef } from '../ir.js';
 import { STORE_FNS, type LoopEntry } from './expr.js';
 import * as parse5 from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
-import type { CompileOptions } from './types.js';
+import type { CompileOptions, GlobList } from './types.js';
 import { deepFreeze } from './plain-data.js';
 import { normalize } from './file-paths.js';
 import type { Compiler, Ctx } from './compile.js';
@@ -593,7 +593,7 @@ function fileResource(cx: Compiler, el: P5Element, name: string, scope: number) 
     if (text == null) report(cx, el, 'src', 'SN332', outside ? `\`${src.trim()}\` is a link to a file outside the project root (\`${relOf(path)}\`): a \`file:\` source reads the project's own files` : `\`${src.trim()}\`: no such file in the project (\`${relOf(path)}\`)`, at);
     return text;
   };
-  let value: unknown = null, list = false;
+  let value: unknown = null, list = false, shared: GlobList | null = null;
   if ('error' in where) { if (where.error) report(cx, el, 'src', 'SN332', where.error, at); }
   else if (!where.glob) {
     const text = read(where.path);
@@ -645,9 +645,11 @@ function fileResource(cx: Compiler, el: P5Element, name: string, scope: number) 
       kept = { value: deepFreeze(order ? sortList(entries, order, lang) : entries), files, said };
       cx.opts.globCache?.set(cacheKey, kept);
     }
-    for (const f of kept.files) cx.files.add(f);
+    // (a build has them from the glob, `globs`: every page of a template listing them grew with the square of the entries)
+    if (!cx.opts.globCache) for (const f of kept.files) cx.files.add(f);
     for (const x of kept.said) report(cx, el, x.attr, x.code, x.message, x.at);
     value = kept.value;
+    shared = kept;
   }
   const isMd = !('error' in where) && !where.glob && /\.(md|markdown)$/i.test(where.path);
   // drafts: an entry whose named field is `true` is left out of a build, and kept in dev (as written, by command)
@@ -678,9 +680,10 @@ function fileResource(cx: Compiler, el: P5Element, name: string, scope: number) 
     const bodied = list ? !/\.json\b/i.test(src) : isMd;
     const adds = [list ? FILE_ENTRY : null, bodied ? '{ body: string }' : null].filter(Boolean).join(' & ') || null;
     // with `type`, each file's own value must fit it: written into the check at that file (a body as `""`: its text is no type)
-    const values: Array<{ file: string; json: string }> = [];
+    let values: Array<{ file: string; json: string }> = [];
     const blank = (v: unknown) => (bodied && v && typeof v === 'object' && !Array.isArray(v) && 'body' in v ? { ...v, body: '' } : v);
-    if (type && list) for (const e of value as Array<Record<string, unknown>>) values.push({ file: `${top}${String(e.path)}`, json: JSON.stringify(blank(e)) });
+    // (a glob's: written once a build, as the list is)
+    if (type && shared) values = shared.values ??= (value as Array<Record<string, unknown>>).map((e) => ({ file: `${top}${String(e.path)}`, json: JSON.stringify(blank(e)) }));
     else if (type && !('error' in where) && !list && value !== null && typeof value === 'object') {
       const picked = select ? select.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | null)?.[k], value) : value;
       if (picked !== undefined) values.push({ file: where.path, json: JSON.stringify(blank(picked)) });
