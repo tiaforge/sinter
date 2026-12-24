@@ -2,7 +2,7 @@
 // A page per entry with a live resource (`<html data-sn-for>`, docs/first-paint.md#one-file-for-pages-alike): the
 // entry's request is known at build time, so the HTML preloads it and names it for the draw (`data-sn-lit`), and every
 // entry's page has the one draw file. Checked on the built files and in the browsers: each page shows its own entry's data
-// before its page module runs, requested once (twice in WebKit, as every preloaded request).
+// before its page module runs, requested once.
 import { createServer as http } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,6 +11,7 @@ import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 import { engines } from '../browser.js';
+import { PRELOAD_MEDIA } from '../../src/compiler/bindings.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -60,7 +61,7 @@ test('the build: one script for all entries, which preload their requests and na
   NAMES.forEach((_, i) => {
     const page = html(out, i);
     expect(drawOf(page)).toEqual({ file: draw, lit: [urlOf(i).slice('/api/comments?post='.length)] });
-    expect(page).toContain(`<link rel="preload" as="fetch" crossorigin="" href="${urlOf(i).replace(/&/g, '&amp;')}">`);
+    expect(page).toContain(`<link rel="preload" as="fetch" crossorigin="" href="${urlOf(i).replace(/&/g, '&amp;')}" media="${PRELOAD_MEDIA}">`);
   });
   // each source built on its own: a file per entry, its request in it
   expect(scripts(off).length).toBe(3);
@@ -102,9 +103,8 @@ for (const { name, type, executablePath } of await engines()) test(`in ${name}: 
       go();
       await tab.waitForLoadState('networkidle');
       expect(await tab.locator('li').evaluateAll((l) => l.map((x) => [x.id, x.textContent]))).toEqual([['drawn', `on ${n}`]]);
-      // once, but in WebKit, which takes no `<link rel="preload" as="fetch">` for a fetch and asks again
       // (as a browser writes the URL: `'` as `%27`)
-      expect((name === 'webkit' ? [...new Set(asked)] : asked).map((u) => new URL(u, 'http://x').href)).toEqual([new URL(urlOf(i), 'http://x').href]);
+      expect(asked.map((u) => new URL(u, 'http://x').href)).toEqual([new URL(urlOf(i), 'http://x').href]);
     }
     expect(errors).toEqual([]);
   } finally { await browser.close(); server.close(); }

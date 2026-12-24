@@ -11,6 +11,7 @@ import { compile } from '../../src/compiler/index.js';
 import { mockRequests, render } from '../../src/testing/index.js';
 import type { EarlyIR } from '../../src/ir.js';
 import { apiProject, SPEC } from '../apis.test.js';
+import { PRELOAD_MEDIA } from '../../src/compiler/bindings.js';
 
 const doc = parse(SPEC);
 const sent: Request[] = [];
@@ -111,8 +112,8 @@ describe('the build: preloads, the early file, embedding', () => {
   const link = (html: string) => /<link rel="preload" as="fetch"[^>]*>/.exec(html)?.[0] ?? null;
 
   test('a preload link: crossorigin, use-credentials for credentials: include, none for static headers', () => {
-    expect(link(build({}, PAGE).html)).toBe('<link rel="preload" as="fetch" crossorigin="" href="https://api.example.com/v1/contacts">');
-    expect(link(build({ credentials: 'include' }, PAGE).html)).toBe('<link rel="preload" as="fetch" crossorigin="use-credentials" href="https://api.example.com/v1/contacts">');
+    expect(link(build({}, PAGE).html)).toBe(`<link rel="preload" as="fetch" crossorigin="" href="https://api.example.com/v1/contacts" media="${PRELOAD_MEDIA}">`);
+    expect(link(build({ credentials: 'include' }, PAGE).html)).toBe(`<link rel="preload" as="fetch" crossorigin="use-credentials" href="https://api.example.com/v1/contacts" media="${PRELOAD_MEDIA}">`);
     expect(link(build({ headers: { 'X-Api': '2' } }, PAGE).html)).toBeNull();
   });
 

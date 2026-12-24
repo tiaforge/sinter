@@ -34,6 +34,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- Safari no longer shows old data from an API on another origin (`sinter({ origins })`) after a reload or `refresh()`, and no longer
+  requests preloaded data of the page's own origin twice: data is not preloaded there
+  ([requests start early](docs/first-paint.md#requests-start-early)).
 - An upload no longer fails after 30 seconds. A `FormData` body has no time limit
   ([uploads](docs/actions.md#uploads)).
 - `$event` in `data-sn-then` and `data-sn-catch` is the event that started the action, as documented. It was always `null`.

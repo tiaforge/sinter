@@ -127,10 +127,8 @@ test('in every engine: the draw renders the data before the page module; the pag
         expect(await tab.textContent('#h'), engine.name).toBe('2');
         // the page module asks for what nothing asked for early (`notes`), and for nothing the head did
         expect(late, engine.name).toEqual(['/api/notes']);
-        // each once; WebKit takes no `<link rel="preload" as="fetch">` for a fetch, so it asks for the preloaded
-        // `tags` again, as it does for the page module's request without the draw
-        expect([...new Set(asked)].sort(), engine.name).toEqual(['/api/items', '/api/notes', '/api/tags']);
-        if (engine.name !== 'webkit') expect(asked.length, engine.name).toBe(3);
+        // each once, the preloaded `tags` too
+        expect([...asked].sort(), engine.name).toEqual(['/api/items', '/api/notes', '/api/tags']);
         hold = 0;
         served = false;
         late.length = 0;
