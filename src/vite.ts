@@ -434,6 +434,8 @@ function vendorModule(lazy: readonly string[]): (id: string) => boolean {
   };
 }
 
+/** inputs so many that listing their names for each takes a time worth saving (V8 lists up to about 1,000 fast) */
+const MANY_INPUTS = 1000;
 /** builds: a virtual module that exports what draws take from packages (`p0`, `p1`…), an entry so that its exports keep their names */
 const DRAW_PKG = '\0/@sinter/draw-packages-';
 /** build: a page's bundled script: as the page alone has it, and the one it shares with other pages of its shape (early-opaque.ts) */
@@ -1183,6 +1185,13 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   let translations: Points['translations'] = new Map();
   /** `<html data-sn-for>`: the build's inputs, each template page replaced by a page per entry (`pageInputs()`), or null */
   let pageInputs: string[] | null = null;
+  /**
+   * Vite lists the names of all inputs again for each page (`vite:build-html`, 8.3.5), to know a URL that is one of them:
+   * 9 seconds at 10,000 pages. While it reads the pages it is shown the app's own names, a template's for all of its
+   * entries: Rolldown has the inputs by then. The full list is back at `buildEnd`, for other plugins. Null: not done, or over
+   */
+  let allInputs: { of: { input?: unknown }; input: unknown } | null = null;
+  const inputsBack = () => { if (allInputs) allInputs.of.input = allInputs.input; allInputs = null; };
   /** the build's input as the app wrote it, before `localePrefix` turns it into one input per page and language */
   let sourceInput: unknown = undefined;
   const sourceDescribed = new Map<string, string[]>();
@@ -2726,6 +2735,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // (`SN_OWN_HELPERS=0`: their pages' helpers are called on this thread)
         pool.ownHelpers(((process.env as Switches).SN_OWN_HELPERS !== '0' && helpersNow?.code) || null);
       }
+      const inputs = (resolved!.build as { rolldownOptions?: { input?: unknown } }).rolldownOptions;
+      if (isClient(this) && pageInputs && pageInputs.length > MANY_INPUTS && inputs) { allInputs = { of: inputs, input: inputs.input }; inputs.input = sourceInput; }
       pagesDone = new Promise((ok) => { pagesReady = ok; });
       if (!helperFiles.size || !entries().length) pagesReady();
       appEarly = p.early;
@@ -3223,6 +3234,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     },
 
     async buildEnd(error) {
+      if (isClient(this)) inputsBack();
       if (!error && !dev && drawPkgs.source.size) chunkDrawPkgs(this as unknown as DrawPkgCtx);
       // a `static` pattern that matches no page: a renamed page would drop out of the check unnoticed
       const missing = !error && !dev && Array.isArray(options.static) ? staticPages(root, options.static).unmatched([...seen].map((f) => virtual.get(f)?.source ?? f)) : [];

@@ -37,7 +37,8 @@ test('a first pass\'s unit is made for the second page that asks for it, and eve
   const units = new Map<string, unknown>();
   const made = () => UNIT_STATS.made, rounds: unknown[] = [], n: number[] = [];
   for (let round = 0; round < 3; round++) { const was = made(); rounds.push(build('live', PAGES.live!, units)); n.push(made() - was); }
-  expect(n).toEqual([0, 1, 0]);
+  // (an audit compiles each page more than once)
+  if (!process.env.SN_LINK_AUDIT && !process.env.SN_ONE_PASS_AUDIT) expect(n).toEqual([0, 1, 0]);
   expect(rounds[1]).toEqual(rounds[0]);
   expect(rounds[2]).toEqual(rounds[0]);
   // (one whose first pass is its output too: compiled again, its unit made or not)

@@ -123,7 +123,8 @@ export class PageStore {
   private readonly tracks = new Map<string, ListTrack>();
   private readonly shared = new Map<string, string>();
   private readonly fileDigests = new Map<string, string | null>();
-  private readonly globDigests = new Map<string, string>();
+  /** a glob's files and their digest, once a build: listed for each page, the folder took a time that grew with the square of the entries */
+  private readonly globs = new Map<string, { files: Set<string>; digest: string }>();
   private readonly texts = new Map<string, string>();
   private readonly lists = new WeakMap<object, string>();
   private readonly mentions = new Map<string, Mentions>();
@@ -162,12 +163,14 @@ export class PageStore {
     return d;
   }
   private glob(g: { dir: string; match: string }): { files: Set<string>; digest: string } {
-    const k = `${g.dir}\0${g.match}`, top = g.dir.replace(/\/$/, '') + '/', re = new RegExp(g.match);
+    const k = `${g.dir}\0${g.match}`, known = this.globs.get(k);
+    if (known) return known;
+    const top = g.dir.replace(/\/$/, '') + '/', re = new RegExp(g.match);
     let files: string[] = [];
     try { files = this.host.listFiles(g.dir).filter((f) => f.startsWith(top) && re.test(f.slice(top.length))).sort(); } catch { /* no folder: an empty list */ }
-    let d = this.globDigests.get(k);
-    if (d === undefined) this.globDigests.set(k, (d = digest(files.map((f) => [f, this.file(f)]))));
-    return { files: new Set(files), digest: d };
+    const found = { files: new Set(files), digest: digest(files.map((f) => [f, this.file(f)])) };
+    this.globs.set(k, found);
+    return found;
   }
 
   /** the digest of what a page is compiled with, apart from what it reads by name; throws for an option that cannot be compared */

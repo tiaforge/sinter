@@ -8,6 +8,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { build, createLogger, type Plugin } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { compile, type CompileOptions } from '../../src/compiler/index.js';
+import { PageStore } from '../../src/incremental.js';
 import sinter, { type SinterOptions } from '../../src/vite.js';
 
 const src = resolve(__dirname, '../../src');
@@ -380,6 +381,31 @@ describe('how it is built', () => {
     s.options = own;
     expect((await same(s)).kept).toBe(0);
   }, 60_000);
+
+  test('a folder many pages read is listed once a build', () => {
+    const files = ['/app/posts/a.md', '/app/posts/b.md', '/app/posts/c.txt'], listed: string[] = [];
+    const store = () => new PageStore({
+      dir: join(tmp, 'listed-once'), root: '/app', epoch: () => 'e', imageInfo: () => null, refused: (why) => { throw new Error(why); },
+      readFile: (f) => f, listFiles: (d) => { listed.push(d); return files; },
+    });
+    const go = (s: PageStore) => Array.from({ length: 5 }, (_, i) => s.compile(
+      { rel: `p${i}.html`, source: '/app/p.html', locale: undefined, html: '<p>', options: { file: `/app/p${i}.html` } as CompileOptions, always: false },
+      () => ({ html: `<p>${i}`, files: [], globs: [{ dir: '/app/posts', match: '^[^/]*\\.md$' }], diagnostics: [], static: true }) as never));
+    const first = store();
+    go(first);
+    first.commit();
+    expect([listed.splice(0), first.count]).toEqual([['/app/posts'], { kept: 0, compiled: 5 }]);
+    const next = store();
+    expect(go(next).map((o) => o.html)).toEqual(Array.from({ length: 5 }, (_, i) => `<p>${i}`));
+    expect([listed.splice(0), next.count]).toEqual([['/app/posts'], { kept: 5, compiled: 0 }]);
+    // (a file the glob does not have changes nothing, one it has does)
+    files.push('/app/posts/d.txt');
+    const third = store(); go(third);
+    expect(third.count.kept).toBe(5);
+    files.push('/app/posts/d.md');
+    const fourth = store(); go(fourth);
+    expect(fourth.count.kept).toBe(0);
+  });
 
   test('the audit finds a page that is not what was kept', async () => {
     const s = site('audited'), dir = join(s.root, 'node_modules/.cache/sinter/pages'), { deserialize, serialize } = await import('node:v8');

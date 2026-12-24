@@ -67,6 +67,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   build about 0.5 seconds faster.
 - A build reads and parses a folder of posts once, not again after the configuration, and leaves out bundler hooks it has no use
   for: about 0.3 seconds less for 1,000 Markdown posts.
+- With `incremental`, a folder of posts is listed once a build, not for every page, and a build that finds nearly all pages unchanged
+  starts no worker threads: at 3,000 posts the first build takes 11 seconds instead of 50, and one after an edit 3 instead of 9.
+- Vite no longer lists all of a large site's pages again for each of them: 27.5 seconds instead of 35 for 10,000 posts.
 - The worker threads of a large build run your helpers themselves instead of waiting for the build's thread: about 9% less for 1,000
   Markdown posts ([builds of many pages](docs/configuration.md#builds-of-many-pages)).
 
