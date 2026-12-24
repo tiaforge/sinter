@@ -11,6 +11,7 @@ import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
+import { PRELOAD_MEDIA } from '../../src/compiler/bindings.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?(.+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -74,7 +75,7 @@ test('the merged head is what the build sees: the layout\'s script and styleshee
   expect(html).not.toMatch(/site-layout|seo-tags|<slot|data-sn-props/);
   const head = /<head>([\s\S]*)<\/head>/.exec(html)![1]!;
   expect(head).toMatch(/<title data-sn="\d+">Blog<\/title>/);
-  expect(head).toContain('<link rel="preload" as="fetch" crossorigin="" href="/api/post">');
+  expect(head).toContain(`<link rel="preload" as="fetch" crossorigin="" href="/api/post" media="${PRELOAD_MEDIA}">`);
   // the layout's module script, bundled with the page module or on its own, and its stylesheet, hashed
   expect(head).not.toContain('main.ts');
   expect(head).not.toContain('site.css');

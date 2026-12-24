@@ -11,6 +11,7 @@ import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import sinter from '../../src/vite.js';
 import { chromium } from '../browser.js';
+import { PRELOAD_MEDIA } from '../../src/compiler/bindings.js';
 
 const src = resolve(__dirname, '../../src');
 const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?([\w-]+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
@@ -66,7 +67,7 @@ afterAll(() => { api.close(); rmSync(dir, { recursive: true, force: true }); });
 
 test('a listed origin is preloaded and requested early; early="off" and an unlisted origin are not', () => {
   const html = readFileSync(join(out, 'index.html'), 'utf8');
-  expect(html).toContain(`<link rel="preload" as="fetch" crossorigin="" href="${apiOrigin}/tags">`);
+  expect(html).toContain(`<link rel="preload" as="fetch" crossorigin="" href="${apiOrigin}/tags" media="${PRELOAD_MEDIA}">`);
   expect(html).not.toContain(`href="${apiOrigin}/me"`);
   expect(html).not.toContain('other.example/x"');
   // the page's request script, before the scripts that render

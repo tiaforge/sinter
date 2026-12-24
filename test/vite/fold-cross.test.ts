@@ -11,7 +11,9 @@ import { join, resolve } from 'node:path';
 import { build, type AliasOptions } from 'vite';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import sinter from '../../src/vite.js';
-import { crossCheck, crossMessage, hashOf } from '../../src/fold-cross.js';
+import { crossCheck, crossMessage, hashOf, type FoldCall } from '../../src/fold-cross.js';
+import { crossWorkers } from '../../src/fold-late.js';
+import { loadHelpers } from '../../src/helpers-node.js';
 import { resultKey } from '../../src/compiler/evaluation.js';
 
 const src = resolve(__dirname, '../../src');
@@ -165,6 +167,44 @@ test('crossCheck: the pages in reverse order, in a module instance of its own; a
   expect(chain).toEqual([]);
 });
 
+describe('the check\'s workers (`crossWorkers`)', () => {
+  const names = ['up', 'nth'];
+  /** a project's helpers as the build has them, and calls of so many pages with the results of a build that ran them in order */
+  async function made(pages: number) {
+    const root = join(tmp, `workers-${n++}`), helpersFile = join(root, 'src/h.js');
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(join(root, 'src/kept.js'), 'let calls = 0;\nexport const next = () => ++calls;\n');
+    writeFileSync(helpersFile, "import { next } from './kept.js';\nexport const up = (s) => s.toUpperCase();\nexport const nth = () => next();\n");
+    const h = await loadHelpers({ root, helpersFile, manifest: { module: '/src/h.js', names, namespaces: {} }, configFile: false });
+    expect(h.error).toBe(null);
+    const calls = (helper: (i: number) => Omit<FoldCall, 'id'>): Array<[string, FoldCall[]]> => Array.from({ length: pages }, (_, i) => [`p${i}.html`, [{ ...helper(i), id: 0 }]]);
+    const up = calls((i) => ({ key: 'up', args: [{ v: `a${i}` }], hash: hashOf(resultKey(`A${i}`)) })), nth = calls((i) => ({ key: 'nth', args: [], hash: hashOf(resultKey(i + 1)) }));
+    return { job: { root, helpersFile, configFile: false as const }, code: h.code!, up, nth };
+  }
+  const bad = (a: Awaited<ReturnType<ReturnType<typeof crossWorkers>['run']>>) => { if ('error' in a) throw new Error(a.error); return a.bad.map((b) => [b.page, b.got]); };
+
+  test('one copy: the code the build ran, or loaded through Vite where that does not run, the same answers', async () => {
+    const { job, code, up, nth } = await made(3), broken = { ...code, modules: [] };
+    for (const c of [code, broken, undefined]) {
+      const w = { ...job, ...(c ? { code: c } : {}) };
+      expect(bad(await crossWorkers(w, false).run(up))).toEqual([]);
+      expect(bad(await crossWorkers(w, false).run(nth))).toEqual([['p2.html', '1'], ['p0.html', '3']]);
+    }
+  }, 120_000);
+
+  test('a large site compiled in threads: two copies, every page checked once, the differences in one copy\'s order', async () => {
+    const { job, code, up, nth } = await made(300), w = { ...job, code };
+    expect(bad(await crossWorkers(w, true).run(up))).toEqual([]);
+    const wrong = up.map(([page, calls], i): [string, FoldCall[]] => [page, i % 3 ? calls : [{ ...calls[0]!, hash: hashOf(resultKey('B')) }]]);
+    const found = bad(await crossWorkers(w, true).run(wrong));
+    expect(found).toEqual(Array.from({ length: 100 }, (_, i) => [`p${297 - 3 * i}.html`, `"A${297 - 3 * i}"`]));
+    expect(bad(await crossWorkers(w, false).run(wrong))).toEqual(found);
+    // state kept between calls: each copy counts its own 150 pages, from the last
+    const state = new Map(bad(await crossWorkers(w, true).run(nth)) as Array<[string, string]>);
+    expect([state.get('p299.html'), state.get('p298.html'), state.get('p1.html'), state.get('p0.html')]).toEqual(['1', '1', '150', '150']);
+    expect(state.size).toBeGreaterThan(290);
+  }, 120_000);
+});
 
 describe('the check beside Vite\'s HTML step (`SN_CROSS_LATE=1`) against the check at `buildEnd`', () => {
   afterAll(() => { delete process.env.SN_CROSS_LATE; delete process.env.SN_CROSS_LOG; });

@@ -142,9 +142,8 @@ for (const [first, part, then] of [['/api/events', events, '/api/tasks'], ['/api
         expect(await tab.evaluate(() => [...document.querySelectorAll('section, p')].every((x) => (x as any).drawn)), engine.name).toBe(true);
         // (`near`'s own request, once the page module runs)
         await expect.poll(() => asked.includes('/api/near'), { timeout: 3000, message: engine.name }).toBe(true);
-        // each once; WebKit takes no `<link rel="preload" as="fetch">` for a fetch, so it asks for the preloaded ones again
-        expect([...new Set(asked)].sort(), engine.name).toEqual(['/api/events', '/api/near', '/api/tasks']);
-        if (engine.name !== 'webkit') expect(asked.length, engine.name).toBe(3);
+        // each once
+        expect([...asked].sort(), engine.name).toEqual(['/api/events', '/api/near', '/api/tasks']);
         gates['/api/near']!.open();
         await tab.waitForFunction(() => document.querySelectorAll('.event').length === 4);
         expect(await seen(tab), engine.name).toEqual([all[0], 'tue, event Trip, task Call, =2', all[2]]);
@@ -237,8 +236,7 @@ test('in every engine: preloaded data alone is drawn before the page module, whi
       gates.page!.open();
       await tab.waitForFunction(() => (globalThis as any)[Symbol.for('sinter.prefetched')]?.m === 1);
       expect(await tab.evaluate(() => [...document.querySelectorAll('.event')].map((x) => `${x.textContent} ${(x as any).drawn}`)), engine.name).toEqual(['Standup! true', 'Lunch! true']);
-      // (WebKit takes no preload for a fetch)
-      if (engine.name !== 'webkit') expect(asked, engine.name).toEqual(['/api/events']);
+      expect(asked, engine.name).toEqual(['/api/events']);
       expect(errors, engine.name).toEqual([]);
     } finally { await browser.close(); }
   }

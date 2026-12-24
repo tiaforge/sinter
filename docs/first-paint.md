@@ -352,7 +352,9 @@ Without embedded data, a resource's request still leaves before the page script 
 - **Preload.** A resource with a literal same-origin `src`, no `when` and not `for`, `call` or
   embedded gets `<link rel="preload" as="fetch" crossorigin>` in the head. The request starts while
   the head is parsed. A paginated resource is preloaded at its first page. A `src` that takes only values known at
-  build time counts as literal (`/api/comments?post={post.slug}` on a page per entry).
+  build time counts as literal (`/api/comments?post={post.slug}` on a page per entry). Safari does not
+  preload data: the link's `media` keeps it from that, since WebKit would show a preload's response again on every later
+  load of the tab, `Cache-Control: no-store` or not. The page's scripts request it there.
 - **Early request.** A resource whose URL reads only things the early script knows (state without
   data, persisted values, `$now`, `$url`, helpers) is requested as soon as the early script runs,
   if its `when` holds. A resource with a `for` that they read is the empty list it is when the page script starts

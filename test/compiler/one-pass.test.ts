@@ -143,3 +143,13 @@ describe('second passes that parse and expand the page again, counted by reason'
     expect(r.kept).toBe(r.n);
   });
 });
+
+test('each entry has a copy of its own of the kept expansion: the entries again, in another order, are the same', () => {
+  const html = template('<x-card data-sn-with="{ t: d.title }"><x-doc data-sn-with="{ doc: d.doc }"></x-doc></x-card><x-count></x-count><p data-sn-state="{ k: 1 }" data-sn-text="d.slug + k"></p>');
+  const o = options(), list = compile(html, o).pages!.entries, templates = new Map();
+  const r = routes(() => [...list, ...[...list].reverse(), ...list].map((e) => text(compile(html, { ...o, page: e, templates }))));
+  expect(r.kept).toBe(3 * list.length);
+  const first = r.result.slice(0, list.length);
+  expect(new Set(first).size).toBe(list.length);
+  expect(r.result.slice(list.length)).toEqual([...[...first].reverse(), ...first]);
+});

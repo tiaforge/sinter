@@ -3,6 +3,7 @@
 import { expect, test } from 'vitest';
 import { compileParts } from '../../src/compiler/passes.js';
 import { compile, type CompileOptions } from '../../src/compiler/index.js';
+import { PRELOAD_MEDIA } from '../../src/compiler/bindings.js';
 
 const page = (body: string, head = '') => `<!doctype html><html><head>${head}</head><body data-sn-state="{ here: '/a/', at: $now }">${body}</body></html>`;
 
@@ -163,7 +164,7 @@ test('early requests: resources whose URL reads only what is known early (state,
   // state's initial values make false (`closed`: the early script would not send it; `detail`'s also reads the URL)
   expect(ir.res.map((r: { src: string[] }) => r.src[0])).toEqual(['/api/days?start=', '/api/x/']);
   // `user` is fixed at build time: a preload link in the head, first, and not requested again by the early file
-  expect(html).toMatch(/<head><link rel="preload" as="fetch" crossorigin="" href="\/api\/user"><script/);
+  expect(html).toMatch(/<head><link rel="preload" as="fetch" crossorigin="" href="\/api\/user" media="[^"]*"><script/);
   expect(html.match(/rel="preload"/g)).toHaveLength(1);
   expect(ir.res[0]).toMatchObject({ src: ['/api/days?start=', expect.any(Number), '&q=', expect.any(Number)], when: expect.any(Number), scope: 1 });
   // the fields a request reads, the clock and the URL included (no binding shows them early)
@@ -200,7 +201,7 @@ test('early requests, paginated: the first page, with the query parameters the p
     ['/api/pages?box=', { p: '1', n: '20' }],
     ['/api/more?box=', { limit: '5', direction: 'first' }],
   ]);
-  expect(html).toContain('<link rel="preload" as="fetch" crossorigin="" href="/api/lit?a=1&amp;limit=10&amp;direction=first">');
+  expect(html).toContain(`<link rel="preload" as="fetch" crossorigin="" href="/api/lit?a=1&amp;limit=10&amp;direction=first" media="${PRELOAD_MEDIA}">`);
   expect(html.match(/rel="preload"/g)).toHaveLength(2);
   // the parameters are added as the runtime adds them; only a page with such a request imports that
   expect(early).toContain("import { start, $hq, $rq, sp, withParams, requests } from '@tiaforge-ui/sinter/runtime/early';");

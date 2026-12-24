@@ -2,6 +2,7 @@
 // requested with low priority; its preload link says so too.
 import { expect, test } from 'vitest';
 import { compileParts, type CompileOptions } from '../../src/compiler/index.js';
+import { PRELOAD_MEDIA } from '../../src/compiler/bindings.js';
 
 const opts = (early = true): CompileOptions => ({ file: '/app/index.html', root: '/app', dev: false, readFile: () => '', moduleSrc: '/page.js', helpers: { module: null, names: [], namespaces: {} }, ...(early ? { prerender: true, early: { module: null } } : {}) });
 const page = (body: string) => `<!doctype html><html><head></head><body data-sn-state="{ sel: null, open: false }">${body}</body></html>`;
@@ -57,8 +58,8 @@ test('the preload link of a low-priority resource carries fetchpriority="low", t
     <p data-sn-text="user.name"></p>
     <dialog><p data-sn-text="tags.length + detail.x + emb.y"></p></dialog>`);
   const head = out.html.slice(0, out.html.indexOf('<body'));
-  expect(head).toContain('<link rel="preload" as="fetch" crossorigin="" href="/api/user">');
-  expect(head).toContain('<link rel="preload" as="fetch" crossorigin="" href="/api/tags" fetchpriority="low">');
+  expect(head).toContain(`<link rel="preload" as="fetch" crossorigin="" href="/api/user" media="${PRELOAD_MEDIA}">`);
+  expect(head).toContain(`<link rel="preload" as="fetch" crossorigin="" href="/api/tags" fetchpriority="low" media="${PRELOAD_MEDIA}">`);
   expect(out.early!.ir.res).toEqual([expect.objectContaining({ src: ['/api/d/', 0], lo: 1 })]);
 });
 

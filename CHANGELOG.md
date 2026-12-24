@@ -34,6 +34,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- Safari no longer shows old data from an API on another origin (`sinter({ origins })`) after a reload or `refresh()`, and no longer
+  requests preloaded data of the page's own origin twice: data is not preloaded there
+  ([requests start early](docs/first-paint.md#requests-start-early)).
 - An upload no longer fails after 30 seconds. A `FormData` body has no time limit
   ([uploads](docs/actions.md#uploads)).
 - `$event` in `data-sn-then` and `data-sn-catch` is the event that started the action, as documented. It was always `null`.
@@ -74,6 +77,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   Markdown posts ([builds of many pages](docs/configuration.md#builds-of-many-pages)).
 - The worker threads of a large build ask once, not once a page, for files that are not there: about 14% less for a site of 300 pages
   built from shared components ([builds of many pages](docs/configuration.md#builds-of-many-pages)).
+- A [page per entry](docs/static-pages.md#a-page-per-entry) copies its template's compiled state faster, and a large build no longer
+  waits at its end for the check of helper calls: about 8% less for 1,000 Markdown posts.
 
 ## 0.25.0 (2026-12-22)
 

@@ -800,6 +800,18 @@ export function signedOut(cx: Compiler, name: string): boolean {
 }
 
 /**
+ * The browsers that preload data: Chromium (both of its features, neither of which WebKit has) and Firefox. WebKit
+ * (26.6, and WebKitGTK 2.52) must not:
+ * - a response its preload brought stays in its memory cache, whatever `Cache-Control` says, and is the answer to every
+ *   later request for the URL in that tab: after a reload, and to `refresh()`. So an API of another origin showed old data.
+ * - to a URL of the page's own origin the link's request has an `Origin` header and `fetch()`'s has none: not the same
+ *   request for WebKit, so the page asked twice.
+ * There the page's own request is the only one, as it was the one used. A browser that knows none of these (an older
+ * Chromium) loads the data with the page's own request too. test/vite/preload-once.test.ts checks all three engines.
+ */
+export const PRELOAD_MEDIA = '(device-posture) and (prefers-reduced-transparency:no-preference),(-moz-device-pixel-ratio)';
+
+/**
  * `<link rel="preload" as="fetch">` for the resources whose URL is fixed at build time. A link cannot
  * carry headers, so a resource of an API with static headers (or `credentials: 'omit'`) has none, and
  * the early file's request is its first; `credentials: 'include'` is `crossorigin="use-credentials"`.
@@ -808,7 +820,7 @@ export function preloadLinks(cx: Compiler): string[] {
   const ok = cx.resources.filter((r) => preloaded(cx, r));
   const include = (r: ResourceDef) => cx.apiOfResource.get(r.name)?.credentials === 'include';
   const esc = (v: string) => v.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
-  const link = (cross: string) => ({ url, lo }: { url: string; lo: boolean }) => `<link rel="preload" as="fetch" ${cross} href="${esc(url)}"${lo ? ' fetchpriority="low"' : ''}>`;
+  const link = (cross: string) => ({ url, lo }: { url: string; lo: boolean }) => `<link rel="preload" as="fetch" ${cross} href="${esc(url)}"${lo ? ' fetchpriority="low"' : ''} media="${PRELOAD_MEDIA}">`;
   return [...preloads(ok.filter((r) => !include(r))).map(link('crossorigin')), ...preloads(ok.filter(include)).map(link('crossorigin="use-credentials"'))];
 }
 

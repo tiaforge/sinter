@@ -38,6 +38,8 @@ export interface Job {
   /** the number of `track`, the same for each entry of a template */
   track: number | undefined;
 }
+/** a build that starts: its number, and the files it has read */
+export interface Given { build: number; files: Array<[string, string]> }
 /** an entry of a collection: the list's number and its place */
 export type Entry = [list: number, at: number];
 export interface Done {
@@ -106,8 +108,21 @@ export class CompilePool {
   /** what the threads run their own helpers from; null: they ask for each call */
   private helpers: HelpersCode | null = null;
 
-  /** another build: what its pages share is made anew */
-  fresh(): void { this.build++; }
+  /** the files the build has read, for the threads (`begin`) */
+  private files: Array<[string, string]> = [];
+
+  /**
+   * A build that will ask for so many pages: what its pages share is made anew, and the threads start now, not at its
+   * first page, so that they load the compiler while this thread still reads the project. `files`: those the build has
+   * read, which a thread then need not ask for one by one (a folder of posts, read by every thread).
+   */
+  begin(pages: number, files: Array<[string, string]>): void {
+    this.build++;
+    this.files = files;
+    for (const t of this.threads) t.worker.postMessage(this.given());
+    if (pages > this.few) while (this.threads.length < Math.min(this.size, pages)) this.start();
+  }
+  private given(): Given { return { build: this.build, files: this.files }; }
   /** the helpers of the pages from now on (`HelpersCode`): each thread runs an instance of its own */
   ownHelpers(helpers: HelpersCode | null): void {
     this.helpers = helpers;
@@ -186,6 +201,7 @@ export class CompilePool {
     worker.on('error', gone);
     worker.on('exit', gone);
     worker.unref();
+    worker.postMessage(this.given());
     if (this.helpers) worker.postMessage({ load: this.helpers });
     this.threads.push(t);
     this.idle.push(t);

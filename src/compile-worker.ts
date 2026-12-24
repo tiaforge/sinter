@@ -1,7 +1,7 @@
 // A build's page compiled in a worker thread (compile-pool.ts, which says what crosses): `compile()` over the options as
 // this thread has them. The functions among them ask the build's thread, and this one waits for each answer.
 import { parentPort, receiveMessageOnPort, workerData, type MessagePort } from 'node:worker_threads';
-import { helperOf, OTHER_PREFETCH, type Answer, type Done, type Entry, type Job, type Ref, type Said } from './compile-pool.js';
+import { helperOf, OTHER_PREFETCH, type Answer, type Done, type Entry, type Given, type Job, type Ref, type Said } from './compile-pool.js';
 import { compile, describedPrefetch, moduleWith } from './compiler/index.js';
 import { deepFreeze } from './compiler/plain-data.js';
 import type { CompileOptions } from './compiler/types.js';
@@ -117,11 +117,18 @@ function optionsOf(j: Job, seen: { log: Done['log']; read: Set<string>; names: S
   return o;
 }
 
-parentPort!.on('message', async (j: Job | { load: HelpersCode | null }) => {
+/** what a build's pages share is made anew with each build */
+function begin(n: number): void {
+  if (n === build) return;
+  build = n; shared = tables(); files.clear(); missing.clear(); sheets.clear(); tracks.clear();
+}
+
+parentPort!.on('message', async (j: Job | Given | { load: HelpersCode | null }) => {
+  if ('files' in j) { begin(j.build); for (const [f, text] of j.files) files.set(f, text); return; }
   if ('load' in j) { own = j.load && runHelpers(j.load).catch(() => null); ownHelpers = null; return; }
   if (own) { ownHelpers = await own; own = null; }
   page = j.page;
-  if (j.build !== build) { build = j.build; shared = tables(); files.clear(); missing.clear(); sheets.clear(); tracks.clear(); }
+  begin(j.build);
   try {
     const seen = { log: [] as Done['log'], read: new Set<string>(), names: new Set<string>() }, o = optionsOf(j, seen), out = compile(j.html, o);
     const later = o.prefetchLater ? { described: describedPrefetch(out), other: moduleWith(out, o.prefetch ? null : OTHER_PREFETCH) } : null;

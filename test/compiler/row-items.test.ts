@@ -4,7 +4,7 @@
 // an object reached twice).
 import { describe, expect, test } from 'vitest';
 import { compile, type CompileOptions } from '../../src/compiler/index.js';
-import { frozenData, plainData } from '../../src/compiler/plain-data.js';
+import { DEEP_FROZEN, frozenData, frozenPlain, frozenTree, plainData } from '../../src/compiler/plain-data.js';
 
 const frozenEverywhere = (v: unknown): boolean => !v || typeof v !== 'object' || (Object.isFrozen(v) && Object.values(v).every(frozenEverywhere));
 
@@ -74,6 +74,61 @@ describe('plainData with the heights of frozen data', () => {
     const cyc: Record<string, unknown> = { n: 1 };
     cyc.self = cyc;
     for (const v of [{ d: new Date(0) }, [() => 1], cyc, { m: new Map() }, [Symbol('s')]]) expect(plainData(v, heights)).toBe(plainData(v));
+  });
+});
+
+describe('frozenTree: a frozen tree checked in one loop', () => {
+  /** the recursive walk's answer: what holds an object twice is not taken by the loop, and it comes to that before `v`'s parts */
+  const walked = (v: object) => { const two = Object.freeze({}); return frozenPlain(Object.freeze([v, two, two])); };
+  /** a value and its twin, the same by structure, of frozen and other things, by the numbers `next` gives */
+  const twins = (next: (n: number) => number) => {
+    const odd: Array<() => unknown> = [
+      () => Object.freeze(new Date(0)), () => Object.freeze(new Map()), () => () => 1, () => Symbol('s'), () => 10n, () => ({ open: 1 }), () => [1],
+      () => Object.freeze([1, , 3]), () => Object.freeze(Object.assign([1], { more: 1 })), () => Object.freeze(Object.create(null)), () => Object.freeze({ get a() { return 1; } }),
+      () => Object.freeze({ [Symbol('k')]: 1 }), () => Object.freeze(Object.defineProperty({}, 'hidden', { value: 1 })), () => Object.freeze(new (class A { x = 1; })()),
+    ];
+    const plain: unknown[] = ['', 'text', 0, -0, 1.5, true, null, undefined, NaN];
+    const make = (depth: number): [unknown, unknown] => {
+      if (next(40) === 0) { const f = odd[next(odd.length)]!; return [f(), f()]; }
+      if (depth === 0 || next(3) === 0) { const x = plain[next(plain.length)]; return [x, x]; }
+      const parts = Array.from({ length: next(4) }, () => make(depth - 1));
+      if (next(2)) return [Object.freeze(parts.map((x) => x[0])), Object.freeze(parts.map((x) => x[1]))];
+      const of = (i: 0 | 1) => Object.freeze(Object.fromEntries(parts.map((x, k) => [`k${k}`, x[i]])));
+      return [of(0), of(1)];
+    };
+    return make(6);
+  };
+  const objects = (v: unknown): object[] => (v && typeof v === 'object' ? [v, ...Object.values(v).flatMap(objects)] : []);
+
+  test('says what the recursive walk says, and marks the same heights', () => {
+    let seed = 7, yes = 0, no = 0;
+    const next = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    for (let i = 0; i < 4000; i++) {
+      const [a, b] = twins(next);
+      if (!a || typeof a !== 'object') continue;
+      const tree = frozenTree(a), old = walked(b as object);
+      expect(tree, JSON.stringify([i, tree, old])).toBe(old);
+      if (tree) { yes++; expect(objects(a).map((x) => DEEP_FROZEN.get(x))).toEqual(objects(b).map((x) => DEEP_FROZEN.get(x))); } else no++;
+    }
+    expect([yes > 500, no > 200]).toEqual([true, true]);
+  });
+
+  test('an object reached twice and a cycle are the recursive walk\'s to judge; nothing is marked', () => {
+    const two = Object.freeze({ x: 1 }), twice = Object.freeze({ a: two, b: two }), cyc: Record<string, unknown> = { n: 1 };
+    cyc.self = cyc;
+    Object.freeze(cyc);
+    for (const v of [twice, cyc]) { expect(frozenTree(v)).toBe(null); expect(DEEP_FROZEN.has(v)).toBe(false); }
+    expect(DEEP_FROZEN.has(two)).toBe(false);
+    expect([frozenPlain(twice), frozenPlain(cyc)]).toEqual([true, false]);
+  });
+
+  test('a tree deeper than the stack', () => {
+    let t: object = Object.freeze({});
+    for (let i = 0; i < 50_000; i++) t = Object.freeze({ a: t });
+    expect(frozenTree(t)).toBe(true);
+    expect(DEEP_FROZEN.get(t)).toBe(50_000);
+    // (past the bound of what is embedded)
+    expect(plainData(t)).toBe(false);
   });
 });
 

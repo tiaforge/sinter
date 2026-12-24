@@ -79,11 +79,11 @@ export function compilerFields(html: string, options: CompileOptions): Array<[st
  * objects the copy has. Shared: the options, the parsed component files (`SHARED`), functions, and objects frozen at
  * every depth (build-time data). A value of a class the copy does not know refuses it: the reason, for the log.
  */
-function copyState(from: Compiler, opts: CompileOptions, roots: object[], listed?: WeakEntries): { c: Compiler; roots: object[]; entries: WeakEntries } | { refused: string } {
+function copyState(from: Compiler, opts: CompileOptions, roots: object[]): { c: Compiler; roots: object[]; entries: WeakEntries } | { refused: string } {
   const memo = new Map<object, object>(), order: object[] = [];
   let refused: string | null = null, field = '';
   optionsReach(from.opts);
-  const keep = (v: object) => v === from.opts || SHARED.has(v) || OPTS_REACH.has(v) || DEEP_FROZEN.has(v) || (Object.isFrozen(v) && !Array.isArray(v) && !(v instanceof Map) && !(v instanceof Set));
+  const keep = sharedWith(from.opts);
   const copy = <T>(v: T): T => {
     if (v === null || typeof v !== 'object') return v;
     const o = v as unknown as object;
@@ -139,35 +139,91 @@ function copyState(from: Compiler, opts: CompileOptions, roots: object[], listed
   const marks = nodeMarks();
   for (const m of [...marks, INERT_FILLS] as Weak[]) weak.push({ field: null, a: m, b: m });
   const put = (b: Weak, k: object, v: unknown) => { if (b instanceof WeakMap) b.set(k, v); else b.add(k); };
-  const entries: WeakEntries = [];
-  if (listed) {
-    // a copy of a copy that listed its side tables' entries: those, copied (no lookups of every object in every table)
-    for (const e of listed) {
-      const b = e.field === null ? e.mod! : to[e.field] as Weak, mine: Array<[object, unknown]> = [];
-      for (const [k, v] of e.pairs) { const x = copy(k), y = copy(v); put(b, x, y); mine.push([x, y]); }
-      entries.push({ field: e.field, ...(e.mod ? { mod: e.mod } : {}), pairs: mine });
-    }
-  } else {
-    const lists = weak.map((w) => ({ field: w.field, ...(w.field === null ? { mod: w.b } : {}), pairs: [] as Array<[object, unknown]> }));
-    const entry = (j: number, o: object) => {
-      const w = weak[j]!, x = memo.get(o)!;
-      const y = w.a instanceof WeakMap ? copy(w.a.get(o)) : true;
-      put(w.b, x, y);
-      lists[j]!.pairs.push([x, y]);
-    };
-    // the side tables, for every object copied so far and every one their values reach (the module's marks of nodes,
-    // for nodes only)
-    const looked = weak.flatMap((w, j) => (!(w.field === null && marks.includes(w.a)) ? [j] : []));
-    const ofNodes = weak.flatMap((w, j) => (w.field === null && marks.includes(w.a) ? [j] : []));
-    for (let i = 0; i < order.length; i++) {
-      const o = order[i]!;
-      for (const j of looked) if (weak[j]!.a.has(o)) entry(j, o);
-      if ('nodeName' in o) for (const j of ofNodes) if (weak[j]!.a.has(o)) entry(j, o);
-    }
-    entries.push(...lists.filter((l) => l.pairs.length));
+  const lists = weak.map((w) => ({ field: w.field, ...(w.field === null ? { mod: w.b } : {}), pairs: [] as Array<[object, unknown]> }));
+  const entry = (j: number, o: object) => {
+    const w = weak[j]!, x = memo.get(o)!;
+    const y = w.a instanceof WeakMap ? copy(w.a.get(o)) : true;
+    put(w.b, x, y);
+    lists[j]!.pairs.push([x, y]);
+  };
+  // the side tables, for every object copied so far and every one their values reach (the module's marks of nodes,
+  // for nodes only)
+  const looked = weak.flatMap((w, j) => (!(w.field === null && marks.includes(w.a)) ? [j] : []));
+  const ofNodes = weak.flatMap((w, j) => (w.field === null && marks.includes(w.a) ? [j] : []));
+  for (let i = 0; i < order.length; i++) {
+    const o = order[i]!;
+    for (const j of looked) if (weak[j]!.a.has(o)) entry(j, o);
+    if ('nodeName' in o) for (const j of ofNodes) if (weak[j]!.a.has(o)) entry(j, o);
   }
   if (refused) return { refused };
-  return { c: to as unknown as Compiler, roots: outRoots, entries };
+  return { c: to as unknown as Compiler, roots: outRoots, entries: lists.filter((l) => l.pairs.length) };
+}
+
+/** what a copy of a kept expansion shares with it (`copyState`, `copyPlan`): the options, what they reach, parsed component files, and frozen data */
+const sharedWith = (opts: CompileOptions) => (v: object) => v === opts || SHARED.has(v) || OPTS_REACH.has(v) || DEEP_FROZEN.has(v) || (Object.isFrozen(v) && !Array.isArray(v) && !(v instanceof Map) && !(v instanceof Set));
+
+/** a value in a plan (`copyPlan`): the number of the copied object it is, or -1 and the value every copy shares */
+type Slot = [at: number, v: unknown];
+
+/**
+ * Copies of one kept expansion, one for each entry's second pass: its state is walked once, and each copy is made from
+ * the list of its objects, with nothing looked up (each object cloned as it is, then the places that hold a copied
+ * object filled in). The compiler itself is made by a constructor of its own, field by field: an object given 200
+ * fields by computed names is kept as a hash table by V8, which made every read of a field in a second pass slow.
+ */
+function copyPlan(kept: { c: Compiler; doc: object; entries: WeakEntries }): (opts: CompileOptions) => { c: Compiler; doc: object } {
+  const { c: from, entries } = kept, shared = sharedWith(from.opts);
+  optionsReach(from.opts);
+  const at = new Map<object, number>(), src: object[] = [];
+  const slot = (v: unknown): Slot => {
+    if (v === null || typeof v !== 'object') return [-1, v];
+    let i = at.get(v);
+    if (i === undefined) { i = shared(v) ? -1 : src.push(v) - 1; at.set(v, i); }
+    return [i, i < 0 ? v : undefined];
+  };
+  type Weak = WeakMap<object, unknown> | WeakSet<object>;
+  const state = from as unknown as Record<string, unknown>, names = Object.keys(state);
+  // (a side table is made anew, empty, and given the copy's own entries below)
+  const fields = names.map((k): Slot | 'map' | 'set' => { const v = state[k]; return v instanceof WeakMap ? 'map' : v instanceof WeakSet ? 'set' : k === 'opts' ? [-1, null] : slot(v); });
+  const optsAt = names.indexOf('opts'), doc = slot(kept.doc)[0];
+  const tables = entries.map((e) => ({ field: e.field === null ? -1 : names.indexOf(e.field), mod: e.mod, pairs: e.pairs.map(([k, v]) => [slot(k), slot(v)] as const) }));
+  // every object they reach (`src` grows as it is read): the places in it that hold a copied object
+  const fill: Array<{ keys: Array<string | number>; to: number[] } | { pairs: Array<[Slot, Slot]> } | { items: Slot[] } | null> = [];
+  const refs = (keys: Array<string | number>, get: (k: never) => unknown) => {
+    const out = { keys: [] as Array<string | number>, to: [] as number[] };
+    for (const k of keys) { const [i] = slot(get(k as never)); if (i >= 0) { out.keys.push(k); out.to.push(i); } }
+    return out.keys.length ? out : null;
+  };
+  for (let i = 0; i < src.length; i++) {
+    const o = src[i]!;
+    if (Array.isArray(o)) fill.push(refs([...o.keys()], (k: number) => o[k]));
+    else if (o instanceof Map) fill.push({ pairs: [...o].map(([k, v]) => [slot(k), slot(v)]) });
+    else if (o instanceof Set) fill.push({ items: [...o].map(slot) });
+    else if (o instanceof RegExp) fill.push(null);
+    else fill.push(refs(Object.keys(o), (k: string) => (o as Record<string, unknown>)[k]));
+  }
+  // eslint-disable-next-line no-new-func -- build time only: the compiler's own field names
+  const Copy = new Function('v', names.map((k, i) => `this[${JSON.stringify(k)}] = v[${i}];`).join('\n')) as unknown as new (v: unknown[]) => Compiler;
+  (Copy as unknown as { prototype: object }).prototype = Compiler.prototype;
+  return (opts) => {
+    const out: object[] = src.map((o) => (Array.isArray(o) ? o.slice() : o instanceof Map ? new Map() : o instanceof Set ? new Set() : o instanceof RegExp ? new RegExp(o.source, o.flags)
+      : Object.getPrototypeOf(o) === null ? Object.assign(Object.create(null) as object, o) : { ...o }));
+    const get = (s: Slot) => (s[0] < 0 ? s[1] : out[s[0]]);
+    for (let i = 0; i < out.length; i++) {
+      const f = fill[i]!, o = out[i]!;
+      if (!f) continue;
+      if ('keys' in f) for (let j = 0; j < f.keys.length; j++) (o as Record<string | number, unknown>)[f.keys[j]!] = out[f.to[j]!];
+      else if ('pairs' in f) for (const [k, v] of f.pairs) (o as Map<unknown, unknown>).set(get(k), get(v));
+      else for (const x of f.items) (o as Set<unknown>).add(get(x));
+    }
+    const values = fields.map((f) => (f === 'map' ? new WeakMap() : f === 'set' ? new WeakSet() : get(f)));
+    values[optsAt] = opts;
+    for (const t of tables) {
+      const b = (t.field < 0 ? t.mod! : values[t.field]) as Weak;
+      for (const [k, v] of t.pairs) if (b instanceof WeakMap) b.set(get(k) as object, get(v)); else b.add(get(k) as object);
+    }
+    return { c: new Copy(values), doc: out[doc]! };
+  };
 }
 
 /** the module's marks of nodes a copy of a compiler's state carries over (`copyState`), each keyed by parse5 nodes (and `INERT_FILLS`) */
@@ -207,7 +263,7 @@ type KeptTemplate = { c: Compiler; path: string; checked: boolean; hits: number;
  * entry's second pass copies again and goes on from (`walkExpanded`), instead of parsing and expanding the page again.
  * Or why it is not kept: the reason each entry's second pass is counted under (`SN_PASS_LOG`).
  */
-type KeptExpansion = { c: Compiler; doc: DefaultTreeAdapterMap['document']; entries: WeakEntries } | { refused: string };
+type KeptExpansion = { c: Compiler; doc: DefaultTreeAdapterMap['document']; entries: WeakEntries; copy?: ReturnType<typeof copyPlan> } | { refused: string };
 
 /**
  * A page's paths and its `off` attributes without a walk (redesign-notes/page-walked-once.md): what a build's other
@@ -272,13 +328,11 @@ function secondPass(html: string, opts: CompileOptions, kept: KeptExpansion | un
   const old = () => secondRun(html, opts);
   if (!kept) { passStat(onePassOn() ? 'no kept expansion' : 'off'); return old(); }
   if ('refused' in kept) { passStat(kept.refused); return old(); }
-  const r = copyState(kept.c, opts, [kept.doc], kept.entries);
-  if ('refused' in r) { passStat(r.refused); return old(); }
-  const c = r.c;
+  const { c, doc } = (kept.copy ??= copyPlan(kept))(opts);
   // (a copy is no new compiler: what its constructor takes from the options, the folds, is set here)
   if (opts.folds?.size) c.page.folds = { values: opts.folds, literal: jsLiteral };
   c.forEntry();
-  const out = unitPass(c, () => c.finishPage(c.walkExpanded(r.roots[0] as DefaultTreeAdapterMap['document'])), () => new Compiler(opts).run(html));
+  const out = unitPass(c, () => c.finishPage(c.walkExpanded(doc as DefaultTreeAdapterMap['document'])), () => new Compiler(opts).run(html));
   passStat(null);
   if (proc?.env.SN_ONE_PASS_AUDIT === '1') {
     const spliced = RENDER_STATS.spliced;
