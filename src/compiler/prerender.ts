@@ -8,7 +8,7 @@ import { isSecondPass, unclean } from './hand-off.js';
 import { rowProgram, PURE_NAMES, paintsOf, UNDEFINED, rowFnStat, ROW_PARTS, rowLayout, type RowFns, type RowRec, type RowLayout } from './row-program.js';
 import { rowFnOn, renderOn } from './route-switches.js';
 import { schemesOf, $k } from '../runtime/security.js';
-import { deepFreeze, plainData, jsonKeeps, cloneArg, frozenPlain, pickFields, frozenCopy, DEEP_FROZEN, frozenData } from './plain-data.js';
+import { deepFreeze, plainData, jsonKeeps, cloneArg, frozenPlain, frozenTree, pickFields, frozenCopy, DEEP_FROZEN, frozenData } from './plain-data.js';
 import { failsFirst } from './expr-queries.js';
 import { unitTable, unitFallback, type BuildUnit } from './units.js';
 import { caseCode, NAME_START } from './code-text.js';
@@ -407,6 +407,8 @@ export function helperCalls(cx: Compiler, NOT: Error) {
           if (e === NOT) throw NOT;
           refuse(`threw at build time (${(e as Error)?.message ?? String(e)})`);
         }
+        // (a frozen tree of plain data, a `memo()`'s: walked once, here, and known by its marks from then on)
+        if (v && typeof v === 'object') frozenTree(v);
         if (!plainData(v)) refuse('returned something that is not plain data (JSON values)');
         // run twice here: a second result that differs (a counter, the clock through a path the static check missed)
         // keeps the call in the browser. A build also runs each call again at its end, in a fresh copy of the module

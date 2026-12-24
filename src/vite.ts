@@ -49,7 +49,7 @@ import { LAYERS_SHEET } from './compiler/markup-names.js';
 import { type FoldArg } from './compiler/types.js';
 import { didYouMean, docsUrl } from './compiler/diagnostics.js';
 import { crossCheck, crossMessage, hashOf, type FoldCall } from './fold-cross.js';
-import { crossWorker, type CrossWorker } from './fold-late.js';
+import { crossWorkers, type CrossWorker } from './fold-late.js';
 import { CompilePool, threadsFor } from './compile-pool.js';
 import { BODY_STAND_IN, STEP_STAND_IN, viteStepNeeded, withoutBody } from './html-step.js';
 import { epochOf, PageStore, type Finished, type PageCompile } from './incremental.js';
@@ -2690,7 +2690,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       templates.clear();
       definitions.clear();
       buildUnits.clear();
-      pool?.fresh();
       describedDefinitions.clear();
       sourceKept = null;
       buildProject = null;
@@ -2700,6 +2699,12 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       // last build (or the memo, by the instance) carries over into this one (the project read first, for both)
       nodeHelpers = null;
       const p = buildProject = project0!;
+      // the threads the pages compile in start before the helpers are loaded and the bundler asks for a page (`begin`)
+      const threads = isClient(this) && !options.compiler ? threadsFor(entries().length) : 0;
+      if (threads) {
+        pool ??= new CompilePool(threads, ownCompile);
+        pool.begin(entries().length - (incrementalAudit() ? 0 : left.size), [...buildReads].flatMap(([f, r]) => ('text' in r ? [[f, r.text] as [string, string]] : [])));
+      }
       await helpersReady();
       if (options.compute?.length) computeChecks(this, p);
       // the cross-check's worker, loading its fresh copy of the helpers while the pages compile (a build's own: none
@@ -2711,7 +2716,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       if (isClient(this) && crossLateOn() && helpersNow?.module && p.helpersFile) {
         const c = options.compiler;
         helperThread = c?.compileAsync && c.helperThread && threadsFor(entries().length) ? ++helperThreads : undefined;
-        try { crossLater = crossWorker({ root, helpersFile: p.helpersFile, ...helpersConfig(), ...(helperThread ? { serve: { module: c!.helperThread!, id: helperThread } } : {}) }); } catch { crossLater = null; }
+        try { crossLater = crossWorkers({ root, helpersFile: p.helpersFile, ...(helpersNow.code ? { code: helpersNow.code } : {}), ...helpersConfig(), ...(helperThread ? { serve: { module: c!.helperThread!, id: helperThread } } : {}) }, threadsFor(entries().length) > 0); } catch { crossLater = null; }
       }
       // the modules that declare helpers: one an early binding calls may be shared with the page bundle (shared-build.ts)
       compiled.clear(); decisions.clear(); shared.clear(); unshared.clear(); registered.clear(); specFiles.clear();
@@ -2729,12 +2734,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           helperFiles.add(f);
         }
       }
-      const threads = isClient(this) ? threadsFor(entries().length) : 0;
-      if (threads && !options.compiler) {
-        pool ??= new CompilePool(threads, ownCompile);
-        // (`SN_OWN_HELPERS=0`: their pages' helpers are called on this thread)
-        pool.ownHelpers(((process.env as Switches).SN_OWN_HELPERS !== '0' && helpersNow?.code) || null);
-      }
+      // (`SN_OWN_HELPERS=0`: their pages' helpers are called on this thread)
+      if (threads) pool!.ownHelpers(((process.env as Switches).SN_OWN_HELPERS !== '0' && helpersNow?.code) || null);
       const inputs = (resolved!.build as { rolldownOptions?: { input?: unknown } }).rolldownOptions;
       if (isClient(this) && pageInputs && pageInputs.length > MANY_INPUTS && inputs) { allInputs = { of: inputs, input: inputs.input }; inputs.input = sourceInput; }
       pagesDone = new Promise((ok) => { pagesReady = ok; });

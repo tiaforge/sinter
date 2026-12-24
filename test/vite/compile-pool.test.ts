@@ -220,9 +220,36 @@ describe('one page', () => {
     expect([...told]).toEqual(['/app/src/layouts/x-y.html']);
     expect(p.here).toBe(0);
     // another build looks again
-    p.fresh();
+    p.begin(0, []);
     await p.compile(html, o);
     expect(new Set(asked)).toEqual(files);
+  });
+
+  test('the files a build has read are given to the threads, which do not ask for them; the build is still told', async () => {
+    const p = new CompilePool(2, compile, 3), html = page('<x-y></x-y>'), asked: string[] = [], threads = () => (p as unknown as { threads: unknown[] }).threads.length;
+    pools.push(p);
+    const files: Record<string, string> = { '/app/src/components/x-y.html': '<template><b>x</b></template>' };
+    const o = base({ readFile: (f) => { asked.push(f); if (f in files) return files[f]!; throw new Error(`ENOENT: ${f}`); } });
+    // few pages: no thread is started for them
+    p.begin(3, Object.entries(files));
+    expect(threads()).toBe(0);
+    // many: before the first of them is there
+    p.begin(100, Object.entries(files));
+    expect(threads()).toBe(2);
+    const told = new Set<string>(), all = async () => Promise.all(Array.from({ length: 8 }, () => p.compile(html, o, (f) => { told.add(f); })));
+    for (const out of await all()) expect(out.html).toContain('<b>x</b>');
+    expect(p.here).toBe(0);
+    expect(asked).not.toContain('/app/src/components/x-y.html');
+    expect(told).toContain('/app/src/components/x-y.html');
+    // the next build has read another text
+    files['/app/src/components/x-y.html'] = '<template><b>y</b></template>';
+    p.begin(100, Object.entries(files));
+    for (const out of await all()) expect(out.html).toContain('<b>y</b>');
+    expect([p.here, threads()]).toEqual([0, 2]);
+    // and the one after it none: asked for
+    p.begin(100, []);
+    await all();
+    expect(asked).toContain('/app/src/components/x-y.html');
   });
 
   test('a worker woken before its answer is there waits on', async () => {

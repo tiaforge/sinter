@@ -15,12 +15,14 @@ const PLAIN_DEPTH = 1024;
  */
 export function plainData(v: unknown, heights?: Heights): boolean {
   if (scalarData(v)) return true;
+  // (frozen data's height is known where it was frozen)
+  const at = typeof v === 'object' && heightsOn() ? DEEP_FROZEN.get(v as object) : undefined;
+  if (at !== undefined && at !== UNMEASURED && at <= PLAIN_DEPTH) return true;
   // (the worklist asks this of every level of a tree, each level a part of the one above: what is frozen is measured
   // once, and a walk that cannot tell, past the bound or through a cycle, is this one)
   if (heights) {
-    // (a height known already, as `plainHeight` reads it first: no walk, and no table made for one)
-    const fh = heightsOn() ? DEEP_FROZEN.get(v as object) : undefined;
-    const known = fh !== undefined && fh !== UNMEASURED ? fh : heights.get(v as object);
+    // (one measured already, as `plainHeight` reads it first: no walk, and no table made for one)
+    const known = at !== undefined && at !== UNMEASURED ? at : heights.get(v as object);
     if (known !== undefined && known >= 0 && known <= PLAIN_DEPTH) return true;
     let h = -1; try { h = plainHeight(v as object, 0, heights, new Map()); } catch { /* the walk below */ } if (h >= 0) return true;
   }
@@ -133,6 +135,9 @@ export const cloneArg = (x: unknown): unknown => (x !== null && typeof x === 'ob
  * (`DEEP_FROZEN`), as `deepFreeze` marks its copy, once the whole of it is known to be.
  */
 export function frozenPlain(v: object): boolean {
+  if (DEEP_FROZEN.has(v)) return true;
+  const tree = frozenTree(v);
+  if (tree !== null) return tree;
   // (with each object's height, `DEEP_FROZEN`: -1 is not plain)
   const done = new Map<object, number>(), path = new Set<object>(), all: object[] = [];
   const walk = (x: object): number => {
@@ -169,6 +174,44 @@ export function frozenPlain(v: object): boolean {
   };
   if (walk(v) === -1) return false;
   for (const x of all) DEEP_FROZEN.set(x, done.get(x)!);
+  return true;
+}
+
+/**
+ * `frozenPlain` of a tree, in one loop over its objects (a memoized parse of a document: over a thousand), however deep;
+ * null, with nothing marked, for data that holds an object twice, or one marked without its height: the walk there
+ * tells a cycle.
+ */
+export function frozenTree(v: object): boolean | null {
+  // (each object, the place in `objects` of the one it is in, and its height, side by side; the loop adds to them)
+  const objects: object[] = [v], ins: number[] = [-1], heights: number[] = [0], seen = new Set<object>(objects);
+  for (let i = 0; i < objects.length; i++) {
+    const x = objects[i]!, array = Array.isArray(x);
+    if (!Object.isFrozen(x) || Object.getPrototypeOf(x) !== (array ? Array.prototype : Object.prototype)) return false;
+    const keys = Reflect.ownKeys(x), len = array ? (x as unknown[]).length : keys.length;
+    // (an array's own keys: its indexes, ascending, then `length`, then any other; in another order, a proxy's: the walk)
+    if (array && (keys.length !== len + 1 || keys[len] !== 'length')) return keys.length !== len + 1 ? false : null;
+    for (let j = 0; j < len; j++) {
+      const k = keys[j]!;
+      if (typeof k !== 'string') return false;
+      const d = Object.getOwnPropertyDescriptor(x, k)!;
+      if (!('value' in d) || !d.enumerable) return false;
+      const c = d.value as unknown, t = typeof c;
+      if (t === 'object' && c !== null) {
+        const h = DEEP_FROZEN.get(c as object);
+        if (h === UNMEASURED || seen.has(c as object)) return null;
+        if (h !== undefined) { if (heights[i]! <= h) heights[i] = h + 1; continue; }
+        seen.add(c as object);
+        objects.push(c as object); ins.push(i); heights.push(0);
+      } else if (t === 'function' || t === 'symbol' || t === 'bigint') return false;
+    }
+  }
+  // (each object comes after the one it is in: from the last, a height is known once it is read)
+  for (let i = objects.length - 1; i >= 0; i--) {
+    const h = heights[i]!, up = ins[i]!;
+    if (up >= 0 && heights[up]! <= h) heights[up] = h + 1;
+    DEEP_FROZEN.set(objects[i]!, h);
+  }
   return true;
 }
 
