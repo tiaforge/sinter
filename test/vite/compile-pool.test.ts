@@ -209,6 +209,22 @@ describe('one page', () => {
     expect((await p.compile(html, base())).html).toContain('<p>2</p>');
   });
 
+  test('a file is asked for once a build, one that is not there too, and the build is told each page read it', async () => {
+    const p = pool(), html = page('<x-y></x-y>'), asked: string[] = [];
+    const o = base({ readFile: (f) => { asked.push(f); if (f.endsWith('/components/x-y.html')) return '<template><b>x</b></template>'; throw new Error(`ENOENT: ${f}`); } });
+    const first = await p.compile(html, o), files = new Set(asked), told = new Set<string>();
+    asked.length = 0;
+    expect(await p.compile(html, o, (f) => { told.add(f); })).toEqual(first);
+    expect(asked).toEqual([]);
+    // (the component is compiled already; that no layout has its name is looked up for each page)
+    expect([...told]).toEqual(['/app/src/layouts/x-y.html']);
+    expect(p.here).toBe(0);
+    // another build looks again
+    p.fresh();
+    await p.compile(html, o);
+    expect(new Set(asked)).toEqual(files);
+  });
+
   test('a worker woken before its answer is there waits on', async () => {
     const p = pool(), html = page('<x-y></x-y><p data-sn-text="up(\'a\')"></p>');
     // (as the notice of an earlier answer does when it comes late)
