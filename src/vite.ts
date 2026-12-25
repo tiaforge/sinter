@@ -2357,8 +2357,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   /** a page compiled, with all that the build or the dev server keeps of it, and its HTML as Vite's HTML step takes it */
   const compilePage = async (html: string, file: string, url?: string): Promise<string> => {
     const rel = relOf(file);
-    // dev: the tag goes in with the page; a build adds it after bundling (see the post plugin)
-    const earlySrc = dev ? `${resolved?.base ?? '/'}${EARLY.slice(1)}${rel}.js` : null;
+    // dev: the tag goes in with the page; a build adds it after bundling (see the post plugin). Without the base, as every
+    // script address written here: Vite's own step for the page's HTML, which comes after, puts it in front
+    const earlySrc = dev ? `${EARLY}${rel}.js` : null;
     const css = await pageCssOf(html, file);
     await lateIn(file);
     if (store && images) await images.analyze(store.images(rel));
@@ -2418,11 +2419,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     setModule(moduleSrc, out.module, out.map);
     invalidate(moduleSrc);
     invalidate(`${EARLY}${rel}.js`);
-    const base = resolved?.base ?? '/';
     // dev: the console warns about images shown with too few pixels
-    const imageChecked = dev && images ? out.html.replace('</body>', `<script type="module" src="${base}${PREFIX.slice(1)}img-check.js"></script></body>`) : out.html;
+    const imageChecked = dev && images ? out.html.replace('</body>', `<script type="module" src="${PREFIX}img-check.js"></script></body>`) : out.html;
     // dev, strict: the runtime's warnings go to the terminal and the overlay
-    const checked = dev && strict.on ? imageChecked.replace('</body>', `<script type="module" src="${base}${PREFIX.slice(1)}warn-relay.js"></script></body>`) : imageChecked;
+    const checked = dev && strict.on ? imageChecked.replace('</body>', `<script type="module" src="${PREFIX}warn-relay.js"></script></body>`) : imageChecked;
     // Speculation Rules for links to the app's pages: the browser fetches (or prerenders) the next page
     const samePage = !!out.sameLinks;
     samePage ? sameLinkPages.add(rel) : sameLinkPages.delete(rel);
@@ -2640,7 +2640,9 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         if (helpersNow?.files.includes(file) || file === proj().helpersFile) nodeHelpers = null;
         // a page's resources may have changed: the next-page module is described again
         if (file.endsWith('.html') || watched.has(file)) pagesChanged();
-        if (watched.has(file)) s.ws.send({ type: 'full-reload' });
+        // Vite reloads a changed page by its file's name, and its client compares that with the address: only index.html is
+        // open under its own name (`/visit/` is not `/visit.html`, nor is `/shows/a` from a `data-sn-path`)
+        if (watched.has(file) || (relOf(file) !== 'index.html' && file.endsWith('.html') && sourceEntries().some((f) => relOf(f) === relOf(file)))) s.ws.send({ type: 'full-reload' });
       });
       // the content module, or a file its loaders read: the collections are loaded again, and the pages reload
       if (content || proj().contentFile) for (const f of [proj().contentFile!, ...(content?.files ?? [])]) if (f) s.watcher.add(f);

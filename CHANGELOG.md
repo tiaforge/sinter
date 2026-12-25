@@ -13,6 +13,15 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - Implementation details and benchmark figures go in the commit or the pull request. A speed-up or a size
   change is a Performance bullet with its headline number.
 
+## Unreleased
+
+### Fixed
+
+- The dev server reloads the browser when a page other than `index.html` is saved. `visit.html`, open at `/visit/`, or a page
+  with a `data-sn-path` kept showing the old version until a reload by hand.
+- With a Vite `base` (`base: '/app/'`), the dev server's early script, image check and strict-mode warning relay load.
+  Their addresses had the base twice, and answered 404.
+
 ## 0.26.1 (2026-12-25)
 
 ### Fixed
