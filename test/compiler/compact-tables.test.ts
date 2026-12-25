@@ -4,6 +4,8 @@
 // out of the page module, the rest numbered again; a template's id is its index, so the page module has none.
 import { describe, expect, test } from 'vitest';
 import { compile, type CompileOptions } from '../../src/compiler/index.js';
+import { Compiler } from '../../src/compiler/compile.js';
+import type { EarlyParts } from '../../src/compiler/types.js';
 import { render } from '../../src/testing/index.js';
 
 const INLINES = "{ text: 'x-text', em: 'x-em', strong: 'x-strong' }";
@@ -85,6 +87,23 @@ describe('the page module\'s tables, compacted', () => {
     const drawn = [...out.earlyDraw!.matchAll(/\bch\(t, v, \[([\d, ]+)\]/g)].map((m) => m[1]!);
     expect(drawn.length).toBeGreaterThan(0);
     for (const c of drawn) expect(cases).toContain(c);
+  });
+
+  test('a draw whose templates are not the page\'s stops the build', () => {
+    const page = `<html><head></head><body><sn-resource name="rows" src="/api/rows" type="any"></sn-resource>
+      <template data-sn-if="rows.length"><i data-sn-text="rows[0].c"></i></template><ul><template data-sn-for="r in rows"><li data-sn-text="r.c"></li></template></ul></body></html>`;
+    const compact = Compiler.prototype.compactTables;
+    // (a pass that forgets the draw: its two templates the other way round, or one the page has not)
+    const wrong = (f: (t: EarlyParts['draw'] & object) => void) => {
+      Compiler.prototype.compactTables = function (ir, early) { compact.call(this, ir, early); f(early!.draw!); };
+      return () => compile(page, { ...options(false), observe: true });
+    };
+    try {
+      expect(wrong(() => {})).not.toThrow();
+      expect(wrong((d) => { d.ir.templates.reverse(); })).toThrow(/index\.html: the page's draw script renders template 0, where its `<li>` is not in its place.*bug in sinter.*draw: false/);
+      expect(wrong((d) => { d.ir.templates.push(d.ir.templates[0]!); })).toThrow(/renders template 2, which is not in the page/);
+      expect(wrong((d) => { d.ir.templates.pop(); })).toThrow(/renders template 1, which it has no renderer for/);
+    } finally { Compiler.prototype.compactTables = compact; }
   });
 
   test('the page renders and updates as before', async () => {

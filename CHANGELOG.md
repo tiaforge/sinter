@@ -18,9 +18,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 ### Fixed
 
 - A page drawn from its early requests could show parts of it in each other's place (one branch's markup where another's
-  belongs), also once the page module had run, or leave some out: after a build left unused templates out of the page, the draw still used
-  the old numbers of the rest. If you set `SN_UNITS2=0` to avoid it, remove that
-  ([the draw](docs/first-paint.md#the-draw)).
+  belongs), also once the page module had run, or leave some out: after a build left unused templates out of the page, the
+  draw still used the old numbers of the rest. If you set `SN_UNITS2=0` to avoid it, remove that
+  ([the draw](docs/first-paint.md#the-draw)). A build now stops with an error should a page and its scripts ever disagree so.
 
 ## 0.26.0 (2026-12-24)
 

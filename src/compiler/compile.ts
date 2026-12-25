@@ -31,7 +31,7 @@ import { pagesOf, pageLocale, fileUses, ownLang, contentNs } from './declaration
 import { collecting, prerender, embedFolded, dropFiles, foldScriptsOut, collectConstants, constantSources, placeFolded, helperCalls } from './prerender.js';
 import { expandConstants, siteKey, prefold, minify, snapshot, layoutOptions, layoutAnswers, spaceAnswers, imageContext, fixedState } from './second-pass.js';
 import { computeCalls, liveJobs, type ComputeJob } from './compute.js';
-import { fileScripts, declareLayers, addPlaceholders, placeholders, markLowPriority, dropConstants, anchors, shareTemplates, signedInGuard, placeTemplates, fixedDeps, runtimeReasons, linkStyles, injectScript, urlArrays, checkUrlArrays, checkListWrites, urlReads, ownPaths, checkDroppedQuery, seesSameLink, fileJson, embedSlots } from './finish.js';
+import { checkRendered, fileScripts, declareLayers, addPlaceholders, placeholders, markLowPriority, dropConstants, anchors, shareTemplates, signedInGuard, placeTemplates, fixedDeps, runtimeReasons, linkStyles, injectScript, urlArrays, checkUrlArrays, checkListWrites, urlReads, ownPaths, checkDroppedQuery, seesSameLink, fileJson, embedSlots } from './finish.js';
 import { applyAliases } from './aliases.js';
 import { earlyParts, prefetchParts } from './early-parts.js';
 import { foldUrls } from './bindings.js';
@@ -1054,6 +1054,7 @@ export class Compiler {
     // builds: the last pass over the tables, after every pass that leaves a template or a function unused
     if (!this.opts.dev) this.compactTables(ir, early);
     else repeatCalls(this);
+    checkRendered(this, early);
     return {
       ...(this.jsonOut.size ? { json: this.jsonOut } : {}),
       ...(this.lateDiags.length ? { lateDiagnostics: this.lateDiags } : {}),
