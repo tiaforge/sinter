@@ -83,6 +83,21 @@ describe('canonical', () => {
     expect(canonicalText(made({ ...base, attr: ' class="x"' }))).not.toBe(y);
     expect(canonicalText(made({ ...base, body: '($) => ($.t + $.$i1 + 1)' }))).not.toBe(y);
   });
+  test('what is read and written, which the compiler sorts by name, is in the order of the new names; a model\'s own path stays first', () => {
+    // (`$s10` sorts before `$s9`: the order follows the numbers)
+    const of = (x: number, y: number) => {
+      const p = made({ ...base, s: x }), d = [`$s${x}.q`, `$s${y}.r`].sort();
+      p.ir.roots.push({ tag: 'p', p: -1, b: [{ k: 'text', f: 0, d }, { k: 'on', n: 'click', f: 0, w: [...d] }, { k: 'model', f: 0, w: [`$s${y}.r`, ...[`$s${y}.a`, `$s${x}.q`].sort()] }], state: 0, sid: y, id: 3 });
+      p.ir.resources.push({ name: 'items', src: [], deps: [...d] } as never);
+      return p;
+    };
+    expect(of(9, 10).ir.resources[0]!.deps).toEqual(['$s10.r', '$s9.q']);
+    expect(canonical(of(9, 10)).ir.resources[0]!.deps).toEqual(['$s0.q', '$s1.r']);
+    const b = canonical(of(9, 10)).ir.roots.at(-1)!.b;
+    expect(b[1]!.w).toEqual(['$s0.q', '$s1.r']);
+    expect(b[2]!.w).toEqual(['$s1.r', '$s0.q', '$s1.a']);
+    expect(canonicalText(of(9, 10))).toBe(canonicalText(of(0, 1)));
+  });
   test('user text that reads like a generated name is untouched', () => {
     const c = canonical(made(other));
     expect(c.fns.find((f) => f.includes('===')) ).toBe(`($) => ($.$s0.q === 'x$1')`);

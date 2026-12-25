@@ -3,7 +3,7 @@
 // shareTemplates pointed at the one it kept) and the functions nothing calls (`0`: grouped styles, shared copies) are
 // out of the page module, the rest numbered again; a template's id is its index, so the page module has none.
 import { describe, expect, test } from 'vitest';
-import { compile } from '../../src/compiler/index.js';
+import { compile, type CompileOptions } from '../../src/compiler/index.js';
 import { render } from '../../src/testing/index.js';
 
 const INLINES = "{ text: 'x-text', em: 'x-em', strong: 'x-strong' }";
@@ -23,11 +23,12 @@ const PAGE = `<html><head></head><body><div data-sn-state="{ doc: ${DOC}, rows: 
   <ul><template data-sn-for="r in rows"><li data-sn-style="{ color: r.c, 'border-width': r.w }" data-sn-text="r.c"></li></template></ul>
 </div></body></html>`;
 
-const build = (dev: boolean) => compile(PAGE, {
+const options = (dev: boolean): CompileOptions => ({
   file: '/test/index.html', root: '/test', dev, prerender: true, early: { module: null }, moduleSrc: '/m.js',
   helpers: { module: null, names: [], namespaces: {} }, componentNames: Object.keys(COMPONENTS),
   readFile: (p) => { const n = /components\/([\w-]+)\.html$/.exec(p)?.[1]; if (n && COMPONENTS[n]) return COMPONENTS[n]; throw new Error(`no such file: ${p}`); },
 });
+const build = (dev: boolean) => compile(PAGE, options(dev));
 const tables = (module: string) => {
   const ir = JSON.parse(/^const ir = (.*);$/m.exec(module)![1]!);
   const fns = /^const fns = \[\n([\s\S]*?)\n\];$/m.exec(module)![1]!.split('\n');
@@ -63,6 +64,27 @@ describe('the page module\'s tables, compacted', () => {
     expect(branch).toBeLessThan(+/<template id="sn-t-(\d+)"><i>open<\/i><\/template>/.exec(dev.html)![1]!);
     // a loop's index name is its template's index
     ir.templates.forEach((t: { ii?: string }, i: number) => { if (t.ii) expect(t.ii).toBe(`$i${i}`); });
+  });
+
+  test('the draw follows too: it renders each anchor from the head template the page module names', () => {
+    // (the documents come from requests, so that the draw renders them: its tables are its own, beside the early file's)
+    const page = `<html><head></head><body><sn-resource name="live" src="/api/doc" type="any"></sn-resource><sn-resource name="rows" src="/api/rows" type="any"></sn-resource>
+      <x-doc data-sn-with="{ doc: live }"></x-doc><ul><template data-sn-for="r in rows"><li data-sn-text="r.c"></li></template></ul><template data-sn-if="rows.length"><i>some</i></template></body></html>`;
+    const out = compile(page, { ...options(false), observe: true });
+    expect(out.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    const { ir } = tables(out.module), T = ir.templates.length;
+    const head = (html: string) => +new RegExp(`<template id="sn-t-(\\d+)">${html}</template>`).exec(out.html)![1]!;
+    const li = head('<li></li>'), some = head('<i>some</i>');
+    // (after the copies that went: the numbers moved)
+    expect(li).toBeLessThan(tables(compile(page, { ...options(true), observe: true }).module).ir.templates.length - 2);
+    expect(out.earlyDraw).toMatch(new RegExp(`each\\(t, v, ${li}, B\\[${li}\\], "r"`));
+    expect(out.earlyDraw).toContain(`iff(t, v, ${some}, null,`);
+    // every template it names is one of the page's, a choice's cases the page module's
+    for (const m of out.earlyDraw!.matchAll(/(?:\bB\[|each\(t, v, |iff\(t, v, )(\d+)/g)) expect(+m[1]!).toBeLessThan(T);
+    const cases = new Set(ir.templates.flatMap((t: { nodes: Array<{ b: Array<{ k: string; c?: number[] }> }> }) => t.nodes.flatMap((n) => n.b.filter((b) => b.k === 'ch').map((b) => b.c!.join(', ')))));
+    const drawn = [...out.earlyDraw!.matchAll(/\bch\(t, v, \[([\d, ]+)\]/g)].map((m) => m[1]!);
+    expect(drawn.length).toBeGreaterThan(0);
+    for (const c of drawn) expect(cases).toContain(c);
   });
 
   test('the page renders and updates as before', async () => {
