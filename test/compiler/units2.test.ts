@@ -51,6 +51,19 @@ test('the unit comes first: its templates and functions before the page\'s own, 
   expect(without.module).not.toMatch(/\$p0\b/);
 });
 
+test('the draw takes the unit\'s numbers too: the same up to numbering, and the templates it names are the page\'s', () => {
+  const units = new Map<string, unknown>(), s = stats();
+  const opts = { early: { module: null }, observe: true, moduleSrc: '/m.js' } as Partial<CompileOptions>;
+  const body = '<template data-sn-if="live"><b>first</b></template><y-tree data-sn-with="{ node: live }"></y-tree>';
+  const of = (u?: Map<string, unknown>) => page('draw', body, u, opts);
+  for (let round = 0; round < 2; round++) {
+    const out = of(units), first = /<template id="sn-t-(\d+)"><b>first<\/b><\/template>/.exec(out.html)![1]!;
+    expect(out.draw).toContain(`iff(t, v, ${first}, null,`);
+    expect(canon(() => of(units))).toEqual(canon(() => of()));
+  }
+  if (!AUDITED) expect(UNIT_STATS.placed2).toBeGreaterThan(s.placed2);
+});
+
 test('a page that ships no definition places no unit, and is byte for byte what it was', () => {
   const units = new Map<string, unknown>(), s = stats();
   for (let round = 0; round < 2; round++) for (const name of CONST) expect(build(name, SECOND[name]!, units), name).toEqual(build(name, SECOND[name]!));
@@ -109,7 +122,7 @@ export function page(name: string, body: string, units?: Map<string, unknown>, e
     helpers: { module: null, names: [], namespaces: {} }, readFile: (p) => { if (p in files) return files[p]!; throw new Error(p); },
     ...(units ? { units } : {}), ...extra,
   });
-  return { html: out.html, module: out.module, runtime: out.runtime, diagnostics: out.diagnostics, map: out.map };
+  return { html: out.html, module: out.module, runtime: out.runtime, diagnostics: out.diagnostics, map: out.map, draw: out.earlyDraw };
 }
 
 test('a fill whose cases hang under a unit\'s row, not its definition: compiled again without the unit (counted)', () => {

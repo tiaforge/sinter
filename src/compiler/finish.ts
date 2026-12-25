@@ -164,6 +164,36 @@ export function placeTemplates(cx: Compiler, doc: P5Parent, early: EarlyParts | 
 }
 
 /**
+ * The last check of the head templates' numbers: each template the early file or the draw renders is in the page under
+ * its number, and each node it binds is where its path says (what `at` in early.ts looks up). Their tables are copies
+ * beside the page's: a pass that renumbers or moves templates and forgets one would show other markup in an anchor's
+ * place, with nothing to see in the build. That is a fault of the compiler's, not of the page: it throws.
+ */
+export function checkRendered(cx: Compiler, early: EarlyParts | null | undefined) {
+  for (const [what, ir] of [['early', early?.ir], ['draw', early?.draw?.ir]] as const) {
+    if (!ir) continue;
+    const fail = (x: number, why: string): never => {
+      throw new Error(`sinter: ${cx.opts.file}: the page's ${what} script renders template ${x}, ${why}. This is a bug in sinter, not in your page: please report it at https://github.com/tiaforge/sinter/issues`
+        + (what === 'draw' ? '. Until it is fixed, `sinter({ firstPaint: { draw: false } })` builds without the draw' : ''));
+    };
+    for (const n of [...ir.roots, ...ir.templates.flatMap((t) => t?.nodes ?? [])]) for (const b of n.b) for (const x of templatesOf(b)) if (!ir.templates[x]) fail(x, 'which it has no renderer for');
+    ir.templates.forEach((t, x) => {
+      if (!t) return;
+      const page = cx.templates[x], tpl = cx.headTemplates.get(x);
+      if (!page || !tpl || attr(tpl, 'id') !== `sn-t-${x}`) return fail(x, 'which is not in the page');
+      // (a wrapper or a text run only the draw renders is left out of the page, `placeTemplates`: the page module shows it)
+      if (!tpl.parentNode && !page.a && !page.tx) fail(x, 'which is not in the page');
+      for (const nd of t.nodes) {
+        let n: P5Node | undefined = (t.w ? tpl.content.childNodes[0] : tpl.content) as P5Node | undefined;
+        for (const i of nd.path ?? []) n = (n as P5Parent | undefined)?.childNodes?.[i];
+        const tag = !n ? null : n.nodeName === '#comment' ? '#' : isElement(n) ? n.tagName : null;
+        if (tag !== nd.tag) fail(x, `where its \`${nd.tag === '#' ? '<!--sn-->' : `<${nd.tag}>`}\` is not in its place`);
+      }
+    });
+  }
+}
+
+/**
  * Templates written alike in several shared definitions (a markdown library's loop over a node's children, in each
  * component that has children) are kept once. Inside a definition every name a row adds is the template's own
  * (`n$17`, `$i17`: rows chain to the caller's scope), so the same markup compiles to other names in each; two

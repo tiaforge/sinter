@@ -6,8 +6,9 @@
 // functions nothing names.
 //
 // What it renumbers, and in which order:
-// - templates: in the order a walk of the IR reaches them from the roots (the page's, then the early file's), each
-//   binding's templates (`templatesOf`) in turn, depth first; then any the walk does not reach, in their order;
+// - templates: in the order a walk of the IR reaches them from the roots (the page's, the early file's, then the
+//   draw's), each binding's templates (`templatesOf`) in turn, depth first; then any the walk does not reach, in
+//   their order;
 // - the names made from a template's id, by the template that declares them (`item`, `index`, `ii`): `$i<id>` (which
 //   must be the template's index: the runtime reads it), `$p<id>`, `$sl<id>`, a renamed loop name `<name>$<id>`;
 // - state ids: in the order the nodes holding them come (roots, then templates in their new order), and `$s<sid>`;
@@ -235,15 +236,17 @@ export function canonical(parts: CompiledParts): CompiledParts {
   const ir = structuredClone(parts.ir) as IR;
   const early = parts.early ? structuredClone(parts.early) : parts.early;
   const T = ir.templates;
+  // the early file's parts and the draw's, each with tables of its own
+  const own = early ? [early, ...(early.draw ? [early.draw] : [])] : [];
   // (each node once: a node object in two lists is renumbered once)
-  const allNodes = (): NodeDef[] => [...new Set([...ir.roots, ...ir.templates.flatMap((t) => t.nodes), ...(early ? [...early.ir.roots, ...early.ir.templates.flatMap((t) => t?.nodes ?? [])] : [])])];
+  const allNodes = (): NodeDef[] => [...new Set([...ir.roots, ...ir.templates.flatMap((t) => t.nodes), ...own.flatMap((p) => [...p.ir.roots, ...p.ir.templates.flatMap((t) => t?.nodes ?? [])])])];
 
   // templates
   const order: number[] = [], seen = new Set<number>();
   const reach = (ns: NodeDef[]) => { for (const n of ns) for (const b of n.b) for (const x of templatesOf(b)) visit(x); };
-  const visit = (x: number) => { if (seen.has(x) || !T[x]) return; seen.add(x); order.push(x); reach(T[x]!.nodes); if (early?.ir.templates[x]) reach(early.ir.templates[x]!.nodes); };
+  const visit = (x: number) => { if (seen.has(x) || !T[x]) return; seen.add(x); order.push(x); reach(T[x]!.nodes); for (const p of own) if (p.ir.templates[x]) reach(p.ir.templates[x]!.nodes); };
   reach(ir.roots);
-  if (early) reach(early.ir.roots);
+  for (const p of own) reach(p.ir.roots);
   T.forEach((_, i) => visit(i));
   const tmap = new Map(order.map((x, j) => [x, j]));
   const names = new Map<string, string>();
@@ -261,11 +264,11 @@ export function canonical(parts: CompiledParts): CompiledParts {
   };
   for (const n of allNodes()) n.b.forEach(point);
   ir.templates = order.map((x, j) => ({ ...T[x]!, id: j }));
-  if (early) {
-    const et = early.ir.templates, out: typeof et = [];
+  for (const p of own) {
+    const et = p.ir.templates, out: typeof et = [];
     et.forEach((t, i) => { if (t) out[tmap.get(i) ?? i] = t; });
     for (let i = 0; i < out.length; i++) out[i] ??= null;
-    early.ir.templates = out;
+    p.ir.templates = out;
   }
 
   // state ids
@@ -278,7 +281,7 @@ export function canonical(parts: CompiledParts): CompiledParts {
   for (const n of allNodes()) if (n.sid != null) n.sid = smap.get(n.sid)!;
   const rn = (v: string | null | undefined) => (v ? names.get(v) ?? v : v);
   for (const t of ir.templates) { if (t.item) t.item = rn(t.item)!; if (t.index) t.index = rn(t.index)!; if (t.ii) t.ii = rn(t.ii)!; }
-  for (const t of early?.ir.templates ?? []) if (t) { if (t.item) t.item = rn(t.item)!; if (t.index) t.index = rn(t.index)!; }
+  for (const p of own) for (const t of p.ir.templates) if (t) { if (t.item) t.item = rn(t.item)!; if (t.index) t.index = rn(t.index)!; }
 
   // node ids
   const markup = markupIds(parts.html);
@@ -290,8 +293,8 @@ export function canonical(parts: CompiledParts): CompiledParts {
   for (const r of ir.resources) if (typeof r.data === 'number' && nmap.has(r.data)) r.data = nmap.get(r.data)!;
   for (const n of allNodes()) if (n.id != null && nmap.has(n.id)) n.id = nmap.get(n.id)!;
   if (early?.ir.emb) for (const e of Object.values(early.ir.emb)) if (nmap.has(e.id)) e.id = nmap.get(e.id)!;
-  // the compute placeholders' (helpers the server runs), in the page and its early file
-  for (const c of [...ir.cp ?? [], ...early?.ir.cp ?? []]) if (nmap.has(c[0])) c[0] = nmap.get(c[0])!;
+  // the compute placeholders' (helpers the server runs), in the page, its early file and its draw
+  for (const c of [...ir.cp ?? [], ...own.flatMap((p) => p.ir.cp ?? [])]) if (nmap.has(c[0])) c[0] = nmap.get(c[0])!;
   const html = apply(parts.html, markup.edits(nmap, tmap));
 
   // functions
@@ -311,12 +314,19 @@ export function canonical(parts: CompiledParts): CompiledParts {
   // an action's updates name the paths they write (`ap`: `v`, `s`, `p`)
   const apPath = (x: { v?: string; s?: string; p?: string[] }) => { if (x.v) x.v = renamePath(x.v, names); if (x.s) x.s = renamePath(x.s, names); if (x.p) x.p = x.p.map((y) => renamePath(y, names)); };
   for (const a of ir.actions) if (a.ap) { for (const x of [...a.ap.tg, ...(a.ap.nt ?? [])]) apPath(x); for (const x of a.ap.rs ?? []) { x.p = renamePath(x.p, names); x.s = renamePath(x.s, names); } }
-  if (early) {
-    early.fns = early.fns.map(code);
+  for (const p of own) {
+    p.fns = p.fns.map(code);
     const paths = (ns: NodeDef[]) => { for (const n of ns) for (const b of n.b) { if (b.d) b.d = b.d.map((p) => (typeof p === 'string' ? renamePath(p, names) : p)); if (b.w) b.w = b.w.map((p) => (typeof p === 'string' ? renamePath(p, names) : p)); } };
-    paths(early.ir.roots);
-    for (const t of early.ir.templates) if (t) paths(t.nodes);
+    paths(p.ir.roots);
+    for (const t of p.ir.templates) if (t) paths(t.nodes);
   }
+  // what is read and written, sorted by name: sets, whose order followed the numbers (`$s10` comes before `$s9`). A
+  // model's first write stays first: the path its control is bound to (paths.ts, `pruneWrites`)
+  const sorted = (l: unknown[] | undefined, from = 0) => { if (l?.every((p) => typeof p === 'string')) l.push(...l.splice(from).sort()); };
+  for (const r of ir.resources) { sorted(r.deps); sorted(r.w); }
+  for (const x of ir.syncs ?? []) for (const e of x.events) sorted(e.w);
+  for (const a of ir.actions) sorted(a.w);
+  for (const n of allNodes()) for (const b of n.b) { sorted(b.d); sorted(b.s?.d); sorted(b.w, b.k === 'model' ? 1 : 0); }
   const out: CompiledParts = { ...parts, html, ir, fns, ...(early !== undefined ? { early } : {}) };
   delete out.check;
   if (parts.json) out.json = new Map([...parts.json].map(([k, v]) => [nmap.get(k) ?? k, v] as [number, unknown]).sort((a, b) => a[0] - b[0]));
