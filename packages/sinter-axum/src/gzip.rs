@@ -145,6 +145,14 @@ fn deflate(c: &mut Compress, input: &[u8], out: &mut Vec<u8>, flush: FlushCompre
     }
 }
 
+/// A whole page, compressed for one response (or as long as it is kept).
+#[cfg(feature = "html")]
+pub(crate) fn whole(html: &[u8]) -> Bytes {
+    use std::io::Write;
+    let mut w = flate2::write::GzEncoder::new(Vec::with_capacity(html.len() / 8), Compression::new(6));
+    w.write_all(html).and_then(|()| w.finish()).expect("writing to memory").into()
+}
+
 /// Whether `Accept-Encoding` accepts gzip: `gzip` (or `x-gzip`), else `*`, with a weight above zero.
 pub(crate) fn accepted(h: &http::HeaderMap) -> bool {
     let mut star = None;

@@ -208,6 +208,7 @@ function lazyScripts(parts: CompiledParts, options: CompileOptions): string {
 }
 
 function setEarly(out: CompileResult, early: EarlyParts | null, options: CompileOptions, pageFns?: readonly string[]) {
+  if (options.earlyParts && early) out.earlyParts = early; else delete out.earlyParts;
   const ask = askLines(early, options), alone = !!early?.alone;
   if (ask && !alone) out.earlyAsk = `import { ${ask.uses.join(', ')} } from '${RUNTIME}/early';\n\n${ask.code}`; else delete out.earlyAsk;
   const lines = alone ? null : earlyLines(ask ? withoutRequests(early!) : early, options, pageFns);

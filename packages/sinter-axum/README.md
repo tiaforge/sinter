@@ -187,6 +187,10 @@ let layer = embed.api(api).compute(Compute::new()).build()?;   // `node`; `Compu
 
 What makes a call computable, the placeholder's format and the worker's protocol: [Helpers the server runs](https://github.com/tiaforge/sinter/blob/main/docs/first-paint.md#helpers-the-server-runs) and [docs/compute.md](https://github.com/tiaforge/sinter/blob/main/docs/compute.md).
 
+## Finished HTML for chosen pages (experimental)
+
+With `sinter({ embed: { html: ['/article/:slug'] } })` and this crate's `html` feature, the layer writes the content of those pages into their HTML, not only their data, for readers that run no script. See [the docs](https://github.com/tiaforge/sinter/blob/main/docs/server.md#finished-html-for-chosen-pages). `.time_zone("Europe/Berlin")` sets the zone of the dates in it. The option, the feature and the manifest's `html` field may change in any release.
+
 ## Compression
 
 A page is mostly the same HTML on every request; only the data in its placeholders changes. With `.gzip(true)`, `build()` compresses each page's HTML between its placeholders once, and a request compresses only its data, between those stored pieces. The page is still streamed: the head's first part goes out at once, compressed, and the rest as the data comes in.

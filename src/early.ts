@@ -647,6 +647,10 @@ export function w(el: Node | null, f: Fn, s: any, wr: (el: any, v: any, n: strin
   if (l) {
     if (!l.all && content(el, wr) && !ready(el)) { l.held++; return; }
     l.done[i] = true;
+    // what a server wrote at the anchor (`embed: { html }`, the page's content for readers without scripts) goes, whether
+    // this script draws there or leaves it to the page module (another answer for a signed-in visitor)
+    const end = EMBEDDED && el.nodeType == 8 && !(wr as { c?: 1 }).c && endOf(el);
+    if (end) clear(el as Comment, end);
   }
   // (past the gap, in what the document already shows: left for the next pass, which has the package)
   if (WAITING && gap && !deep) return;

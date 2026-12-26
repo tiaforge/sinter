@@ -46,6 +46,8 @@
 #[cfg(feature = "compute")]
 mod compute;
 mod gzip;
+#[cfg(feature = "html")]
+mod html;
 mod manifest;
 mod url;
 
@@ -152,6 +154,8 @@ pub struct Embed {
     compute: Option<Compute>,
     #[cfg(feature = "compute")]
     on_compute_error: compute::OnComputeError,
+    #[cfg(feature = "html")]
+    time_zone: Option<String>,
 }
 
 impl Embed {
@@ -182,6 +186,8 @@ impl Embed {
             compute: None,
             #[cfg(feature = "compute")]
             on_compute_error: compute::default_hook(),
+            #[cfg(feature = "html")]
+            time_zone: None,
         }
     }
 
@@ -330,6 +336,14 @@ impl Embed {
         self
     }
 
+    /// Experimental: the time zone (`Europe/Berlin`) of the dates written into finished HTML (the pages the build lists
+    /// in `sinter({ embed: { html } })`). Default: the server's. The browser writes each visitor's own over them.
+    #[cfg(feature = "html")]
+    pub fn time_zone(mut self, name: impl Into<String>) -> Self {
+        self.time_zone = Some(name.into());
+        self
+    }
+
     /// Reads the build and checks that every placeholder has a source: a resolver, a skip, or a
     /// request the build describes and this configuration can make (a same-origin path needs
     /// [`Embed::api`] or `Embed::upstream`, an absolute URL its origin allowed). Every problem
@@ -370,6 +384,11 @@ impl Embed {
         if !problems.is_empty() {
             return Err(Error(format!("{} placeholder(s) have no source:\n  {}", problems.len(), problems.join("\n  "))));
         }
+        #[cfg(feature = "html")]
+        let time_zone = match &self.time_zone {
+            Some(n) => jiff::tz::TimeZone::get(n).map_err(|e| Error(format!(".time_zone(\"{n}\"): {e}")))?,
+            None => jiff::tz::TimeZone::system(),
+        };
         let gzip = self.gzip.then(|| pages.iter().map(|p| gzip::Page::new(&p.parts)).collect());
         #[allow(unused_mut)]
         let mut hidden: Vec<String> =
@@ -394,6 +413,10 @@ impl Embed {
             #[cfg(feature = "compute")]
             compute,
             hidden,
+            #[cfg(feature = "html")]
+            time_zone,
+            #[cfg(feature = "html")]
+            finished: Default::default(),
             gzip,
             pages,
             routes,
@@ -461,6 +484,11 @@ struct Inner {
     compute: Option<compute::Pool>,
     /// the build's files that are not pages and not the app's (the manifest, its types, the compute files): 404
     hidden: Vec<String>,
+    #[cfg(feature = "html")]
+    time_zone: jiff::tz::TimeZone,
+    /// finished pages, by address, to send again while their data is the same
+    #[cfg(feature = "html")]
+    finished: std::sync::Mutex<(HashMap<String, Finished>, usize)>,
     /// [`Embed::gzip`]: each page's parts, compressed (by the page's index)
     gzip: Option<Vec<gzip::Page>>,
     pages: Vec<Page>,
@@ -743,6 +771,10 @@ async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bo
         .collect();
     let fills = slots(&embed, i, data, deadline);
     let n = fills.len().max(1);
+    #[cfg(feature = "html")]
+    if page.html.is_some() {
+        return render_html(embed, i, &req.uri, &params, fills, gz, res).await;
+    }
     if gz {
         return render_gzip(embed, i, fills, n, res).await;
     }
@@ -909,6 +941,83 @@ async fn render_gzip(
     out.extend_from_slice(&w.take());
     out.extend_from_slice(&w.finish());
     res.header(header::CONTENT_ENCODING, "gzip").status(StatusCode::OK).body(Body::from(out)).unwrap()
+}
+
+/// The most bytes of finished pages and their data kept. Past it, all go, and those still visited come back.
+#[cfg(feature = "html")]
+const FINISHED: usize = 16 << 20;
+
+/// A page as it was sent, and the data it was made from.
+#[cfg(feature = "html")]
+struct Finished {
+    data: Vec<Option<Bytes>>,
+    body: Bytes,
+}
+
+#[cfg(feature = "html")]
+impl Finished {
+    fn size(&self) -> usize {
+        self.body.len() + self.data.iter().flatten().map(Bytes::len).sum::<usize>()
+    }
+}
+
+/// A page with its content in it (`html` in the manifest), in one piece. The page last made for the address is sent
+/// again while the API's answers are byte for byte the same: nothing goes stale, and nobody gets another's data.
+#[cfg(feature = "html")]
+async fn render_html(
+    embed: EmbedLayer,
+    i: usize,
+    uri: &http::Uri,
+    params: &HashMap<String, Param>,
+    fills: Vec<BoxFuture<'static, Fill>>,
+    gz: bool,
+    mut res: http::response::Builder,
+) -> Response<Body> {
+    let e = &embed.0;
+    let mut data = Vec::with_capacity(fills.len());
+    for f in futures_util::future::join_all(fills).await {
+        match f {
+            Fill::Data(b) => data.push(Some(b)),
+            Fill::Browser => data.push(None),
+            Fill::Failed(status) => {
+                let doc = format!("<!DOCTYPE html><html><head><meta charset=\"utf-8\">{}", error_tail(e));
+                return res.status(status).body(Body::from(doc)).unwrap();
+            }
+        }
+    }
+    if gz {
+        res = res.header(header::CONTENT_ENCODING, "gzip");
+    }
+    let key = format!("{i} {gz} {uri}");
+    if let Some(f) = e.finished.lock().unwrap().0.get(&key).filter(|f| f.data == data) {
+        return res.body(Body::from(f.body.clone())).unwrap();
+    }
+    let page = &e.pages[i];
+    let answers: HashMap<&str, serde_json::Value> = page
+        .slots
+        .iter()
+        .zip(&data)
+        .filter_map(|(s, d)| match (s, d) {
+            (manifest::Slot::Data(k), Some(d)) => Some((page.placeholders[*k].resource.as_str(), serde_json::from_slice(d).ok()?)),
+            _ => None,
+        })
+        .collect();
+    let slot = |id: u32| page.ids.iter().position(|x| *x == id).and_then(|k| data[k].as_deref());
+    let html = page.html.as_ref().expect("a template").render(&answers, &slot, params, &e.time_zone);
+    let body: Bytes = if gz { gzip::whole(html.as_bytes()) } else { html.into() };
+    let f = Finished { data, body: body.clone() };
+    let size = f.size() + key.len();
+    let (kept, used) = &mut *e.finished.lock().unwrap();
+    // (a page made anew counts twice until then)
+    *used += size;
+    if *used > FINISHED {
+        kept.clear();
+        *used = size;
+    }
+    if size <= FINISHED {
+        kept.insert(key, f);
+    }
+    res.body(Body::from(body)).unwrap()
 }
 
 /// The end of a page whose data failed, from inside its head: a redirect to the error page if there

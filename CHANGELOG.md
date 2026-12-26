@@ -15,6 +15,12 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Added
+
+- Experimental: `sinter({ embed: { html: ['/article/:slug'] } })` with sinter-axum's new `html` feature sends the listed pages as
+  finished HTML, for crawlers and link previews that run no script. It may change in any release
+  ([finished HTML for chosen pages](docs/server.md#finished-html-for-chosen-pages)).
+
 ### Fixed
 
 - The dev server reloads the browser when a page other than `index.html` is saved. `visit.html`, open at `/visit/`, or a page

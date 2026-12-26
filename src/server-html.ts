@@ -1,0 +1,291 @@
+// `sinter({ embed: { html } })`, experimental (docs/server.md#finished-html-for-chosen-pages): a page's template for a server
+// that writes the page's content into its HTML, not only its data. Made from the page as built and its early parts (what
+// the early script draws from the embedded data), as JSON that a small program in any language can fill:
+//   a node: text to write as it is, or
+//     ['t', expr, html]                  escaped text (`html` when the browser alone knows it)
+//     ['a', name, expr, url, fixed]      an attribute (`url` 1: its scheme is checked; `fixed`: its value when unknown)
+//     ['c', fixed, [[name, expr], …]]    `class`; ['s', fixed, [[name, expr], …]] `style`
+//     ['if', expr, nodes, nodes]         ['for', expr, item, index, nodes]    ['ch', expr, [[item, nodes], …]]
+//     ['state', name, expr, nodes]       ['json', id]: a placeholder's content
+//   an expression: `['#', value]`, `['$', name]`, `['.', expr, key]`, `['()', method, expr, …args]`, … (`ex` below)
+// The early script draws the page as it always does and takes out what the server wrote at its anchors first, so nothing in
+// the page module knows of it, and what the template leaves out is drawn in the browser as before.
+import { parse, serialize, serializeOuter } from 'parse5';
+import { dateTable, type DateStyle } from './compiler/date-tables.js';
+import { parseModule } from './compiler/helper-manifest.js';
+import { parseExpression } from './compiler/parse.js';
+import type { EarlyParts } from './compiler/types.js';
+import type { Binding, NodeDef } from './ir.js';
+import { URL_ATTR } from './runtime/security.js';
+
+type N = any;
+export type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
+/** `html` of a page in `sinter-embed.json` */
+export interface HtmlTemplate {
+  /** the resources its expressions read: the path to their value in the answer; a list without one is empty */
+  resources: Record<string, { select?: string; list?: true }>;
+  /** the page's date tables, by style (`date-tables.ts`) */
+  dates: Record<string, string[]>;
+  helpers: Json[];
+  body: Json[];
+}
+export interface Made { template: HtmlTemplate; filled: number; left: string[] }
+
+/** what only the browser can do, and why: the binding is left to it */
+class Left extends Error {}
+const left = (why: string): never => { throw new Left(why); };
+
+const METHODS = new Set('map filter find findIndex some every includes join slice concat at flatMap indexOf trim toLowerCase toUpperCase startsWith endsWith split padStart'.split(' '));
+const STATICS = new Set(['Array.isArray', 'Object.keys', 'Object.values', 'Object.entries', 'Math.max', 'Math.min', 'Math.round', 'Math.floor', 'Math.ceil', 'Math.abs']);
+const FNS = new Set(['$hv', '$hq', '$k', 'String', 'Number', 'Boolean', 'encodeURIComponent']);
+const BINARY = new Set(['===', '!==', '==', '!=', '<', '<=', '>', '>=', '+', '-', '*', '/', '%']);
+
+/** the functions a helpers module declares itself, by name */
+function helperNodes(source: string, file: string): Map<string, N> {
+  const out = new Map<string, N>();
+  for (const n of parseModule(source, file).body as N[]) {
+    const d = n.type === 'ExportNamedDeclaration' ? n.declaration : n;
+    if (d?.type === 'FunctionDeclaration') out.set(d.id.name, d);
+    if (d?.type === 'VariableDeclaration' && d.kind === 'const') for (const v of d.declarations) if (v.id.name && v.init) out.set(v.id.name, v.init);
+  }
+  return out;
+}
+
+/** The page's functions as the template's expressions. */
+function expressions(fns: string[], lang: string | undefined, own: Map<string, N>) {
+  const helpers: Json[] = [], index = new Map<string, number | null>(), dates: Record<string, string[]> = {};
+  const helper = (name: string): number => {
+    const at = index.get(name);
+    if (at !== undefined) return at ?? left(`the helper \`${name}()\` calls itself`);
+    const n = own.get(name);
+    if (!n) return left(`\`${name}()\` is not a function of the helpers module`);
+    index.set(name, null);
+    let made: Json;
+    try { made = fn(n, []); } catch (e) { index.delete(name); if (e instanceof Left) left(`the helper \`${name}()\`: ${e.message}`); throw e; }
+    const i = helpers.push(made) - 1;
+    index.set(name, i);
+    return i;
+  };
+  const fn = (n: N, names: string[]): Json => {
+    if (!/^(ArrowFunctionExpression|FunctionExpression|FunctionDeclaration)$/.test(n.type) || n.async || n.generator) left('not a plain function');
+    const ps: string[] = n.params.map((p: N) => (p.type === 'Identifier' ? p.name : left('a parameter that is not a plain name')));
+    const all = [...names, ...ps];
+    return ['=>', ps, n.body.type === 'BlockStatement' ? block(n.body.body, all) : ex(n.body, all)];
+  };
+  /** `const`, `if (…) return`, `return` */
+  const block = (st: N[], names: string[]): Json => {
+    const [s, ...rest] = st;
+    if (!s) return ['#u'];
+    if (s.type === 'ReturnStatement') return s.argument ? ex(s.argument, names) : ['#u'];
+    if (s.type === 'VariableDeclaration' && s.kind === 'const') {
+      const next = (i: number, ns: string[]): Json => {
+        const d = s.declarations[i];
+        if (!d) return block(rest, ns);
+        return d.id.type === 'Identifier' ? ['let', d.id.name, ex(d.init, ns), next(i + 1, [...ns, d.id.name])] : left('a destructuring');
+      };
+      return next(0, names);
+    }
+    if (s.type === 'IfStatement') {
+      const body = (b: N): N[] => (!b ? [] : b.type === 'BlockStatement' ? b.body : [b]);
+      return ['?', ex(s.test, names), block([...body(s.consequent), ...rest], names), block([...body(s.alternate), ...rest], names)];
+    }
+    return left(`a \`${s.type}\``);
+  };
+  /** the page's function `i`, as an expression over the scope `$`; one that asks the browser for something is known there alone */
+  const inTable = (i: number, names: string[]): Json => {
+    // (whether this tab has rows cached from another page: a page's first visit, as the server sees it, has none)
+    if (fns[i]!.startsWith('() => { for (const k of Object.keys(sessionStorage))')) return ['#', true];
+    const f = parseExpression(`(${fns[i]!})`) as N;
+    return f.type === 'ArrowFunctionExpression' && f.params[0]?.name === '$' && f.body.type !== 'BlockStatement' ? ex(f.body, names) : ['browser'];
+  };
+  const ex = (n: N, names: string[]): Json => {
+    const x = (m: N): Json => ex(m, names), all = (l: N[]): Json[] => l.map((a) => (!a ? left('a hole in a list') : a.type === 'SpreadElement' ? ['...', x(a.argument)] : x(a)));
+    switch (n.type) {
+      case 'Literal': return n.regex || typeof n.value === 'bigint' ? left('a regular expression or a big integer') : ['#', n.value];
+      case 'TemplateLiteral': return ['`', ...n.quasis.flatMap((q: N, i: number) => [...(q.value.cooked ? [['#', q.value.cooked]] : []), ...(n.expressions[i] ? [x(n.expressions[i])] : [])])];
+      case 'Identifier': return n.name === 'undefined' ? ['#u'] : names.includes(n.name) ? ['$', n.name] : left(`\`${n.name}\``);
+      case 'TSAsExpression': case 'TSNonNullExpression': case 'TSSatisfiesExpression': case 'ParenthesizedExpression': return x(n.expression);
+      case 'ChainExpression': return ['~', x(n.expression)];
+      case 'MemberExpression':
+        if (!n.computed && n.object.type === 'Identifier' && n.object.name === '$') return n.property.name === '$locale' ? (lang ? ['#', lang] : left('the visitor’s language')) : ['$', n.property.name];
+        return n.computed ? [n.optional ? '?[' : '[', x(n.object), x(n.property)] : [n.optional ? '?.' : '.', x(n.object), n.property.name];
+      case 'ConditionalExpression': return ['?', x(n.test), x(n.consequent), x(n.alternate)];
+      case 'LogicalExpression': return [n.operator, x(n.left), x(n.right)];
+      case 'BinaryExpression': return BINARY.has(n.operator) ? [n.operator, x(n.left), x(n.right)] : left(`\`${n.operator}\``);
+      case 'UnaryExpression': return n.operator === '!' ? ['!', x(n.argument)] : n.operator === '-' ? ['neg', x(n.argument)] : left(`\`${n.operator}\``);
+      case 'SequenceExpression': return [',', ...n.expressions.map(x)];
+      case 'ArrayExpression': return ['[]', ...all(n.elements)];
+      case 'ObjectExpression': return ['{}', ...n.properties.flatMap((p: N) => (p.type === 'SpreadElement' || p.computed || p.method || p.kind !== 'init' ? left('a computed key') : [p.key.name ?? String(p.key.value), x(p.value)]))];
+      case 'ArrowFunctionExpression': case 'FunctionExpression': return fn(n, names);
+      case 'NewExpression': return n.callee.name === 'Set' && n.arguments.length === 1 ? ['f', 'Set', x(n.arguments[0])] : left(`\`new ${n.callee.name}\``);
+      case 'CallExpression': return call(n, names, x, () => all(n.arguments));
+    }
+    return left(`a \`${n.type}\``);
+  };
+  const call = (n: N, names: string[], x: (m: N) => Json, args: () => Json[]): Json => {
+    const c = n.callee;
+    // another function of the table, and the compiler's `(($) => …)($)`
+    if (c.type === 'MemberExpression' && c.computed && c.object.name === 'f' && !names.includes('f') && typeof c.property.value === 'number') return inTable(c.property.value, names);
+    if (c.type === 'ArrowFunctionExpression' && c.params[0]?.name === '$' && c.body.type !== 'BlockStatement') return ex(c.body, names);
+    if (c.type === 'MemberExpression' && !c.computed) {
+      const st = c.object.type === 'Identifier' ? `${c.object.name}.${c.property.name}` : '';
+      if (STATICS.has(st) && !names.includes(c.object.name)) return ['f', st, ...args()];
+      if (!METHODS.has(c.property.name) || n.optional) left(`\`.${c.property.name}()\``);
+      // (`.filter(Boolean)`)
+      const f = n.arguments[0]?.name === 'Boolean' && !names.includes('Boolean') ? [['f', 'Boolean']] : args();
+      return [c.optional ? '?()' : '()', c.property.name, x(c.object), ...f];
+    }
+    if (c.type !== 'Identifier') return left('a call');
+    // whether a token is stored
+    if (c.name === '$so') return ['browser'];
+    if (names.includes(c.name)) return ['call', x(c), ...args()];
+    if (own.has(c.name)) return ['call', ['h', helper(c.name)], ...args()];
+    if (c.name === 'date') {
+      const [v, s, t] = n.arguments, style = !s || s.value === null ? 'medium' : s.value;
+      const table = !t && lang && /^(full|long|medium|short)$/.test(style) ? dateTable(lang, style as DateStyle) : null;
+      if (!table) return left('`date()` with a time, a pattern or the visitor’s language');
+      dates[style] = table;
+      return ['f', 'date', x(v), ['#', style]];
+    }
+    return FNS.has(c.name) ? ['f', c.name, ...args()] : left(`\`${c.name}()\``);
+  };
+  return { helpers, dates, compile: (i: number): Json => inTable(i, []) };
+}
+
+const VOID = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
+const attrText = (s: string) => s.replace(/&/g, '&amp;').replace(/\u00a0/g, '&nbsp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const WHAT: Record<string, string> = { if: 'data-sn-if', for: 'data-sn-for', ch: '<sn-component use>', text: 'data-sn-text', attr: 'data-sn-attr', class: 'data-sn-class', show: 'data-sn-show', style: 'data-sn-style', model: 'data-sn-model', cmp: 'a component’s script' };
+
+/**
+ * The template of a built page (`html`) from its early parts; `ids`: its placeholders; `helpers`: the helpers module.
+ * Null when the server could write nothing the page does not have already.
+ */
+export function serverHtml(html: string, early: EarlyParts, ids: number[], helpers: { source: string; file: string } | null): Made | null {
+  // an anchor whose content the HTML parser would move (a `<div>` in a `<p>`): the browser's
+  const moved = new Set<number>();
+  for (;;) {
+    const made = template(html, early, ids, helpers, moved), bad = made && misplaced(made.template.body);
+    if (!bad?.length) return made;
+    const before = moved.size;
+    for (const id of bad) moved.add(id);
+    if (moved.size === before) return null;
+  }
+}
+
+function template(html: string, early: EarlyParts, ids: number[], helpers: { source: string; file: string } | null, moved: Set<number>): Made | null {
+  const doc = parse(html) as N, { ir, fns } = early;
+  const attrs = (n: N): Record<string, string> => Object.fromEntries((n.attrs ?? []).map((a: N) => [(a.prefix ? a.prefix + ':' : '') + a.name, a.value]));
+  const lang = early.lang;
+  const E = expressions(fns, lang, helpers ? helperNodes(helpers.source, helpers.file) : new Map());
+  const why = new Set<string>(), slots = new Set(ids.map(String));
+  let filled = 0;
+  const contents = new Map<number, N>(), roots = new Map(ir.roots.map((r) => [r.id!, r]));
+  const visit = (n: N) => {
+    const id = n.nodeName === 'template' ? /^sn-t-(\d+)$/.exec(attrs(n).id ?? '') : null;
+    if (id) contents.set(+id[1]!, n.content);
+    (n.childNodes ?? []).forEach(visit);
+  };
+  visit(doc);
+  /** a binding's part of the template; null: left to the browser */
+  const attempt = <T>(b: Pick<Binding, 'k'> | null, on: string, f: () => T): T | null => {
+    try { const r = f(); filled++; return r; } catch (e) {
+      if (!(e instanceof Left)) throw e;
+      why.add(`${b ? WHAT[b.k] ?? b.k : 'state'} on ${on}: ${e.message}`);
+      return null;
+    }
+  };
+  const push = (out: Json[], ...xs: Array<Json | null>) => {
+    for (const x of xs) if (x === null || x === '') continue; else if (typeof x === 'string' && typeof out.at(-1) === 'string') out[out.length - 1] += x; else out.push(x);
+  };
+  const bodies = new Map<number, Json[] | null>();
+  /** what a template's rows or branch write: its content, without the comments the early script needs in its own clones */
+  const body = (id: number): Json[] => {
+    const had = bodies.get(id);
+    if (had !== undefined) return had ?? left('a component inside itself');
+    bodies.set(id, null);
+    const t = ir.templates[id], at = contents.get(id);
+    if (!at) return left('a template the page does not have');
+    const top = t?.w ? at.childNodes[0] : at, defs = new Map<N, NodeDef>();
+    for (const d of t?.nodes ?? []) defs.set((d.path ?? []).reduce((n: N, i: number) => n?.childNodes[i], top), d);
+    const out: Json[] = [];
+    nodes(top.childNodes, (n) => defs.get(n), out, true);
+    bodies.set(id, out);
+    return out;
+  };
+  const nodes = (list: N[], defOf: (n: N) => NodeDef | undefined, out: Json[], inside: boolean) => {
+    for (const n of list) {
+      const def = defOf(n), inner: Json[] = [];
+      const state = def?.state != null ? attempt(null, `<${n.nodeName}>`, () => E.compile(def.state!)) : null;
+      node(n, def, defOf, state ? inner : out, inside);
+      if (state) push(out, ...(inner.every((x) => typeof x === 'string') ? inner : [['state', '$s' + def!.sid, state, inner]]));
+    }
+  };
+  const node = (n: N, def: NodeDef | undefined, defOf: (n: N) => NodeDef | undefined, out: Json[], inside: boolean) => {
+    const b = def?.b ?? [];
+    if (n.nodeName === '#comment') {
+      if (!inside) push(out, `<!--${n.data}-->`);
+      for (const x of b) push(out, attempt(x, 'the page', (): Json => {
+        if (def!.id != null && moved.has(def!.id) && !inside) left('the HTML parser would move its content out of the element it is in');
+        if (x.k === 'if') return ['if', E.compile(x.f!), body(x.x!), x.z != null ? body(x.z) : []];
+        if (x.k === 'for') { const t = ir.templates[x.x!]; return ['for', E.compile(x.f!), t?.item ?? 'item', t?.index ?? null, body(x.x!)]; }
+        if (x.k === 'ch') return ['ch', E.compile(x.f!), x.c!.map((c) => [ir.templates[c]?.item ?? 'item', body(c)])];
+        // a text without an element: at the page's top level it is a node the early script finds itself
+        return x.k === 'text' && inside ? ['t', E.compile(x.f!), ''] : left('a text without an element');
+      }));
+      return;
+    }
+    if (!n.tagName) { push(out, serializeOuter(n)); return; }
+    const a = attrs(n), on = `<${n.tagName}>`;
+    if (n.tagName === 'script' && a.type === 'application/json' && slots.has(a['data-sn']!)) { push(out, `<script type="application/json" data-sn="${a['data-sn']}">`, ['json', +a['data-sn']!], '</script>'); return; }
+    const dyn: Json[] = [], classes: Json[] = [], styles: Json[] = [];
+    let text: Json | null = null, after: Json | null = null;
+    const set = (name: string, e: Json, url = false) => { dyn.push(['a', name, e, url ? 1 : 0, a[name] ?? null]); delete a[name]; };
+    for (const x of b) if (x.f != null) attempt(x, on, () => {
+      const e = E.compile(x.f!);
+      if (x.k === 'text' && x.n !== '+') text = ['t', e, serialize(n)];
+      else if (x.k === 'text' && inside) after = ['t', e, ''];
+      else if (x.k === 'attr') set(x.n!, e, URL_ATTR.test(x.n!.toLowerCase()) || x.n!.toLowerCase().endsWith('srcset'));
+      else if (x.k === 'show') set('hidden', ['!', e]);
+      else if (x.k === 'class') classes.push([x.n ?? null, e]);
+      else if (x.k === 'style') styles.push([x.n!, e]);
+      else left('the browser’s');
+    });
+    if (classes.length) { dyn.push(['c', a.class ?? '', classes]); delete a.class; }
+    if (styles.length) { dyn.push(['s', a.style ?? '', styles]); delete a.style; }
+    push(out, `<${n.tagName}` + Object.entries(a).map(([k, v]) => ` ${k}="${attrText(v)}"`).join(''), ...dyn, '>');
+    if (!VOID.test(n.tagName)) {
+      // (a `<template>`'s own content, the head's among them, stays as it is)
+      if (text) push(out, text); else if (n.nodeName === 'template') push(out, serialize(n)); else nodes(n.childNodes, defOf, out, inside);
+      push(out, `</${n.tagName}>`);
+    }
+    if (after) push(out, after);
+  };
+  const out: Json[] = [];
+  nodes(doc.childNodes, (n) => { const id = n.nodeName === '#comment' ? /^sn (\d+)$/.exec(n.data)?.[1] : attrs(n)['data-sn']; return id === undefined || n.nodeName === 'script' ? undefined : roots.get(+id); }, out, false);
+  if (!filled) return null;
+  const resources = Object.fromEntries(Object.entries(ir.emb ?? {}).map(([n, x]) => [n, { ...(x.select ? { select: x.select } : {}), ...(x.ls ? { list: true as const } : {}) }]));
+  return { template: { resources, dates: E.dates, helpers: E.helpers, body: out }, filled, left: [...why] };
+}
+
+/** The page's anchors that the HTML parser takes apart, with one row or either branch written at each. */
+function misplaced(body: Json[]): number[] {
+  const bad = new Set<number>();
+  for (const second of [false, true]) {
+    const write = (all: Json[]): string => all.map((x) => {
+      if (typeof x === 'string') return x;
+      const [k, , c, d, e] = x as [string, Json, any, any, any];
+      if (k === 'if') return write(second && d.length ? d : c);
+      if (k === 'for') return write(e);
+      if (k === 'ch') return write((c.at(second ? -1 : 0) ?? [0, []])[1]);
+      return k === 'state' ? write(d) : k === 't' ? 'x' : '';
+    }).join('');
+    const visit = (n: N) => {
+      const id = n.nodeName === '#comment' && /^sn (\d+)$/.exec(n.data)?.[1];
+      // its own end among its siblings (rows write no comments of their own)
+      if (id && !n.parentNode.childNodes.slice(n.parentNode.childNodes.indexOf(n)).find((x: N) => x.nodeName === '#comment' && /^\/?sn( |$)/.test(x.data) && x !== n)?.data.startsWith('/')) bad.add(+id);
+      (n.childNodes ?? []).forEach(visit);
+    };
+    visit(parse(write(body)));
+  }
+  return [...bad];
+}

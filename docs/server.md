@@ -167,6 +167,44 @@ browser sent with its request for the page.
 Pages are sent with `Cache-Control: private, no-cache`, so a shared cache never gives one user's page to
 another.
 
+## Finished HTML for chosen pages
+
+Experimental, and in sinter-axum only: the option, the manifest's `html` field and the crate's feature may change in
+any release.
+
+A page with embedded data shows it in the first frame, but its HTML holds the data as JSON: a reader that runs
+no script (some crawlers, link previews, AI readers) sees none of it. List the pages such readers should see:
+
+```js
+sinter({ embed: { html: ['/', '/article/:slug'] } })
+```
+
+Paths are written as `sinter-embed.json` lists them. The build turns each of these pages into a template, which the
+server fills with the page's data: no JavaScript runs there. In the browser nothing changes. The script in
+the head draws the page as on every other page, over what the server wrote, and a visitor whose token is in the
+browser never sees the signed-out version of a list or a branch.
+
+```toml
+sinter-axum = { version = "0.26", features = ["html"] }
+```
+
+```rust
+let layer = Embed::from_dir("../web/dist").api(api).time_zone("Europe/Berlin").build()?;
+```
+
+`time_zone` is for the dates in the finished HTML (default: the server's). The other servers ignore the list and send
+these pages like the rest. Things to know:
+
+- **What the server can't write is left to the browser**, and the build prints each such place with the reason: helpers
+  that use more than plain expressions, `const`, `if` and `return` (regular expressions, loops, packages), times, number
+  formats and relative dates, scripts of components, form fields, and what only the browser knows (a stored token, saved settings).
+- **The page is sent in one piece**, once its data is there, so a failure is a real `502` or `504`.
+- **Finished pages are kept** (16 MB at most) and sent again while the API's answers are byte for byte the same.
+  The API is still asked for every page, so nothing goes stale. A page whose data changed, or differs per visitor, is
+  filled again.
+- A path without embedded data, or whose page always needs a session (`data-sn-signed-in`), is a build error. The list needs
+  `firstPaint`, and does not work with `incremental` yet.
+
 ## Options
 
 | Option | Default |
