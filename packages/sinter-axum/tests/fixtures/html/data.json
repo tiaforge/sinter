@@ -1,7 +1,7 @@
 {
   "shows": { "items": [
-    { "id": "a", "slug": "late jazz/ä", "title": "Late <b>Jazz</b> & \"more\"", "by": { "name": "Ada </script>" }, "site": "https://example.com/?a=1&b=2", "start": "2026-12-01T23:30:00.000Z", "venue": "v1", "tags": "jazz, folk ,jazz", "left": 0 },
-    { "id": "b", "slug": "b", "title": "Plain", "by": null, "site": "javascript:alert(1)", "start": "2026-02-03", "venue": "gone", "tags": "", "left": 3.5 },
+    { "id": "a", "slug": "late jazz/ä", "title": "Late <b>Jazz</b> & \"more\"", "by": { "name": "Ada </script>" }, "site": "https://example.com/?a=1&b=2", "start": "2026-12-01T23:30:00.000Z", "venue": "v1", "tags": "jazz, folk ,jazz", "left": 0, "price": 1234.5 },
+    { "id": "b", "slug": "b", "title": "Plain", "by": null, "site": "javascript:alert(1)", "start": "2026-02-03", "venue": "gone", "tags": "", "left": 3.5, "price": "12" },
     { "id": "c", "slug": "", "title": "", "tags": "é" }
   ] },
   "venues": [{ "id": "v1", "name": "Hall 1" }, { "id": "v2", "name": "Säal" }]

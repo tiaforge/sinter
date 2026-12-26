@@ -190,7 +190,7 @@ test('the real md.parse (sinter-markdown): the module\'s result is the helper\'s
     const dist = join(app, 'dist');
     await build({ root: app, logLevel: 'silent', plugins: [sinter({ libraries: ['@tiaforge-ui/sinter-markdown'], lazy: ['@tiaforge-ui/sinter-markdown'], embed: true, compute: ['md.parse'] })], resolve: { alias, dedupe: ['@tiaforge-ui/sinter'] }, build: { outDir: dist, emptyOutDir: true, minify: false } });
     const m = JSON.parse(readFileSync(join(dist, 'sinter-embed.json'), 'utf8'));
-    expect(m.pages[0].compute).toEqual([{ id: expect.any(Number), fn: 0, needs: ['article'] }]);
+    expect(m.pages[0].compute).toEqual([{ id: expect.any(Number), fn: 0, needs: ['article'], markdown: ['article', 'body'] }]);
     const mod = await import(pathToFileURL(join(dist, 'sinter-compute.mjs')).href) as { compute: (fn: number, data: unknown[]) => string | null };
     const md = await import('../../packages/sinter-markdown/sinter/index.js') as unknown as { parse: (s: string) => unknown };
     for (const body of ['# Title\n\nSome *text*, `code` and [a link](https://example.com).\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n', '', 'plain']) {

@@ -49,7 +49,110 @@
       "December \u0001, \u0003"
      ]
     },
+    "times": {
+     "medium short": {
+      "days": [
+       "Jan \u0001, \u0003, \u0006",
+       "Feb \u0001, \u0003, \u0006",
+       "Mar \u0001, \u0003, \u0006",
+       "Apr \u0001, \u0003, \u0006",
+       "May \u0001, \u0003, \u0006",
+       "Jun \u0001, \u0003, \u0006",
+       "Jul \u0001, \u0003, \u0006",
+       "Aug \u0001, \u0003, \u0006",
+       "Sep \u0001, \u0003, \u0006",
+       "Oct \u0001, \u0003, \u0006",
+       "Nov \u0001, \u0003, \u0006",
+       "Dec \u0001, \u0003, \u0006"
+      ],
+      "hours": [
+       "12:\u0001 AM",
+       "1:\u0001 AM",
+       "2:\u0001 AM",
+       "3:\u0001 AM",
+       "4:\u0001 AM",
+       "5:\u0001 AM",
+       "6:\u0001 AM",
+       "7:\u0001 AM",
+       "8:\u0001 AM",
+       "9:\u0001 AM",
+       "10:\u0001 AM",
+       "11:\u0001 AM",
+       "12:\u0001 PM",
+       "1:\u0001 PM",
+       "2:\u0001 PM",
+       "3:\u0001 PM",
+       "4:\u0001 PM",
+       "5:\u0001 PM",
+       "6:\u0001 PM",
+       "7:\u0001 PM",
+       "8:\u0001 PM",
+       "9:\u0001 PM",
+       "10:\u0001 PM",
+       "11:\u0001 PM"
+      ]
+     }
+    },
+    "numbers": {
+     "{\"style\":\"currency\",\"currency\":\"EUR\"}": [
+      "€",
+      "",
+      "-€",
+      "",
+      ".",
+      ",",
+      3,
+      3,
+      1,
+      2,
+      2,
+      0
+     ]
+    },
     "helpers": [
+     [
+      "=>",
+      [
+       "n"
+      ],
+      [
+       "()",
+       "map",
+       [
+        "f",
+        "range",
+        [
+         "??",
+         [
+          "$",
+          "n"
+         ],
+         [
+          "#",
+          0
+         ]
+        ]
+       ],
+       [
+        "=>",
+        [
+         "_",
+         "i"
+        ],
+        [
+         "+",
+         [
+          "$",
+          "i"
+         ],
+         [
+          "#",
+          1
+         ]
+        ]
+       ]
+      ]
+     ],
      [
       "=>",
       [
@@ -118,6 +221,7 @@
       ]
      ]
     ],
+    "parts": {},
     "body": [
      "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shows</title>  <script src=\"/assets/sinter-head.js\"></script>\n  <script src=\"/assets/index-head.js\"></script>\n  <script type=\"speculationrules\">{\"prefetch\":[{\"where\":{\"and\":[{\"href_matches\":[\"/\\\\?*#*\",\"/index.html\\\\?*#*\"]},{\"not\":{\"selector_matches\":\"[download], [target]:not([target=\\\"_self\\\"]), [rel~=\\\"nofollow\\\"]\"}},{\"not\":{\"href_matches\":\"?*\",\"relative_to\":\"document\"}}]},\"eagerness\":\"moderate\"}]}</script>\n  <script type=\"module\" fetchpriority=\"low\" crossorigin=\"\" src=\"/assets/index.js\" async=\"\"></script>\n  <script type=\"application/json\" data-sn=\"9\">",
      [
@@ -129,7 +233,7 @@
       "json",
       10
      ],
-     "</script>\n<template id=\"sn-t-0\">\n<li class=\"show\">\n      <a></a> by <!----><!---->.\n      <a>Site</a>\n      <!--sn--><!--/sn-->\n      <!--sn--><!--/sn-->\n      \n      <!--sn--><!--/sn-->\n      <button type=\"button\"></button>\n      <small></small>\n    </li>\n</template><template id=\"sn-t-1\"><time></time></template><template id=\"sn-t-2\"><b></b></template><template id=\"sn-t-3\"><i>Somewhere</i></template><template id=\"sn-t-4\"><em></em></template><template id=\"sn-t-5\"><li>Nothing</li></template><template id=\"sn-t-6\"><tr><td></td></tr></template><template id=\"sn-t-7\"><div></div></template></head><body><h1 data-sn=\"0\"",
+     "</script>\n<template id=\"sn-t-0\">\n<li class=\"show\">\n      <a></a> by <!----><!---->.\n      <a>Site</a>\n      <!--sn--><!--/sn-->\n      <data></data> <data></data>\n      <!--sn--><!--/sn-->\n      <!--sn--><!--/sn-->\n      \n      <!--sn--><!--/sn-->\n      <button type=\"button\"></button>\n      <small></small>\n    </li>\n</template><template id=\"sn-t-1\"><time></time></template><template id=\"sn-t-2\"><i></i></template><template id=\"sn-t-3\"><b></b></template><template id=\"sn-t-4\"><i>Somewhere</i></template><template id=\"sn-t-5\"><em></em></template><template id=\"sn-t-6\"><li>Nothing</li></template><template id=\"sn-t-7\"><tr><td></td></tr></template><template id=\"sn-t-8\"><div></div></template></head><body><h1 data-sn=\"0\"",
      [
       "c",
       "top",
@@ -427,6 +531,81 @@
           ],
           []
          ],
+         "\n      <data>",
+         [
+          "t",
+          [
+           "f",
+           "time",
+           [
+            ".",
+            [
+             "$",
+             "s"
+            ],
+            "start"
+           ],
+           [
+            "#",
+            "medium short"
+           ]
+          ],
+          ""
+         ],
+         "</data> <data>",
+         [
+          "t",
+          [
+           "f",
+           "number",
+           [
+            ".",
+            [
+             "$",
+             "s"
+            ],
+            "price"
+           ],
+           [
+            "#",
+            "{\"style\":\"currency\",\"currency\":\"EUR\"}"
+           ]
+          ],
+          ""
+         ],
+         "</data>\n      ",
+         [
+          "for",
+          [
+           "call",
+           [
+            "h",
+            0
+           ],
+           [
+            ".",
+            [
+             "$",
+             "s"
+            ],
+            "left"
+           ]
+          ],
+          "n",
+          null,
+          [
+           "<i>",
+           [
+            "t",
+            [
+             "$",
+             "n"
+            ],
+            ""
+           ],
+           "</i>"
+          ]
+         ],
          "\n      ",
          [
           "if",
@@ -527,7 +706,7 @@
            "call",
            [
             "h",
-            0
+            1
            ],
            [
             ".",

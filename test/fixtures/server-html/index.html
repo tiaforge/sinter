@@ -13,6 +13,8 @@
       <a data-sn-href="/shows/{s.slug}" data-sn-text="s.title"></a> by <template data-sn-text="s.by?.name ?? 'nobody'"></template>.
       <a data-sn-attr="{ href: s.site }">Site</a>
       <template data-sn-if="s.start"><time data-sn-attr="{ datetime: s.start }" data-sn-text="date(s.start, 'long')"></time></template>
+      <data data-sn-text="date(s.start, 'medium', 'short')"></data> <data data-sn-text="number(s.price, { style: 'currency', currency: 'EUR' })"></data>
+      <template data-sn-for="n in stars(s.left)"><i data-sn-text="n"></i></template>
       <template data-sn-if="venues.find((v) => v.id === s.venue)"><b data-sn-text="venues.find((v) => v.id === s.venue).name"></b></template>
       <template data-sn-else><i>Somewhere</i></template>
       <template data-sn-for="t in tags(s.tags)"><em data-sn-text="t"></em></template>

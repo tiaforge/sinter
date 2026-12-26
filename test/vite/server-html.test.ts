@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { numberTable, timeTable } from '../../src/compiler/server-formats.js';
+import { serverHtml } from '../../src/server-html.js';
 import sinter from '../../src/vite.js';
 
 const { JSDOM } = createRequire(import.meta.url)('jsdom') as { JSDOM: new (html: string, options?: object) => { window: Window & typeof globalThis } };
@@ -50,6 +52,36 @@ test('what stays with the browser is said, with the reason', () => {
   expect(said).toContain('the helper `shout()`: `.replace()`');
   expect(said).toContain('data-sn-for on the page: the HTML parser would move its content');
   expect(said.split('\n')).toHaveLength(3);
+});
+
+test('dates with a time and numbers are tables in most languages, which the server test reads', () => {
+  const numbers: unknown[] = [], times: unknown[] = [], none: string[] = [];
+  const formats: Array<Record<string, unknown>> = [{}, { style: 'currency', currency: 'EUR' }, { style: 'currency', currency: 'JPY' }, { style: 'percent', maximumFractionDigits: 1 }, { minimumFractionDigits: 2, maximumFractionDigits: 2 }, { useGrouping: false }, { style: 'unit', unit: 'kilometer' }];
+  for (const lang of ['en', 'en-GB', 'de', 'de-CH', 'fr', 'es', 'pl', 'ja', 'en-IN']) {
+    for (const o of formats) {
+      const t = numberTable(lang, o), f = new Intl.NumberFormat(lang, o as Intl.NumberFormatOptions);
+      if (t) numbers.push([t, [0, -0, 7, -0.004, 0.125, 1.005, 999.995, 1234, -1234.5, 9999999.99, 1e21, 1.5e-7].map((n) => [Object.is(n, -0) ? '-0' : String(n), f.format(n)])]); else none.push(`${lang} ${JSON.stringify(o)}`);
+    }
+    for (const [style, time] of [['medium', 'short'], ['full', 'medium'], [null, 'short'], ['short', 'long']] as const) {
+      const t = timeTable(lang, style, time), f = new Intl.DateTimeFormat(lang, { ...(style ? { dateStyle: style } : {}), timeStyle: time, timeZone: 'Europe/Berlin' });
+      if (t) times.push([t, ['2026-01-01T00:05:09Z', '2026-07-31T10:59:00Z', '2026-12-31T23:30:59Z', '2024-02-29'].map((d) => [d, f.format(new Date(d))])]); else none.push(`${lang} ${style} ${time}`);
+    }
+  }
+  // a time zone's name (`long`) is no table's
+  expect(none.filter((x) => !x.endsWith(' long'))).toEqual([]);
+  expect([numberTable('en', { notation: 'compact' }), numberTable('ar-EG', {}), numberTable('en', { style: 'unit', unit: 'kilometer', unitDisplay: 'long' }), timeTable('fa', 'medium', 'short'), numberTable('en', { style: 'currency' })]).toEqual([null, null, null, null, null]);
+  const file = join(kept, 'formats.json'), made = JSON.stringify({ numbers, times }) + '\n';
+  if (process.env.UPDATE) writeFileSync(file, made);
+  expect(readFileSync(file, 'utf8')).toBe(made);
+});
+
+test('a helper the server runs is read from its placeholder, by its arguments; a package\'s helper alone is the browser\'s', () => {
+  const page = '<!doctype html><html><head><script type="application/json" data-sn="7"></script><script type="application/json" data-sn="8"></script></head><body><p data-sn="1"></p><p data-sn="2"></p><p data-sn="3"></p></body></html>';
+  const call = (arg: string) => `$cw(() => $cq(0, "parse", () => [($.$r.${arg})]))`, root = (id: number, f: number) => ({ id, tag: 'p', b: [{ k: 'text' as const, f }] });
+  const made = serverHtml(page, { ir: { roots: [root(1, 0), root(2, 1), root(3, 2)], templates: [], cp: [[7, 0, 'parse'], [8, 0, 'parse']], emb: { a: { id: 5, select: null } } }, fns: [`($) => ${call('b')}.n`, `($) => ${call('a')}.n`, '($) => md$parse($.$r.a)'],
+    helpers: [], namespaces: { md: ['parse'] }, jobs: [{ id: 7, code: '$.$q(0, "parse", () => [$.$r.a])' }, { id: 8, code: '$.$q(0, "parse", () => [$.$r.b])' }] }, [7, 8], null, () => null)!;
+  expect(JSON.stringify(made.template.body)).toContain('["t",[".",["result",8],"n"],""],"</p><p data-sn=\\"2\\">",["t",[".",["result",7],"n"],""]');
+  expect(made.left.join()).toContain("with `sinter({ compute: ['md.parse'] })` the server runs it");
 });
 
 /** the page's elements and texts, as the early script leaves them (`run`) or as they are in the HTML */

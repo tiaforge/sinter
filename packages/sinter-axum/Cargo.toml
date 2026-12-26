@@ -21,9 +21,13 @@ macros = ["dep:sinter-axum-macros"]
 # opt-in: fetch over HTTP (reqwest, rustls): an API on another server (`Embed::upstream`) and absolute `src` URLs
 upstream = ["dep:reqwest"]
 # opt-in: run the helpers a build lists in `sinter({ compute })` (`Embed::compute`), in worker processes of Node or Bun
+compute = ["jobs", "tokio/process", "tokio/io-util", "tokio/sync", "tokio/rt"]
+# opt-in: `md.parse` of sinter-markdown among those helpers runs in this process, in Rust, without a worker
+markdown = ["jobs", "dep:pulldown-cmark"]
 # opt-in, experimental: finished HTML for the pages a build lists in `sinter({ embed: { html } })`
-html = ["dep:jiff", "dep:ryu-js", "serde_json/preserve_order"]
-compute = ["tokio/process", "tokio/io-util", "tokio/sync", "tokio/rt"]
+html = ["markdown", "dep:jiff", "dep:ryu-js", "serde_json/preserve_order"]
+# internal: `compute` or `markdown`
+jobs = []
 
 [dependencies]
 axum = { version = "0.8", default-features = false }
@@ -36,6 +40,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http = "1"
 http-body-util = "0.1"
 percent-encoding = "2"
+pulldown-cmark = { version = "0.13", default-features = false, optional = true }
 jiff = { version = "0.2", optional = true }
 ryu-js = { version = "1", optional = true }
 serde = { version = "1", features = ["derive"] }

@@ -49,6 +49,8 @@ mod gzip;
 #[cfg(feature = "html")]
 mod html;
 mod manifest;
+#[cfg(feature = "markdown")]
+mod markdown;
 mod url;
 
 #[cfg(feature = "compute")]
@@ -80,7 +82,7 @@ use bytes::Bytes;
 use futures_util::{FutureExt, StreamExt, future::BoxFuture, stream};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode, header};
 use http_body_util::{BodyExt, Limited};
-#[cfg(feature = "compute")]
+#[cfg(feature = "jobs")]
 use manifest::Slot;
 use manifest::{Page, PlaceholderDesc, When};
 use std::{
@@ -400,7 +402,7 @@ impl Embed {
         // the build's helpers: only when it has jobs and they are asked for; their files missing is an error
         #[cfg(feature = "compute")]
         let compute = match (self.compute, files) {
-            (Some(c), Some(f)) if pages.iter().any(|p| !p.jobs.is_empty()) => {
+            (Some(c), Some(f)) if pages.iter().flat_map(|p| &p.jobs).any(worker_runs) => {
                 let pool = compute::Pool::new(c, &self.dir, &f.module, &f.worker, self.on_compute_error, self.max_bytes).map_err(Error)?;
                 if tokio::runtime::Handle::try_current().is_ok() {
                     pool.start();
@@ -844,14 +846,15 @@ fn is_file(path: &str, name: &str) -> bool {
 }
 
 /// Each cut of the page's future: its data's, or its job's, which waits for the data it reads.
-#[cfg(not(feature = "compute"))]
+#[cfg(not(feature = "jobs"))]
 fn slots(_: &EmbedLayer, _: usize, data: Vec<BoxFuture<'static, Fill>>, _: Instant) -> Vec<BoxFuture<'static, Fill>> {
     // without jobs, the cuts are the data placeholders, in order
     data
 }
 
 /// Each cut of the page's future: its data's, or its job's, which waits for the data it reads.
-#[cfg(feature = "compute")]
+#[cfg(feature = "jobs")]
+#[cfg_attr(not(feature = "compute"), allow(unused_variables))]
 fn slots(embed: &EmbedLayer, i: usize, data: Vec<BoxFuture<'static, Fill>>, deadline: Instant) -> Vec<BoxFuture<'static, Fill>> {
     let page = &embed.0.pages[i];
     if page.jobs.is_empty() {
@@ -865,7 +868,9 @@ fn slots(embed: &EmbedLayer, i: usize, data: Vec<BoxFuture<'static, Fill>>, dead
             Slot::Job(j) => {
                 let job = &page.jobs[j];
                 let needs: Vec<_> = job.needs.iter().map(|&k| shared[k].clone()).collect();
-                let (e, n) = (embed.clone(), job.job);
+                let e = embed.clone();
+                #[cfg(feature = "compute")]
+                let n = job.job;
                 async move {
                     // a job runs when each resource it reads was filled; else (left to the browser, or failed) it does
                     // not, and that is no error
@@ -876,13 +881,35 @@ fn slots(embed: &EmbedLayer, i: usize, data: Vec<BoxFuture<'static, Fill>>, dead
                             _ => return Fill::Browser,
                         }
                     }
-                    let (Some(pool), page) = (&e.0.compute, &e.0.pages[i]) else { return Fill::Browser };
-                    pool.run(&page.file, n, inputs, deadline, e.0.max_bytes).await.map_or(Fill::Browser, Fill::Data)
+                    #[cfg(feature = "markdown")]
+                    if let (Some(path), [answer]) = (&e.0.pages[i].jobs[j].markdown, &inputs[..]) {
+                        // (no text there: the browser's)
+                        return match markdown::job(answer, path) {
+                            Some(t) if t.len() <= e.0.max_bytes => Fill::Data(t.into()),
+                            _ => Fill::Browser,
+                        };
+                    }
+                    #[cfg(feature = "compute")]
+                    if let Some(pool) = &e.0.compute {
+                        let page = &e.0.pages[i];
+                        return pool.run(&page.file, n, inputs, deadline, e.0.max_bytes).await.map_or(Fill::Browser, Fill::Data);
+                    }
+                    Fill::Browser
                 }
                 .boxed()
             }
         })
         .collect()
+}
+
+/// Whether a job needs a worker (not `md.parse` with the `markdown` feature).
+#[cfg(feature = "compute")]
+fn worker_runs(j: &manifest::Job) -> bool {
+    #[cfg(feature = "markdown")]
+    let own = j.markdown.is_some();
+    #[cfg(not(feature = "markdown"))]
+    let own = j.job == u32::MAX;
+    !own
 }
 
 /// [`render`] with the page's own gzip ([`Embed::gzip`]): the same page, compressed, streamed or not as configured.
@@ -1003,7 +1030,9 @@ async fn render_html(
         })
         .collect();
     let slot = |id: u32| page.ids.iter().position(|x| *x == id).and_then(|k| data[k].as_deref());
-    let html = page.html.as_ref().expect("a template").render(&answers, &slot, params, &e.time_zone);
+    let template = page.html.as_ref().expect("a template");
+    let results = template.results().iter().filter_map(|id| Some((*id, serde_json::from_slice(slot(*id)?).ok()?))).collect();
+    let html = template.render(&answers, &slot, &results, params, &e.time_zone);
     let body: Bytes = if gz { gzip::whole(html.as_bytes()) } else { html.into() };
     let f = Finished { data, body: body.clone() };
     let size = f.size() + key.len();

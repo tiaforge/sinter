@@ -195,9 +195,15 @@ let layer = Embed::from_dir("../web/dist").api(api).time_zone("Europe/Berlin").b
 `time_zone` is for the dates in the finished HTML (default: the server's). The other servers ignore the list and send
 these pages like the rest. Things to know:
 
+- **Markdown** is written when the server runs the parser: `lazy: ['@tiaforge-ui/sinter-markdown'], compute: ['md.parse']`
+  ([helpers the server runs](compute.md)). sinter-axum parses `md.parse(article.body)` itself, in Rust, so it needs no
+  other process. A call with options (`md.parse(article.body, { html: 'allow' })`) needs the crate's `compute` feature and
+  its workers; without them, the browser does it.
+- **Dates, times and numbers** (`date()`, `number()`) are written as `Intl` writes them, from tables the build makes.
 - **What the server can't write is left to the browser**, and the build prints each such place with the reason: helpers
-  that use more than plain expressions, `const`, `if` and `return` (regular expressions, loops, packages), times, number
-  formats and relative dates, scripts of components, form fields, and what only the browser knows (a stored token, saved settings).
+  that use more than plain expressions, `const`, `if` and `return` (regular expressions, loops, packages not in
+  `compute`), relative dates, formats that are no simple table (compact numbers, time zone names), scripts of components
+  (sinter-markdown's `<md-doc>` is written), form fields, and what only the browser knows (a stored token, saved settings).
 - **The page is sent in one piece**, once its data is there, so a failure is a real `502` or `504`.
 - **Finished pages are kept** (16 MB at most) and sent again while the API's answers are byte for byte the same.
   The API is still asked for every page, so nothing goes stale. A page whose data changed, or differs per visitor, is

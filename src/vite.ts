@@ -33,7 +33,7 @@ import type { Switches } from './compiler/proc.js';
 import { moduleEffect } from './prerender-build.js';
 import { hasCspMeta, movesToDirectory, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
 import { pageFiles, type SwapPage, swapModule } from './swap-build.js';
-import { serverHtml, type HtmlTemplate } from './server-html.js';
+import { serverHtml, type HtmlTemplate, type ServerPart } from './server-html.js';
 import { mergeSheets } from './merge-sheets.js';
 import { filesNamed, pageRoutes, rebaseHtml, redirectHtml, redirectsFile, relocateHtml, type OtherPoint, type PageEntry, type Route } from './page-urls.js';
 import { chain, chooserHtml, hreflangTags, manifestLocales, prefixPaths, segmentOf, type Locales } from './locales.js';
@@ -2856,8 +2856,14 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           if (n === undefined) jobs.set(k, (n = jobList.push(c) - 1));
           return n;
         };
+        // `md.parse(article.body)`, sinter-markdown's with its default options: a layer may run it without JavaScript
+        // (sinter-axum's `markdown` feature), from the path to its text in the answer
+        const markdownOf = (c: ComputeCall): { markdown?: string[] } => {
+          const path = c.export === 'parse' && c.needs.length === 1 && /(^|\/)sinter-markdown(\/|$)/.test(c.module) ? /^\(d\) => \[\(*d\[0\]((?:\??\.[\w$]+)*)\)*\]$/.exec(c.args)?.[1] : undefined;
+          return path === undefined ? {} : { markdown: [...c.needs[0]!.select?.split('.') ?? [], ...path.split(/\??\./).slice(1)] };
+        };
         const pages = [...embedPages].sort(([a], [b]) => a.localeCompare(b)).map(([rel, p]) => ({ file: p.file, paths: under(rel, p.paths), ...(p.arrays ? { arrays: p.arrays } : {}), data: p.data,
-          ...(p.compute?.length ? { compute: p.compute.map((c) => ({ id: c.id, fn: fnOf(c), needs: c.needs.map((x) => x.resource) })) } : {}) }));
+          ...(p.compute?.length ? { compute: p.compute.map((c) => ({ id: c.id, fn: fnOf(c), needs: c.needs.map((x) => x.resource), ...markdownOf(c) })) } : {}) }));
         if (jobList.length) {
           for (const [rel, p] of [...embedPages].sort(([a], [b]) => a.localeCompare(b))) if (p.compute?.length) r.logger.info(`sinter: ${rel}: the server runs ${p.compute.map((c) => `${c.text} (data-sn="${c.id}")`).join(', ')} (docs/compute.md)`);
           this.emitFile({ type: 'asset', fileName: COMPUTE_FILE, source: await computeModule(jobList) });
@@ -4553,13 +4559,19 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         const manifest = bundle[EMBED_FILE], text = (x: (typeof bundle)[string] | undefined) => (x?.type === 'asset' ? (typeof x.source === 'string' ? x.source : Buffer.from(x.source).toString()) : null);
         const m = JSON.parse(text(manifest) ?? '{ "pages": [] }') as { pages: Array<{ file: string; paths: string[]; data: Array<{ id: number }>; compute?: Array<{ id: number }>; html?: HtmlTemplate }> };
         const p = proj(), source = p.helpersFile ? { source: p.readFile(p.helpersFile) ?? '', file: p.helpersFile } : null;
+        // a component's content for the server, beside its early renderer (a module of the app is written from its root)
+        const serverPart = (early: string): ServerPart | null => {
+          const f = early.replace(/\.early\.\w+$/, '.server.json');
+          for (const file of [join(p.root, f), f]) try { return JSON.parse(p.readFile(file)!) as ServerPart; } catch { /* the other, or none */ }
+          return null;
+        };
         for (const path of htmlPaths) {
           const page = m.pages.find((x) => x.paths.includes(path));
           if (!page) this.error(`sinter({ embed: { html } }): \`${path}\` is no page with embedded data. Pages with some: ${m.pages.map((x) => `\`${x.paths[0]}\``).join(', ') || 'none'}`);
           if (page.html) continue;
           const rel = [...embedPages].find(([, x]) => x.file === page.file)![0], early = htmlParts.get(rel), html = text(bundle[page.file]) ?? text(bundle[rel]);
           if (early?.ir.si && early.ir.si.f == null) this.error(`sinter({ embed: { html } }): \`${path}\` needs a session (\`data-sn-signed-in\`), which the server cannot see`);
-          const made = early && html !== null ? serverHtml(html, early, [...page.data, ...page.compute ?? []].map((x) => x.id), source) : null;
+          const made = early && html !== null ? serverHtml(html, early, [...page.data, ...page.compute ?? []].map((x) => x.id), source, serverPart) : null;
           if (!made) { this.warn(`${path}: nothing of it can be written on the server; it is served as without \`html\``); continue; }
           page.html = made.template;
           resolved?.logger.info(`sinter: ${path}: finished HTML for ${made.filled} bindings${made.left.length ? `, left to the browser:\n  ${made.left.join('\n  ')}` : ''}`);
