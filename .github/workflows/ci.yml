@@ -114,6 +114,8 @@ jobs:
       - run: cargo test --workspace
       - run: cargo test --features upstream
       - run: cargo test --features compute
+      - run: cargo test --features markdown
+      - run: cargo test --features html
       - run: cargo build --no-default-features
 
   # the ASP.NET Core middleware that fills embedded data (packages/sinter-aspnetcore)

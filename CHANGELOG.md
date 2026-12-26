@@ -15,6 +15,15 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## 0.26.2 (2026-12-26)
 
+### Added
+
+- Experimental: `sinter({ embed: { html: ['/article/:slug'] } })` with sinter-axum's new `html` feature sends the listed pages as
+  finished HTML, for crawlers and link previews that run no script. An article's Markdown is in it with
+  `compute: ['md.parse']`. It may change in any release
+  ([finished HTML for chosen pages](docs/server.md#finished-html-for-chosen-pages)).
+- sinter-axum's new `markdown` feature runs `sinter({ compute: ['md.parse'] })` in its own process, in Rust: no worker, no
+  Node ([the contract for a server layer](docs/compute.md#the-contract-for-a-server-layer)).
+
 ### Changed
 
 - `md.parse` makes a `<br>` in a table cell a line break (a `break` node), whatever `html` says: a cell has no other way to

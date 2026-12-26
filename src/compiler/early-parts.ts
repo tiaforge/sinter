@@ -641,7 +641,7 @@ function partsOf(cx: Compiler, draw: Set<string> | null): Parts | null {
   // an app that sets no locale: the page's literal `<html lang>`, for the formatters and `$locale` (`$lang`)
   const lang = ownLang(cx);
   if (usedDraw.size) ir.dr = Object.fromEntries([...[...usedFans].map((n) => [n, { e: 1 as const }] as const), ...[...usedDraw].map((n) => { const d = cx.resources.find((r) => r.name === n)!; const t = cx.needsToken.has(n) ? settingsOf(cx, n)?.t : undefined; return [n, { select: d.select ?? null, ...(d.key || d.ls ? { ls: 1 as const } : {}), ...(t ? { t: [t.s, t.k] as ['l' | 's', string] } : {}) }] as const; })]);
-  const out = { ir, fns, helpers, namespaces, ...(formatters.length ? { formatters } : {}), ...(Object.keys(renderers).length ? { renderers } : {}), ...(lang ? { lang } : {}) };
+  const out = { ir, fns, helpers, namespaces, ...(formatters.length ? { formatters } : {}), ...(Object.keys(renderers).length ? { renderers } : {}), ...(lang ? { lang } : {}), ...(ir.cp ? { jobs: cx.computeJobs.map((j) => ({ id: j.id, code: j.code })) } : {}) };
   if (draw) return pkgLeft ? { ...out, pkgLeft } : out;
   // the resources a draw can have the data of: the ones requested early whose state at mount is predictable, and preloaded ones.
   // Over state too: a field may have another value at mount than its first one (a persisted one written meanwhile, an

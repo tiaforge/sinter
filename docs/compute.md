@@ -89,6 +89,11 @@ placeholders are.
 The JavaScript layer ([server.md](server.md)) imports the module and runs it on the server's own thread.
 `sinter-axum` and `Sinter.AspNetCore` run it in worker processes, with a time limit. A layer in another language needs the four parts below.
 
+With its `markdown` feature (part of `html`), sinter-axum runs `md.parse(article.body)` in its own process instead, with a
+Markdown parser in Rust, so a page with no other job needs no worker and no Node. The result is the one `md.parse` gives with its default
+options. Unusual input can differ in a few places, which the page then shows as the server read them: more tildes than two
+after `~~deleted~~~`, an empty list item or an indented line right after a link definition, and tabs before a line's end.
+
 ### `sinter-embed.json`
 
 Version 2, with two optional additions:
@@ -106,6 +111,9 @@ Version 2, with two optional additions:
 ```
 
 - The top-level `compute` is there only when some page has jobs. Its paths are relative to the manifest.
+- A job may have `"markdown": ["article", "body"]`: it is sinter-markdown's `md.parse` with one argument and no options,
+  and this is the path to its text in the resource's answer. A layer that can parse Markdown itself may answer such a
+  job without the module (sinter-axum does, below).
 - A page's `compute` is there only when the page has jobs. `id` is the placeholder's `data-sn`; `fn` is the job's
   number in the module (one number for the whole build: the same call on several pages is one job); `needs` names
   the resources of the page's `data` the job reads, in the order it reads them.

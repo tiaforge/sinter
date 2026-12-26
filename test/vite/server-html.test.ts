@@ -1,0 +1,123 @@
+// @vitest-environment node
+// `embed: { html }`: the template of a page, and the page a server fills from it. The fixture (packages/sinter-axum/tests/
+// fixtures/html) holds this app's build and the page sinter-axum made of it (its test writes and checks that): here
+// the build is compared with today's, and the finished page with what the browser draws from the data alone.
+// `UPDATE=1` writes the build anew; then `UPDATE=1 cargo test --features html --test html` in packages/sinter-axum.
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { build } from 'vite';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { numberTable, timeTable } from '../../src/compiler/server-formats.js';
+import { serverHtml } from '../../src/server-html.js';
+import sinter from '../../src/vite.js';
+
+const { JSDOM } = createRequire(import.meta.url)('jsdom') as { JSDOM: new (html: string, options?: object) => { window: Window & typeof globalThis } };
+const src = resolve(__dirname, '../../src'), app = resolve(__dirname, '../fixtures/server-html'), kept = resolve(__dirname, '../../packages/sinter-axum/tests/fixtures/html');
+const alias = [{ find: /^@tiaforge-ui\/sinter\/runtime$/, replacement: `${src}/runtime-entry.ts` }, { find: /^@tiaforge-ui\/sinter\/(?:runtime\/)?([\w-]+)$/, replacement: `${src}/$1.ts` }, { find: /^@tiaforge-ui\/sinter$/, replacement: `${src}/index.ts` }];
+// the server's `time_zone`
+process.env.TZ = 'Europe/Berlin';
+const out = mkdtempSync(join(tmpdir(), 'sinter-server-html-'));
+afterAll(() => rmSync(out, { recursive: true, force: true }));
+
+const logs: string[] = [];
+const make = (options: Parameters<typeof sinter>[0], outDir = join(out, 'other')) => {
+  const log = (m: string) => { logs.push(m); };
+  const customLogger = { info: log, warn: log, warnOnce: log, error: log, clearScreen() {}, hasErrorLogged: () => false, hasWarned: false };
+  return build({ root: app, configFile: false, customLogger, resolve: { alias }, plugins: [sinter(options)], build: { outDir, emptyOutDir: true } });
+};
+const read = (f: string) => readFileSync(join(out, 'dist', f), 'utf8');
+const data = JSON.parse(readFileSync(join(app, 'data.json'), 'utf8')) as Record<string, unknown>;
+interface Manifest { pages: Array<{ data: Array<{ id: number; resource: string }>; html?: { body: unknown[] } }> }
+let manifest: Manifest, plain: string;
+
+beforeAll(async () => {
+  await make({ embed: { html: ['/'] } }, join(out, 'dist'));
+  manifest = JSON.parse(read('sinter-embed.json')) as Manifest;
+  plain = read('index.html');
+});
+
+/** without the names' hashes, which change with the runtime */
+const unhashed = (s: string) => s.replace(/(\/assets\/[\w.-]+?)-[\w-]{8}\.(js|css)/g, '$1.$2');
+
+test('the build the server test fills is this one', () => {
+  const files = { 'index.html': unhashed(plain), 'sinter-embed.json': unhashed(JSON.stringify(manifest, null, 1)) + '\n', 'data.json': readFileSync(join(app, 'data.json'), 'utf8') };
+  if (process.env.UPDATE) { mkdirSync(kept, { recursive: true }); for (const [f, s] of Object.entries(files)) writeFileSync(join(kept, f), s); }
+  for (const [f, s] of Object.entries(files)) expect(readFileSync(join(kept, f), 'utf8')).toBe(s);
+});
+
+test('what stays with the browser is said, with the reason', () => {
+  const said = logs.find((l) => l.includes('finished HTML'))!;
+  expect(said).toContain('the helper `shout()`: `.replace()`');
+  expect(said).toContain('data-sn-for on the page: the HTML parser would move its content');
+  expect(said.split('\n')).toHaveLength(3);
+});
+
+test('dates with a time and numbers are tables in most languages, which the server test reads', () => {
+  const numbers: unknown[] = [], times: unknown[] = [], none: string[] = [];
+  const formats: Array<Record<string, unknown>> = [{}, { style: 'currency', currency: 'EUR' }, { style: 'currency', currency: 'JPY' }, { style: 'percent', maximumFractionDigits: 1 }, { minimumFractionDigits: 2, maximumFractionDigits: 2 }, { useGrouping: false }, { style: 'unit', unit: 'kilometer' }];
+  for (const lang of ['en', 'en-GB', 'de', 'de-CH', 'fr', 'es', 'pl', 'ja', 'en-IN']) {
+    for (const o of formats) {
+      const t = numberTable(lang, o), f = new Intl.NumberFormat(lang, o as Intl.NumberFormatOptions);
+      if (t) numbers.push([t, [0, -0, 7, -0.004, 0.125, 1.005, 999.995, 1234, -1234.5, 9999999.99, 1e21, 1.5e-7].map((n) => [Object.is(n, -0) ? '-0' : String(n), f.format(n)])]); else none.push(`${lang} ${JSON.stringify(o)}`);
+    }
+    for (const [style, time] of [['medium', 'short'], ['full', 'medium'], [null, 'short'], ['short', 'long']] as const) {
+      const t = timeTable(lang, style, time), f = new Intl.DateTimeFormat(lang, { ...(style ? { dateStyle: style } : {}), timeStyle: time, timeZone: 'Europe/Berlin' });
+      if (t) times.push([t, ['2026-01-01T00:05:09Z', '2026-07-31T10:59:00Z', '2026-12-31T23:30:59Z', '2024-02-29'].map((d) => [d, f.format(new Date(d))])]); else none.push(`${lang} ${style} ${time}`);
+    }
+  }
+  // a time zone's name (`long`) is no table's
+  expect(none.filter((x) => !x.endsWith(' long'))).toEqual([]);
+  expect([numberTable('en', { notation: 'compact' }), numberTable('ar-EG', {}), numberTable('en', { style: 'unit', unit: 'kilometer', unitDisplay: 'long' }), timeTable('fa', 'medium', 'short'), numberTable('en', { style: 'currency' })]).toEqual([null, null, null, null, null]);
+  const file = join(kept, 'formats.json'), made = JSON.stringify({ numbers, times }) + '\n';
+  if (process.env.UPDATE) writeFileSync(file, made);
+  expect(readFileSync(file, 'utf8')).toBe(made);
+});
+
+test('a helper the server runs is read from its placeholder, by its arguments; a package\'s helper alone is the browser\'s', () => {
+  const page = '<!doctype html><html><head><script type="application/json" data-sn="7"></script><script type="application/json" data-sn="8"></script></head><body><p data-sn="1"></p><p data-sn="2"></p><p data-sn="3"></p></body></html>';
+  const call = (arg: string) => `$cw(() => $cq(0, "parse", () => [($.$r.${arg})]))`, root = (id: number, f: number) => ({ id, tag: 'p', b: [{ k: 'text' as const, f }] });
+  const made = serverHtml(page, { ir: { roots: [root(1, 0), root(2, 1), root(3, 2)], templates: [], cp: [[7, 0, 'parse'], [8, 0, 'parse']], emb: { a: { id: 5, select: null } } }, fns: [`($) => ${call('b')}.n`, `($) => ${call('a')}.n`, '($) => md$parse($.$r.a)'],
+    helpers: [], namespaces: { md: ['parse'] }, jobs: [{ id: 7, code: '$.$q(0, "parse", () => [$.$r.a])' }, { id: 8, code: '$.$q(0, "parse", () => [$.$r.b])' }] }, [7, 8], null, () => null)!;
+  expect(JSON.stringify(made.template.body)).toContain('["t",[".",["result",8],"n"],""],"</p><p data-sn=\\"2\\">",["t",[".",["result",7],"n"],""]');
+  expect(made.left.join()).toContain("with `sinter({ compute: ['md.parse'] })` the server runs it");
+});
+
+/** the page's elements and texts, as the early script leaves them (`run`) or as they are in the HTML */
+async function drawn(html: string, run: boolean): Promise<string> {
+  const page = html.replace(/<script src="(\/assets\/[\w.-]+)"><\/script>/g, (_, s: string) => {
+    const file = /-head/.exec(s) && [...plain.matchAll(/src="\/(assets\/[^"]+-head-[^"]+)"/g)].map((m) => m[1]!).find((f) => unhashed('/' + f) === unhashed(s));
+    return run && file ? `<script>${read(file).replace(/<\/script/gi, '<\\/script')}</script>` : '';
+  });
+  const { window } = new JSDOM(page, { url: 'https://example.com/?kind=music', pretendToBeVisual: true, ...(run ? { runScripts: 'dangerously' } : {}) });
+  if (window.document.readyState === 'loading') await new Promise((r) => window.document.addEventListener('DOMContentLoaded', r));
+  await new Promise((r) => setTimeout(r, 20));
+  const lines: string[] = [], walk = (n: Node, d: number) => {
+    if (n.nodeType === 3 && n.textContent!.trim()) lines.push(' '.repeat(d) + n.textContent!.replace(/\s+/g, ' ').trim());
+    if (n.nodeType === 1) { const e = n as Element; lines.push(`${' '.repeat(d)}<${e.localName}${[...e.attributes].filter((a) => a.name !== 'data-sn').map((a) => ` ${a.name}=${a.value.replace(/[\s;]+/g, ' ').replace(/: /g, ':').trim()}`).sort().join('')}>`); }
+    n.childNodes.forEach((c) => walk(c, d + 1));
+  };
+  const comments = window.document.createNodeIterator(window.document.body, 128);
+  for (let c; (c = comments.nextNode());) (c as Comment).remove();
+  window.document.body.normalize();
+  walk(window.document.body, 0);
+  window.close();
+  return lines.join('\n');
+}
+
+test('the finished page shows what the browser draws, and the browser draws it anew from there', async () => {
+  const withData = manifest.pages[0]!.data.reduce((h, d) => h.replace(`data-sn="${d.id}"></script>`, () => `data-sn="${d.id}">${JSON.stringify(data[d.resource]).replace(/</g, '\\u003c')}</script>`), plain);
+  const browser = await drawn(withData, true), finished = readFileSync(join(kept, 'finished.html'), 'utf8');
+  expect(browser).toContain('Late <b>Jazz</b>');
+  // the browser's alone: the helper with `.replace()`, and the list the HTML parser would take apart
+  const without = browser.replace(/(<small>)\n +[^<\s].*/g, '$1').replace(/(<p class=boxes>)[\s\S]*/, '$1');
+  expect(await drawn(finished, false)).toBe(without);
+  expect(await drawn(finished, true)).toBe(browser);
+});
+
+test('a path that is no page with embedded data, and options it does not work with, are errors', async () => {
+  await expect(make({ embed: { html: ['/nowhere'] } })).rejects.toThrow('`/nowhere` is no page with embedded data. Pages with some: `/`');
+  expect(() => sinter({ embed: { html: 'x' as never } })).toThrow('takes a list of paths');
+  expect(() => sinter({ embed: { html: ['/'] }, firstPaint: false })).toThrow('needs `firstPaint`');
+});

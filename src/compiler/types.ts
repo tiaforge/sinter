@@ -237,6 +237,8 @@ export interface CompileOptions {
    * requested early; not `call`, `each`, or `early="off"` (a request a middleware changes)
    */
   embed?: boolean;
+  /** with `embed`: keep the page's early parts (`CompileResult.earlyParts`), from which its server template is made (src/server-html.ts) */
+  earlyParts?: boolean;
   /**
    * with `embed`: helpers a server runs (`sinter({ compute })`, docs/compute.md), as markup names them (`'md.parse'`,
    * `'initials'`): a waiting let's call of one over embedded data and constants gets a placeholder for its result
@@ -386,6 +388,8 @@ export interface CompileResult {
    * then holds none of them
    */
   earlyAsk?: string;
+  /** with `CompileOptions.earlyParts`: what the early script draws */
+  earlyParts?: EarlyParts;
   /** the parts of the early runtime its early file uses (`earlyRuntimeParts`, src/runtime/early-flags.ts); absent without an early file */
   earlyRuntime?: string[];
   /** the page loads query-links: its Speculation Rules leave out its own URLs with another query */
@@ -489,6 +493,8 @@ export interface EarlyParts {
   formatters?: string[];
   /** the early renderers of the components whose uses render early (their `cmp` bindings): by local name, the module */
   renderers?: Record<string, string>;
+  /** the calls the server runs (`ir.cp`), as the page's functions have them */
+  jobs?: Array<{ id: number; code: string }>;
   /** an app without languages: the page's literal `<html lang>`, the locale of the formatters and `$locale` (`$lang`) */
   lang?: string;
   /**

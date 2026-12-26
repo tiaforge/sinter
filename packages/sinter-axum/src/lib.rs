@@ -46,7 +46,11 @@
 #[cfg(feature = "compute")]
 mod compute;
 mod gzip;
+#[cfg(feature = "html")]
+mod html;
 mod manifest;
+#[cfg(feature = "markdown")]
+mod markdown;
 mod url;
 
 #[cfg(feature = "compute")]
@@ -78,7 +82,7 @@ use bytes::Bytes;
 use futures_util::{FutureExt, StreamExt, future::BoxFuture, stream};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode, header};
 use http_body_util::{BodyExt, Limited};
-#[cfg(feature = "compute")]
+#[cfg(feature = "jobs")]
 use manifest::Slot;
 use manifest::{Page, PlaceholderDesc, When};
 use std::{
@@ -152,6 +156,8 @@ pub struct Embed {
     compute: Option<Compute>,
     #[cfg(feature = "compute")]
     on_compute_error: compute::OnComputeError,
+    #[cfg(feature = "html")]
+    time_zone: Option<String>,
 }
 
 impl Embed {
@@ -182,6 +188,8 @@ impl Embed {
             compute: None,
             #[cfg(feature = "compute")]
             on_compute_error: compute::default_hook(),
+            #[cfg(feature = "html")]
+            time_zone: None,
         }
     }
 
@@ -330,6 +338,14 @@ impl Embed {
         self
     }
 
+    /// Experimental: the time zone (`Europe/Berlin`) of the dates written into finished HTML (the pages the build lists
+    /// in `sinter({ embed: { html } })`). Default: the server's. The browser writes each visitor's own over them.
+    #[cfg(feature = "html")]
+    pub fn time_zone(mut self, name: impl Into<String>) -> Self {
+        self.time_zone = Some(name.into());
+        self
+    }
+
     /// Reads the build and checks that every placeholder has a source: a resolver, a skip, or a
     /// request the build describes and this configuration can make (a same-origin path needs
     /// [`Embed::api`] or `Embed::upstream`, an absolute URL its origin allowed). Every problem
@@ -370,6 +386,11 @@ impl Embed {
         if !problems.is_empty() {
             return Err(Error(format!("{} placeholder(s) have no source:\n  {}", problems.len(), problems.join("\n  "))));
         }
+        #[cfg(feature = "html")]
+        let time_zone = match &self.time_zone {
+            Some(n) => jiff::tz::TimeZone::get(n).map_err(|e| Error(format!(".time_zone(\"{n}\"): {e}")))?,
+            None => jiff::tz::TimeZone::system(),
+        };
         let gzip = self.gzip.then(|| pages.iter().map(|p| gzip::Page::new(&p.parts)).collect());
         #[allow(unused_mut)]
         let mut hidden: Vec<String> =
@@ -381,7 +402,7 @@ impl Embed {
         // the build's helpers: only when it has jobs and they are asked for; their files missing is an error
         #[cfg(feature = "compute")]
         let compute = match (self.compute, files) {
-            (Some(c), Some(f)) if pages.iter().any(|p| !p.jobs.is_empty()) => {
+            (Some(c), Some(f)) if pages.iter().flat_map(|p| &p.jobs).any(worker_runs) => {
                 let pool = compute::Pool::new(c, &self.dir, &f.module, &f.worker, self.on_compute_error, self.max_bytes).map_err(Error)?;
                 if tokio::runtime::Handle::try_current().is_ok() {
                     pool.start();
@@ -394,6 +415,10 @@ impl Embed {
             #[cfg(feature = "compute")]
             compute,
             hidden,
+            #[cfg(feature = "html")]
+            time_zone,
+            #[cfg(feature = "html")]
+            finished: Default::default(),
             gzip,
             pages,
             routes,
@@ -461,6 +486,11 @@ struct Inner {
     compute: Option<compute::Pool>,
     /// the build's files that are not pages and not the app's (the manifest, its types, the compute files): 404
     hidden: Vec<String>,
+    #[cfg(feature = "html")]
+    time_zone: jiff::tz::TimeZone,
+    /// finished pages, by address, to send again while their data is the same
+    #[cfg(feature = "html")]
+    finished: std::sync::Mutex<(HashMap<String, Finished>, usize)>,
     /// [`Embed::gzip`]: each page's parts, compressed (by the page's index)
     gzip: Option<Vec<gzip::Page>>,
     pages: Vec<Page>,
@@ -743,6 +773,10 @@ async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bo
         .collect();
     let fills = slots(&embed, i, data, deadline);
     let n = fills.len().max(1);
+    #[cfg(feature = "html")]
+    if page.html.is_some() {
+        return render_html(embed, i, &req.uri, &params, fills, gz, res).await;
+    }
     if gz {
         return render_gzip(embed, i, fills, n, res).await;
     }
@@ -812,14 +846,15 @@ fn is_file(path: &str, name: &str) -> bool {
 }
 
 /// Each cut of the page's future: its data's, or its job's, which waits for the data it reads.
-#[cfg(not(feature = "compute"))]
+#[cfg(not(feature = "jobs"))]
 fn slots(_: &EmbedLayer, _: usize, data: Vec<BoxFuture<'static, Fill>>, _: Instant) -> Vec<BoxFuture<'static, Fill>> {
     // without jobs, the cuts are the data placeholders, in order
     data
 }
 
 /// Each cut of the page's future: its data's, or its job's, which waits for the data it reads.
-#[cfg(feature = "compute")]
+#[cfg(feature = "jobs")]
+#[cfg_attr(not(feature = "compute"), allow(unused_variables))]
 fn slots(embed: &EmbedLayer, i: usize, data: Vec<BoxFuture<'static, Fill>>, deadline: Instant) -> Vec<BoxFuture<'static, Fill>> {
     let page = &embed.0.pages[i];
     if page.jobs.is_empty() {
@@ -833,7 +868,9 @@ fn slots(embed: &EmbedLayer, i: usize, data: Vec<BoxFuture<'static, Fill>>, dead
             Slot::Job(j) => {
                 let job = &page.jobs[j];
                 let needs: Vec<_> = job.needs.iter().map(|&k| shared[k].clone()).collect();
-                let (e, n) = (embed.clone(), job.job);
+                let e = embed.clone();
+                #[cfg(feature = "compute")]
+                let n = job.job;
                 async move {
                     // a job runs when each resource it reads was filled; else (left to the browser, or failed) it does
                     // not, and that is no error
@@ -844,13 +881,35 @@ fn slots(embed: &EmbedLayer, i: usize, data: Vec<BoxFuture<'static, Fill>>, dead
                             _ => return Fill::Browser,
                         }
                     }
-                    let (Some(pool), page) = (&e.0.compute, &e.0.pages[i]) else { return Fill::Browser };
-                    pool.run(&page.file, n, inputs, deadline, e.0.max_bytes).await.map_or(Fill::Browser, Fill::Data)
+                    #[cfg(feature = "markdown")]
+                    if let (Some(path), [answer]) = (&e.0.pages[i].jobs[j].markdown, &inputs[..]) {
+                        // (no text there: the browser's)
+                        return match markdown::job(answer, path) {
+                            Some(t) if t.len() <= e.0.max_bytes => Fill::Data(t.into()),
+                            _ => Fill::Browser,
+                        };
+                    }
+                    #[cfg(feature = "compute")]
+                    if let Some(pool) = &e.0.compute {
+                        let page = &e.0.pages[i];
+                        return pool.run(&page.file, n, inputs, deadline, e.0.max_bytes).await.map_or(Fill::Browser, Fill::Data);
+                    }
+                    Fill::Browser
                 }
                 .boxed()
             }
         })
         .collect()
+}
+
+/// Whether a job needs a worker (not `md.parse` with the `markdown` feature).
+#[cfg(feature = "compute")]
+fn worker_runs(j: &manifest::Job) -> bool {
+    #[cfg(feature = "markdown")]
+    let own = j.markdown.is_some();
+    #[cfg(not(feature = "markdown"))]
+    let own = j.job == u32::MAX;
+    !own
 }
 
 /// [`render`] with the page's own gzip ([`Embed::gzip`]): the same page, compressed, streamed or not as configured.
@@ -909,6 +968,86 @@ async fn render_gzip(
     out.extend_from_slice(&w.take());
     out.extend_from_slice(&w.finish());
     res.header(header::CONTENT_ENCODING, "gzip").status(StatusCode::OK).body(Body::from(out)).unwrap()
+}
+
+/// The most bytes of finished pages and their data kept. Past it, all go, and those still visited come back.
+#[cfg(feature = "html")]
+const FINISHED: usize = 16 << 20;
+
+/// A page as it was sent, and the data it was made from.
+#[cfg(feature = "html")]
+struct Finished {
+    data: Vec<Option<Bytes>>,
+    body: Bytes,
+}
+
+#[cfg(feature = "html")]
+impl Finished {
+    fn size(&self) -> usize {
+        self.body.len() + self.data.iter().flatten().map(Bytes::len).sum::<usize>()
+    }
+}
+
+/// A page with its content in it (`html` in the manifest), in one piece. The page last made for the address is sent
+/// again while the API's answers are byte for byte the same: nothing goes stale, and nobody gets another's data.
+#[cfg(feature = "html")]
+async fn render_html(
+    embed: EmbedLayer,
+    i: usize,
+    uri: &http::Uri,
+    params: &HashMap<String, Param>,
+    fills: Vec<BoxFuture<'static, Fill>>,
+    gz: bool,
+    mut res: http::response::Builder,
+) -> Response<Body> {
+    let e = &embed.0;
+    let mut data = Vec::with_capacity(fills.len());
+    for f in futures_util::future::join_all(fills).await {
+        match f {
+            Fill::Data(b) => data.push(Some(b)),
+            Fill::Browser => data.push(None),
+            Fill::Failed(status) => {
+                let doc = format!("<!DOCTYPE html><html><head><meta charset=\"utf-8\">{}", error_tail(e));
+                return res.status(status).body(Body::from(doc)).unwrap();
+            }
+        }
+    }
+    if gz {
+        res = res.header(header::CONTENT_ENCODING, "gzip");
+    }
+    let key = format!("{i} {gz} {uri}");
+    if let Some(f) = e.finished.lock().unwrap().0.get(&key).filter(|f| f.data == data) {
+        return res.body(Body::from(f.body.clone())).unwrap();
+    }
+    let page = &e.pages[i];
+    // (JSON is UTF-8: anything else is no data, and the browser's)
+    let texts: Vec<Option<&str>> = data.iter().map(|d| std::str::from_utf8(d.as_deref()?).ok()).collect();
+    let answers: HashMap<&str, &str> = page
+        .slots
+        .iter()
+        .zip(&texts)
+        .filter_map(|(s, d)| match (s, d) {
+            (manifest::Slot::Data(k), Some(d)) => Some((page.placeholders[*k].resource.as_str(), *d)),
+            _ => None,
+        })
+        .collect();
+    let slot = |id: u32| page.ids.iter().position(|x| *x == id).and_then(|k| texts[k]);
+    let template = page.html.as_ref().expect("a template");
+    let html = template.render(&answers, &slot, params, &e.time_zone);
+    let body: Bytes = if gz { gzip::whole(html.as_bytes()) } else { html.into() };
+    let f = Finished { data, body: body.clone() };
+    let size = f.size() + key.len();
+    let (kept, used) = &mut *e.finished.lock().unwrap();
+    // (a page made anew counts twice until then)
+    *used += size;
+    if *used > FINISHED {
+        kept.clear();
+        *used = size;
+    }
+    if size <= FINISHED {
+        kept.insert(key, f);
+    }
+    res.body(Body::from(body)).unwrap()
 }
 
 /// The end of a page whose data failed, from inside its head: a redirect to the error page if there

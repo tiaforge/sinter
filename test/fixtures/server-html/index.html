@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Shows</title></head>
+<body>
+<sn-resource name="shows" src="/api/shows?kind={$url.kind}" select="items" key="id" type="Show[]"></sn-resource>
+<sn-resource name="venues" src="/api/venues" key="id" type="Venue[]"></sn-resource>
+<h1 class="top" data-sn-class="{ many: shows.length > 2 }">Shows, <span data-sn-text="shows.length"></span> in all</h1>
+<a href="/" title="All" data-sn-attr="{ title: $url.kind }">All</a>
+<p class="none" data-sn-show="!shows.length">No shows</p>
+<ul data-sn-state="{ open: null }">
+  <template data-sn-for="(s, i) in shows">
+    <li class="show" data-sn-class="{ first: i == 0, sold: s.left === 0 }" data-sn-style="{ '--n': i }">
+      <a data-sn-href="/shows/{s.slug}" data-sn-text="s.title"></a> by <template data-sn-text="s.by?.name ?? 'nobody'"></template>.
+      <a data-sn-attr="{ href: s.site }">Site</a>
+      <template data-sn-if="s.start"><time data-sn-attr="{ datetime: s.start }" data-sn-text="date(s.start, 'long')"></time></template>
+      <data data-sn-text="date(s.start, 'medium', 'short')"></data> <data data-sn-text="number(s.price, { style: 'currency', currency: 'EUR' })"></data>
+      <template data-sn-for="n in stars(s.left)"><i data-sn-text="n"></i></template>
+      <template data-sn-if="venues.find((v) => v.id === s.venue)"><b data-sn-text="venues.find((v) => v.id === s.venue).name"></b></template>
+      <template data-sn-else><i>Somewhere</i></template>
+      <template data-sn-for="t in tags(s.tags)"><em data-sn-text="t"></em></template>
+      <button type="button" data-sn-on-click="open = s.id" data-sn-text="open === s.id ? 'Open' : 'Show'"></button>
+      <small data-sn-text="shout(s.title)"></small>
+    </li>
+  </template>
+  <template data-sn-else><li>Nothing</li></template>
+</ul>
+<table><tr><th>Venue</th></tr><template data-sn-for="v in venues"><tr><td data-sn-text="v.name"></td></tr></template></table>
+<p class="boxes"><template data-sn-for="v in venues"><div data-sn-text="v.name"></div></template></p>
+</body>
+</html>
