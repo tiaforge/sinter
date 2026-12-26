@@ -966,10 +966,10 @@ export function mount(root: Document | Element, o: MountOptions): App {
 
   // ---- mount: one walk over elements and comments (`data-sn` elements, anchors' start comments), ids checked against the IR's tags
   /** the resources whose data a server left out of the page, which only shows it (`ResourceDef.sv`): what loads it, once */
-  const absent = new Map<string, () => void>();
+  const absent: Map<string, () => void> = F.SERVED ? new Map() : (undefined as never);
   const bad = new Set<number>();
   // what a server wrote into the page stays, and its rows, branches and texts are taken over (served.ts)
-  const served = F.SERVED && !!doc.documentElement?.hasAttribute('data-sn-left'), seams: Comment[] = [];
+  const served = F.SERVED && !!doc.documentElement?.hasAttribute('data-sn-left'), seams: Comment[] = F.SERVED ? [] : (undefined as never);
   const tw = doc.createTreeWalker(root, 129 /* SHOW_ELEMENT | SHOW_COMMENT */);
   for (let n = tw.nextNode(); n; n = tw.nextNode()) {
     // a comment: `<!--sn 4-->` is root 4 (`<!--sn-->`, an anchor in a row, is none)
@@ -981,7 +981,7 @@ export function mount(root: Document | Element, o: MountOptions): App {
     const id = +a;
     found.has(id) ? bad.add(id) : found.set(id, n as Element | Comment);
   }
-  for (const n of seams) n.remove();
+  if (F.SERVED) for (const n of seams) n.remove();
   for (const id of bad) { found.delete(id); warn(1, id); }
   if (F.RESOURCE) for (const def of ir.resources) createLoader(def);
   // back from the bfcache, or online again: the data may have changed meanwhile. Resources a stream
