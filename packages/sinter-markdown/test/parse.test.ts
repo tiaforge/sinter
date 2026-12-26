@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { describe, expect, test } from 'vitest';
 import { characterEntities } from 'character-entities';
 import { parse } from '../sinter/parse.js';
+import type { Table } from '../sinter/sinter.types.js';
 import { headings, text } from '../sinter/tree.js';
 import { PKG } from './app.js';
 
@@ -224,6 +225,17 @@ describe('options', () => {
       para(t('<div class="x">block</div>')),
       para(t('<script>alert(1)</script>')),
     ]);
+  });
+
+  test('a <br> in a table cell is a line break, whatever `html` is; one elsewhere is raw HTML', () => {
+    for (const html of ['text', 'drop', 'allow'] as const) {
+      const table = parse('| a<br>b |\n| --- |\n| *c<BR />d* |', { html }).children[0] as Table;
+      expect(table.children.map((r) => r.children[0]!.children)).toEqual([
+        [t('a'), { type: 'break' }, t('b')],
+        [{ type: 'emphasis', children: [t('c'), { type: 'break' }, t('d')] }],
+      ]);
+    }
+    expect(parse('a<br>b').children).toEqual([para(t('a<br>b'))]);
   });
 
   test('html: \'drop\' removes it', () => {
