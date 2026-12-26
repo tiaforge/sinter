@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use bumpalo::Bump;
 use bumpalo::collections::{String as Text, Vec as Many};
@@ -161,6 +161,8 @@ pub(crate) struct Template {
     /// dates with a time: the months' patterns and weekdays, and the hours'
     times: HashMap<String, (Vec<String>, Vec<String>)>,
     numbers: HashMap<String, Format>,
+    /// placeholders whose data the page only shows, and the places that show it
+    shown: (Vec<u32>, Vec<u32>),
     parts: Vec<Vec<Node>>,
     helpers: Vec<Ex>,
     body: Vec<Node>,
@@ -385,6 +387,9 @@ fn texts(v: &Json) -> Result<Vec<String>, Bad> {
 fn table<T>(v: &Json, f: impl Fn(&Json) -> Result<T, Bad>) -> Result<HashMap<String, T>, Bad> {
     v.as_object().into_iter().flatten().map(|(k, x)| Ok((k.clone(), f(x)?))).collect()
 }
+fn numbers(v: &Json) -> Vec<u32> {
+    v.as_array().into_iter().flatten().filter_map(Json::as_u64).map(|n| n as u32).collect()
+}
 fn format_of(v: &Json) -> Result<Format, Bad> {
     let a = list(v)?;
     let t = |i: usize| Ok::<_, Bad>(text(at(a, i)?)?.to_owned());
@@ -424,6 +429,7 @@ impl Template {
             dates: table(&p["dates"], texts)?,
             times: table(&p["times"], |t| Ok((texts(&t["days"])?, texts(&t["hours"])?)))?,
             numbers: table(&p["numbers"], format_of)?,
+            shown: (numbers(&p["shown"]["ids"]), numbers(&p["shown"]["roots"])),
             parts: match p["parts"].as_object() {
                 Some(o) => {
                     names.1 = o.keys().cloned().collect();
@@ -460,8 +466,8 @@ struct Kept {
     next: u64,
     size: usize,
 }
-/// A row as it was written, and what was seen in it (`LEFT`, `ZONED`).
-type Row = (Arc<str>, u8);
+/// A row as it was written, and what was seen in it.
+type Row = (Arc<str>, Seen);
 impl Kept {
     /// Room for `size` more bytes.
     fn room(&mut self, size: usize) {
@@ -852,12 +858,16 @@ struct Scope<'s, 'a> {
     value: V<'a>,
     up: Option<&'s Scope<'s, 'a>>,
 }
+/// The times of a server that was told no time zone.
+static SERVERS: LazyLock<jiff::tz::TimeZone> = LazyLock::new(jiff::tz::TimeZone::system);
 /// What `<html>` says of the page: the places left to the browser, and the time zone of the times in it.
 #[derive(Default)]
 struct Told {
     at: usize,
     left: Vec<u32>,
-    zoned: bool,
+    /// where the data the page only shows would be
+    data: Vec<(usize, u32)>,
+    times: Seen,
 }
 struct Run<'a> {
     page: &'a Template,
@@ -870,22 +880,34 @@ struct Run<'a> {
     depth: Cell<usize>,
     /// a row that may be kept is being made
     in_row: Cell<bool>,
-    /// `LEFT`, `ZONED`: of the place being written
-    seen: Cell<u8>,
+    /// of the place being written
+    seen: RefCell<Seen>,
     /// a resource without an answer was read
     missing: Cell<bool>,
     /// the comments by which the browser finds rows, branches and texts again are written (not in a component's content)
     marks: Cell<bool>,
-    /// `LEFT` while a state around it is not known here
-    around: Cell<u8>,
+    /// a state around it is not known here
+    around: Cell<bool>,
     told: RefCell<Told>,
     /// the last helper called with one value, and what it gave
     last: Cell<Option<(usize, V<'a>, V<'a>)>>,
 }
-/// Something of it is not known here and may be known in the browser before any request: it is drawn there.
-const LEFT: u8 = 1;
-/// Something of it is a time in the server's time zone.
-const ZONED: u8 = 2;
+/// What was seen of a place, or of a row, while it was written.
+#[derive(Default, Clone)]
+struct Seen {
+    /// something of it is not known here and may be known in the browser before any request: it is drawn there
+    left: bool,
+    /// its times in the server's time zone: for each offset (minutes), the earliest and the latest (seconds since 1970)
+    times: Vec<(i32, i64, i64)>,
+}
+impl Seen {
+    fn time(&mut self, (offset, from, to): (i32, i64, i64)) {
+        match self.times.iter_mut().find(|t| t.0 == offset) {
+            Some(t) => (t.1, t.2) = (t.1.min(from), t.2.max(to)),
+            None => self.times.push((offset, from, to)),
+        }
+    }
+}
 /// Deeper content is the browser's (a document inside itself a hundred times is nobody's).
 const DEEP: usize = 100;
 
@@ -1263,18 +1285,19 @@ impl<'a> Run<'a> {
             Std::Date => V::Str(self.date(a(0), a(1).text(arena)).ok_or(Stop::Throw)?),
         })
     }
+    /// A time in the site's time zone, which the page then says.
+    fn local(&self, at: jiff::Timestamp) -> jiff::civil::DateTime {
+        let (offset, s) = (self.zone.to_offset(at), at.as_second());
+        self.seen.borrow_mut().time((offset.seconds().div_euclid(60), s, s));
+        offset.to_datetime(at)
+    }
     /// A date in one of the build's tables (the browser's `$dates`): the day in the site's time zone.
     fn date(&self, v: V<'a>, style: &str) -> Option<&'a str> {
         let V::Str(t) = v else { return v.nullish().then_some("") };
         if t.is_empty() {
             return Some("");
         }
-        let day: jiff::civil::Date = if t.len() == 10 {
-            t.parse().ok()?
-        } else {
-            self.saw(ZONED);
-            self.zone.to_datetime(t.parse::<jiff::Timestamp>().ok()?).date()
-        };
+        let day: jiff::civil::Date = if t.len() == 10 { t.parse().ok()? } else { self.local(t.parse::<jiff::Timestamp>().ok()?).date() };
         days(self.page.dates.get(style)?, day, "", self.arena)
     }
     /// A date with a time, or a time: both in the site's time zone, a calendar date (midnight UTC in JavaScript) included.
@@ -1288,8 +1311,7 @@ impl<'a> Run<'a> {
         } else {
             t.parse::<jiff::Timestamp>().ok()?
         };
-        self.saw(ZONED);
-        let at = self.zone.to_datetime(at);
+        let at = self.local(at);
         let (table, hours) = self.page.times.get(style)?;
         let mut time = String::new();
         for c in hours.get(at.hour() as usize)?.chars() {
@@ -1524,9 +1546,9 @@ impl<'a> Run<'a> {
                     self.saw(seen);
                 }
                 None => {
-                    let (from, seen) = (out.len(), self.seen.replace(0));
+                    let (from, seen) = (out.len(), self.seen.take());
                     row(i, out);
-                    made.push((key, (Arc::from(&out[from..]), self.seen.get())));
+                    made.push((key, (Arc::from(&out[from..]), self.seen.borrow().clone())));
                     self.saw(seen);
                 }
             }
@@ -1541,8 +1563,13 @@ impl<'a> Run<'a> {
             kept.rows.insert(key, t);
         }
     }
-    fn saw(&self, what: u8) {
-        self.seen.set(self.seen.get() | what)
+    fn saw(&self, what: Seen) {
+        let seen = &mut *self.seen.borrow_mut();
+        seen.left |= what.left;
+        what.times.into_iter().for_each(|t| seen.time(t));
+    }
+    fn leave(&self) {
+        self.seen.borrow_mut().left = true
     }
     /// The next row begins here: the HTML parser would join the texts of two.
     fn between(&self, i: usize, out: &mut String) {
@@ -1562,7 +1589,7 @@ impl<'a> Run<'a> {
         self.missing.set(false);
         self.eval(e, s).map_err(|_| {
             if !self.missing.get() {
-                self.saw(LEFT)
+                self.leave()
             }
         })
     }
@@ -1580,18 +1607,18 @@ impl<'a> Run<'a> {
                     }
                 }
                 Node::Root(id, left, body) => {
-                    let seen = self.seen.replace(if *left { LEFT } else { 0 });
+                    let seen = self.seen.replace(Seen { left: *left, ..Seen::default() });
                     self.write(body, s, out);
                     let own = self.seen.replace(seen);
                     let mut told = self.told.borrow_mut();
-                    if (own | self.around.get()) & LEFT != 0 {
+                    if own.left || self.around.get() {
                         told.left.push(*id);
                     }
-                    told.zoned |= own & ZONED != 0;
+                    own.times.into_iter().for_each(|t| told.times.time(t));
                 }
                 Node::Empty(e) => {
                     if self.known(e, s).is_ok_and(|v| v.truthy()) {
-                        self.saw(LEFT)
+                        self.leave()
                     }
                 }
                 Node::Told => self.told.borrow_mut().at = out.len(),
@@ -1720,8 +1747,8 @@ impl<'a> Run<'a> {
                     let around = self.around.get();
                     // (what reads it may be something else in the browser)
                     if *stored || value.is_err() {
-                        self.around.set(LEFT);
-                        self.saw(LEFT);
+                        self.around.set(true);
+                        self.leave();
                     }
                     match value {
                         Ok(value) => self.write(body, &Scope { name: *name, value, up: Some(s) }, out),
@@ -1745,6 +1772,7 @@ impl<'a> Run<'a> {
                         self.marks.set(marks);
                     }
                 }
+                Node::Slot(id) if self.page.shown.0.contains(id) => self.told.borrow_mut().data.push((out.len(), *id)),
                 Node::Slot(id) => {
                     if let Some(t) = (self.slot)(*id) {
                         out.push_str(t)
@@ -1778,7 +1806,7 @@ impl Template {
         data: &HashMap<&str, &str>,
         slot: &dyn Fn(u32) -> Option<&'d str>,
         params: &HashMap<String, Param>,
-        zone: &jiff::tz::TimeZone,
+        zone: Option<&jiff::tz::TimeZone>,
     ) -> String {
         let mut arena = ARENA.take().unwrap_or_default();
         let out = self.render_in(&arena, data, &|id| slot(id), params, zone);
@@ -1794,8 +1822,9 @@ impl Template {
         data: &HashMap<&str, &'a str>,
         slot: &'a dyn Fn(u32) -> Option<&'a str>,
         params: &'a HashMap<String, Param>,
-        zone: &'a jiff::tz::TimeZone,
+        site: Option<&'a jiff::tz::TimeZone>,
     ) -> String {
+        let zone = site.unwrap_or(&SERVERS);
         let (mut r, mut meta) = (Many::new_in(arena), Many::new_in(arena));
         let known = Object::value(arena.alloc([("loading", V::Bool(false)), ("error", V::Null), ("loadedAt", V::Bool(true))]), arena);
         for x in &self.resources {
@@ -1819,20 +1848,32 @@ impl Template {
             results: results.into_bump_slice(),
             depth: Cell::new(0),
             in_row: Cell::new(false),
-            seen: Cell::new(0),
+            seen: Default::default(),
             missing: Cell::new(false),
             marks: Cell::new(true),
-            around: Cell::new(0),
+            around: Cell::new(false),
             told: Default::default(),
             last: Cell::new(None),
         };
         run.write(&self.body, &s, &mut out);
         let told = run.told.into_inner();
+        // the page says it all, in the visitors' time zone as far as one can know: once is enough
+        let all = told.data.iter().all(|(_, id)| slot(*id).is_some()) && !told.left.iter().any(|x| self.shown.1.contains(x));
+        let once = all && (told.times.times.is_empty() || site.is_some());
+        for (at, id) in told.data.iter().rev() {
+            out.insert_str(*at, if once { "-" } else { slot(*id).unwrap_or("") });
+        }
         if told.at > 0 {
             let left: Vec<String> = told.left.iter().map(u32::to_string).collect();
             let mut t = format!(" data-sn-left=\"{}\"", left.join(" "));
-            if told.zoned {
-                write!(t, " data-sn-zone=\"{}\"", zone.iana_name().unwrap_or("UTC")).unwrap();
+            if !told.times.times.is_empty() {
+                // (`*`: without the data the times are made of)
+                t.push_str(if once && !told.data.is_empty() { " data-sn-zone=\"*" } else { " data-sn-zone=\"" });
+                for (i, (offset, from, to)) in told.times.times.iter().enumerate() {
+                    let space = if i > 0 || t.ends_with('*') { " " } else { "" };
+                    write!(t, "{space}{offset},{from},{to}").unwrap();
+                }
+                t.push('"');
             }
             out.insert_str(told.at, &t);
         }
@@ -1850,7 +1891,7 @@ mod tests {
 
     fn written(html: Json, data: Json, name: &str) -> String {
         let t = Template::read(&html).unwrap();
-        t.render(&HashMap::from([(name, &*data.to_string())]), &|_| None, &HashMap::new(), &jiff::tz::TimeZone::UTC)
+        t.render(&HashMap::from([(name, &*data.to_string())]), &|_| None, &HashMap::new(), Some(&jiff::tz::TimeZone::UTC))
     }
 
     /// Every number and time as `Intl` writes it, by the build's tables (test/vite/server-html.test.ts makes the file).
@@ -1873,7 +1914,7 @@ mod tests {
             for v in x[1].as_array().unwrap() {
                 let data = v[0].to_string();
                 assert_eq!(
-                    t.render(&HashMap::from([("v", &*data)]), &|_| None, &HashMap::new(), &zone),
+                    t.render(&HashMap::from([("v", &*data)]), &|_| None, &HashMap::new(), Some(&zone)),
                     v[1].as_str().unwrap(),
                     "{}",
                     v[0]
@@ -1924,7 +1965,7 @@ mod tests {
             let (xs, ys) = (json!(some()).to_string(), json!(some()).to_string());
             let open = ["1", "\"1\"", "null"][any(3) as usize];
             let data = HashMap::from([("xs", &*xs), ("ys", &*ys), ("open", open)]);
-            let make = |t: &Template| t.render(&data, &|_| None, &HashMap::new(), &jiff::tz::TimeZone::UTC);
+            let make = |t: &Template| t.render(&data, &|_| None, &HashMap::new(), Some(&jiff::tz::TimeZone::UTC));
             assert_eq!(make(&kept), make(&Template::read(&html).unwrap()), "{data:?}");
         }
         assert_eq!(kept.names.3, 5);
@@ -1938,7 +1979,7 @@ mod tests {
             ["t", [".", [".", ["$", "$r"], "o"], "a"], "?"], " ", ["t", ["f", "Object.keys", [".", ["$", "$r"], "o"]], "?"],
         ] });
         let t = Template::read(&html).unwrap();
-        let write = |o: &str| t.render(&HashMap::from([("o", o)]), &|_| None, &HashMap::new(), &jiff::tz::TimeZone::UTC);
+        let write = |o: &str| t.render(&HashMap::from([("o", o)]), &|_| None, &HashMap::new(), Some(&jiff::tz::TimeZone::UTC));
         assert_eq!(write(r#"{"b":0,"a":1,"10":0,"a":2,"9":0}"#), "2 9,10,b,a");
         let many: String = (0..30).map(|i| format!("\"k{i}\":{i},")).collect();
         assert!(write(&format!("{{\"a\":1,{many}\"a\":2}}")).starts_with("2 "));

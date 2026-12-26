@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title data-sn-text="'Shows: ' + shows.length">Shows</title></head>
+<body>
+<sn-resource name="shows" src="/api/shows" select="items" key="id" type="Show[]"></sn-resource>
+<sn-resource name="venues" src="/api/venues" key="id" type="Venue[]"></sn-resource>
+<ul>
+  <template data-sn-for="s in shows"><li><b data-sn-text="s.title"></b> <time data-sn-text="date(s.start, 'medium', 'short')"></time> <i data-sn-text="venues.find((v) => v.id === s.venue)?.name"></i></li></template>
+  <template data-sn-else><li>Nothing</li></template>
+</ul>
+</body>
+</html>

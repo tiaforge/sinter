@@ -388,8 +388,8 @@ impl Embed {
         }
         #[cfg(feature = "html")]
         let time_zone = match &self.time_zone {
-            Some(n) => jiff::tz::TimeZone::get(n).map_err(|e| Error(format!(".time_zone(\"{n}\"): {e}")))?,
-            None => jiff::tz::TimeZone::system(),
+            Some(n) => Some(jiff::tz::TimeZone::get(n).map_err(|e| Error(format!(".time_zone(\"{n}\"): {e}")))?),
+            None => None,
         };
         let gzip = self.gzip.then(|| pages.iter().map(|p| gzip::Page::new(&p.parts)).collect());
         #[allow(unused_mut)]
@@ -487,7 +487,7 @@ struct Inner {
     /// the build's files that are not pages and not the app's (the manifest, its types, the compute files): 404
     hidden: Vec<String>,
     #[cfg(feature = "html")]
-    time_zone: jiff::tz::TimeZone,
+    time_zone: Option<jiff::tz::TimeZone>,
     /// finished pages, by address, to send again while their data is the same
     #[cfg(feature = "html")]
     finished: std::sync::Mutex<(HashMap<String, Finished>, usize)>,
@@ -1033,7 +1033,7 @@ async fn render_html(
         .collect();
     let slot = |id: u32| page.ids.iter().position(|x| *x == id).and_then(|k| texts[k]);
     let template = page.html.as_ref().expect("a template");
-    let html = template.render(&answers, &slot, params, &e.time_zone);
+    let html = template.render(&answers, &slot, params, e.time_zone.as_ref());
     let body: Bytes = if gz { gzip::whole(html.as_bytes()) } else { html.into() };
     let f = Finished { data, body: body.clone() };
     let size = f.size() + key.len();

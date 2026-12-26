@@ -50,6 +50,22 @@ async fn a_listed_page_arrives_with_its_content() {
     assert!(!html.contains("href=\"javascript:"), "a link's scheme is checked");
 }
 
+/// The page only shows its data (`shown` in the manifest): it is not in the page a second time.
+#[tokio::test]
+async fn data_a_page_only_shows_stays_out_of_it() {
+    let all = embed(&data()).build().unwrap();
+    let html = page(&app(all), "/read/").await;
+    let file = format!("{DIR}/finished-read.html");
+    if std::env::var_os("UPDATE").is_some() {
+        std::fs::write(&file, &html).unwrap();
+    }
+    assert_eq!(html, std::fs::read_to_string(&file).unwrap());
+    assert!(html.contains(">-</script>") && !html.contains("\"items\"") && html.contains("data-sn-zone=\"* 60,"));
+    // no answer for a part of it: what is there is the browser's to draw from
+    let html = page(&app(embed(&data()).skip("venues").build().unwrap()), "/read/").await;
+    assert!(!html.contains(">-</script>") && html.contains("\"items\""));
+}
+
 #[tokio::test]
 async fn a_kept_page_goes_when_its_data_changes() {
     let data = data();

@@ -239,6 +239,8 @@ export interface CompileOptions {
   embed?: boolean;
   /** with `embed`: keep the page's early parts (`CompileResult.earlyParts`), from which its server template is made (src/server-html.ts) */
   earlyParts?: boolean;
+  /** with `earlyParts`: whether a component's script, by its early renderer's module, does nothing until its props change (`ServerPart.idle`) */
+  idle?: (earlyRenderer: string) => boolean;
   /**
    * with `embed`: helpers a server runs (`sinter({ compute })`, docs/compute.md), as markup names them (`'md.parse'`,
    * `'initials'`): a waiting let's call of one over embedded data and constants gets a placeholder for its result
@@ -497,6 +499,8 @@ export interface EarlyParts {
   jobs?: Array<{ id: number; code: string }>;
   /** an app without languages: the page's literal `<html lang>`, the locale of the formatters and `$locale` (`$lang`) */
   lang?: string;
+  /** with `CompileOptions.earlyParts`: the placeholders of data the page only shows, and the places that show it (shown.ts) */
+  shown?: { ids: number[]; roots: number[] };
   /**
    * nothing early but data the HTML preloads, which the draw renders: no script in the head (it would hold the first paint for
    * nothing). The draw's file takes the responses itself, once the page is parsed, and the page module waits for none of it

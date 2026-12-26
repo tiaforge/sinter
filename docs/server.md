@@ -185,8 +185,12 @@ server fills with the page's data: no JavaScript runs there.
 The browser keeps that HTML and does not draw it again: the page module takes the rows, branches and texts over as they
 are. The script in the head draws only the places with something the browser alone knows (a stored setting, what the
 build left to the browser), before the first paint. It draws the whole page for a visitor whose token is in the browser,
-who never sees the signed-out version, and where the page has times and the visitor is in another time zone than the
-server's: set `time_zone` to your visitors'.
+who never sees the signed-out version, and for one whose local times are not those in the page.
+
+Data the page only shows is left out of it, since the HTML says it already: an article, a list without buttons, a
+Markdown body with its parsed document. The build decides this per resource. Data that a handler, a state or another
+request reads stays, and so does a list with something to click in its rows. The page module loads what was left out when
+something needs it: a reload, another language, other local times.
 
 ```toml
 sinter-axum = { version = "0.26", features = ["html"] }
@@ -196,7 +200,8 @@ sinter-axum = { version = "0.26", features = ["html"] }
 let layer = Embed::from_dir("../web/dist").api(api).time_zone("Europe/Berlin").build()?;
 ```
 
-`time_zone` is for the dates in the finished HTML (default: the server's). The other servers ignore the list and send
+`time_zone` is for the dates in the finished HTML (default: the server's). Set it to your visitors': without it, a page
+with times keeps its data. The other servers ignore the list and send
 these pages like the rest. Things to know:
 
 - **Markdown** is written when the server runs the parser: `lazy: ['@tiaforge-ui/sinter-markdown'], compute: ['md.parse']`

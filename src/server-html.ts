@@ -33,6 +33,8 @@ export type Json = string | number | boolean | null | Json[] | { [k: string]: Js
 export interface HtmlTemplate {
   /** the resources its expressions read: the path to their value in the answer; a list without one is empty */
   resources: Record<string, { select?: string; list?: true }>;
+  /** the placeholders whose data the page only shows, and the places that show it: with all of them written, the data stays out of the page (`-`) */
+  shown?: { ids: number[]; roots: number[] };
   /** the page's date tables, by style (`date-tables.ts`) */
   dates: Record<string, string[]>;
   /** the page's tables of dates with a time and of numbers, by style and options (`server-formats.ts`) */
@@ -47,7 +49,7 @@ export interface HtmlTemplate {
  * `<name>.server.json` beside a component's early renderer: the same content for a server to write, over the component's props
  * (`$r`). A library makes it from a page that renders the same through components (packages/sinter-markdown/test/server.test.ts)
  */
-export type ServerPart = Pick<HtmlTemplate, 'parts' | 'body'>;
+export type ServerPart = Pick<HtmlTemplate, 'parts' | 'body'> & { /** the component's script does nothing until its props change */ idle?: true };
 export interface Made { template: HtmlTemplate; filled: number; left: string[] }
 
 /** what only the browser can do, and why: the binding is left to it */
@@ -325,8 +327,10 @@ function template(html: string, early: EarlyParts, ids: number[], helpers: { sou
       else if (x.k === 'cmp') {
         const file = early.renderers?.[x.n!], p = file && serverPart(file);
         if (!p) return left('its content is made in the browser');
-        for (const [k, l] of Object.entries(p.parts)) parts[k] = l;
-        script = ['cmp', e, p.body];
+        // (its parts by names of their own: the page's are numbers too)
+        const own = (y: Json): Json => (!Array.isArray(y) ? y : y[0] === 'part' ? ['part', `${x.n}.${y[1]}`] : y.map(own));
+        for (const [k, l] of Object.entries(p.parts)) parts[`${x.n}.${k}`] = own(l) as Json[];
+        script = ['cmp', e, own(p.body)];
       } else if (x.k === 'model' && x.p == null) own.push(['empty', e]); else left('the browser’s');
     });
     if (classes.length) { dyn.push(['c', a.class ?? '', classes]); delete a.class; }
@@ -343,7 +347,7 @@ function template(html: string, early: EarlyParts, ids: number[], helpers: { sou
   nodes(doc.childNodes, (n) => { const id = n.nodeName === '#comment' ? /^sn (\d+)$/.exec(n.data)?.[1] : attrs(n)['data-sn']; return id === undefined || n.nodeName === 'script' ? undefined : roots.get(+id); }, out, false);
   if (!filled) return null;
   const resources = Object.fromEntries(Object.entries(ir.emb ?? {}).map(([n, x]) => [n, { ...(x.select ? { select: x.select } : {}), ...(x.ls ? { list: true as const } : {}) }]));
-  return { template: { resources, dates: E.dates, times: E.times, numbers: E.numbers, helpers: E.helpers, parts, body: out }, filled, left: [...why] };
+  return { template: { resources, ...(early.shown ? { shown: early.shown } : {}), dates: E.dates, times: E.times, numbers: E.numbers, helpers: E.helpers, parts, body: out }, filled, left: [...why] };
 }
 
 /** The page's anchors that the HTML parser takes apart, with one row or either branch written at each. */

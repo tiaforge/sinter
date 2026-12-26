@@ -34,6 +34,7 @@ import { computeCalls, liveJobs, type ComputeJob } from './compute.js';
 import { checkRendered, fileScripts, declareLayers, addPlaceholders, placeholders, markLowPriority, dropConstants, anchors, shareTemplates, signedInGuard, placeTemplates, fixedDeps, runtimeReasons, linkStyles, injectScript, urlArrays, checkUrlArrays, checkListWrites, urlReads, ownPaths, checkDroppedQuery, seesSameLink, fileJson, embedSlots } from './finish.js';
 import { applyAliases } from './aliases.js';
 import { earlyParts, prefetchParts } from './early-parts.js';
+import { markShown } from './shown.js';
 import { foldUrls } from './bindings.js';
 import { planSpace } from './space.js';
 import { EARLY_FORMATTERS, isContentNsModule } from './markup-names.js';
@@ -1054,6 +1055,11 @@ export class Compiler {
     // builds: the last pass over the tables, after every pass that leaves a template or a function unused
     if (!this.opts.dev) this.compactTables(ir, early);
     else repeatCalls(this);
+    // a server writes the page's content: the data the page only shows may stay out of it
+    if (this.opts.earlyParts && early) {
+      const shown = markShown(ir, this.fns, (b) => { const file = early!.renderers?.[/\$cm(\$\w+)/.exec(this.fns[b.f!]!)?.[1]!.replace('$', '$er$') ?? '']; return !!file && !!this.opts.idle?.(file); });
+      if (shown) early.shown = shown;
+    }
     checkRendered(this, early);
     return {
       ...(this.jsonOut.size ? { json: this.jsonOut } : {}),

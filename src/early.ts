@@ -13,6 +13,7 @@ import { handoff, meeting, prefetched, type EarlyApi, type Prefetched } from './
 import { schemesOf, STYLE_BAD, urlAllowed } from './runtime/security.js';
 import { readUrl } from './runtime/url.js';
 import { results, type ComputeSlots } from './compute-key.js';
+import { otherTimes } from './runtime/zone.js';
 import type { lists } from './runtime/lists.js';
 
 export { lists } from './runtime/lists.js';
@@ -217,12 +218,13 @@ let live: { pick: Map<number, Node>; all: boolean; done: boolean[]; i: number; h
 /**
  * A page a server wrote (`sinter({ embed: { html } })`, src/server-html.ts) shows its content already: only the roots it
  * names are drawn, with what the browser alone knows. All of them, and nothing is taken over, where the page is
- * not this visitor's: a token is stored (its data is the signed-out answer), or its times are another time zone's
+ * not this visitor's: a token is stored (its data is the signed-out answer), or it has other times than theirs
+ * (`*`: it has no data to draw them from, and they stay until the page module has it)
  */
 const leftOf = (doc: Document, emb: EarlyIR['emb']): Set<string> | null => {
   const h = doc.documentElement, ids = h.getAttribute('data-sn-left'), zone = h.getAttribute('data-sn-zone');
   if (ids == null) return null;
-  if ((zone && zone != new Intl.DateTimeFormat().resolvedOptions().timeZone) || Object.values(emb ?? {}).some((e) => e.t && token(e.t) != null)) { h.removeAttribute('data-sn-left'); return null; }
+  if ((zone?.[0] != '*' && otherTimes(zone)) || Object.values(emb ?? {}).some((e) => e.t && token(e.t) != null)) { h.removeAttribute('data-sn-left'); return null; }
   return new Set(ids.split(' '));
 };
 /** a content binding (text, a control's value, an anchor) waits for the parser to close its element, or to parse the anchor's end */

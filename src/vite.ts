@@ -2257,7 +2257,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(firstPaint ? { observe: true } : {}),
       ...(drawOff(p) ? { draw: false } : drawPkgs.on ? { drawPackages: true } : {}),
       ...(dev ? {} : { headMark }),
-      ...(options.embed && !dev ? { embed: true, ...(htmlPaths ? { earlyParts: true } : {}) } : {}),
+      ...(options.embed && !dev ? { embed: true, ...(htmlPaths ? { earlyParts: true, idle: (early: string) => !!serverPart(early)?.idle } : {}) } : {}),
       ...(options.embed && options.compute?.length && !dev ? { compute: options.compute } : {}),
       componentCss: (name) => `${COMPONENT_CSS}${name}.css`,
       ...(p.swap ? { swapList: swapId(group) } : {}),
@@ -4547,6 +4547,12 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       htmlCount.kept = htmlCount.through = 0;
     },
   };
+  // a component's content for the server, beside its early renderer (a module of the app is written from its root)
+  function serverPart(early: string): ServerPart | null {
+    const p = proj(), f = early.replace(/\.early\.\w+$/, '.server.json');
+    for (const file of [join(p.root, f), f]) try { return JSON.parse(p.readFile(file)!) as ServerPart; } catch { /* the other, or none */ }
+    return null;
+  }
   // `embed: { html }`: the listed pages' templates, made from the pages as Vite wrote them, into the manifest the server reads
   const serverPages: Plugin = {
     name: 'sinter:server-html',
@@ -4559,12 +4565,6 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         const manifest = bundle[EMBED_FILE], text = (x: (typeof bundle)[string] | undefined) => (x?.type === 'asset' ? (typeof x.source === 'string' ? x.source : Buffer.from(x.source).toString()) : null);
         const m = JSON.parse(text(manifest) ?? '{ "pages": [] }') as { pages: Array<{ file: string; paths: string[]; data: Array<{ id: number }>; compute?: Array<{ id: number }>; html?: HtmlTemplate }> };
         const p = proj(), source = p.helpersFile ? { source: p.readFile(p.helpersFile) ?? '', file: p.helpersFile } : null;
-        // a component's content for the server, beside its early renderer (a module of the app is written from its root)
-        const serverPart = (early: string): ServerPart | null => {
-          const f = early.replace(/\.early\.\w+$/, '.server.json');
-          for (const file of [join(p.root, f), f]) try { return JSON.parse(p.readFile(file)!) as ServerPart; } catch { /* the other, or none */ }
-          return null;
-        };
         for (const path of htmlPaths) {
           const page = m.pages.find((x) => x.paths.includes(path));
           if (!page) this.error(`sinter({ embed: { html } }): \`${path}\` is no page with embedded data. Pages with some: ${m.pages.map((x) => `\`${x.paths[0]}\``).join(', ') || 'none'}`);

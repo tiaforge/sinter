@@ -119,7 +119,8 @@ export function results(slots: ComputeSlots, text: (id: number) => string | null
     const m = new Map<string, { r: Map<string, unknown>; last: LastStrings }>();
     for (const [id, i, name] of slots) {
       const t = text(id)?.trim();
-      if (!t) continue;
+      // (`-`: a server wrote what is shown of it, and left the result out)
+      if (!t || t == '-') continue;
       let o: any;
       try { o = JSON.parse(t); } catch { o = null; }
       if (!o || typeof o != 'object' || typeof o.k != 'string' || !('v' in o)) { bad(name); continue; }

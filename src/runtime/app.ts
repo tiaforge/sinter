@@ -27,6 +27,7 @@ const sameProps = (a: any, b: any): boolean => !!a && !!b && typeof a == 'object
 import { readUrl as readFrom, withParams } from './url.js';
 // the parts of the core this build's pages use (a site's build serves its own: src/core-parts.ts)
 import { servedBranch, servedRows } from './served.js';
+import { otherTimes } from './zone.js';
 import * as F from './flags.js';
 
 export { withParams };
@@ -964,6 +965,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
   const sel = F.LIST || F.BRANCH ? app.ext.select?.({ hit, isSimple, walkSimple, process }) : undefined;
 
   // ---- mount: one walk over elements and comments (`data-sn` elements, anchors' start comments), ids checked against the IR's tags
+  /** the resources whose data a server left out of the page, which only shows it (`ResourceDef.sv`): what loads it, once */
+  const absent = new Map<string, () => void>();
   const bad = new Set<number>();
   // what a server wrote into the page stays, and its rows, branches and texts are taken over (served.ts)
   const served = F.SERVED && !!doc.documentElement?.hasAttribute('data-sn-left'), seams: Comment[] = [];
@@ -1192,6 +1195,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
     const force = level >= 2 || (level == 1 && !!rb.b.i);
     if (!force && !(deferred.size && deferred.has(rb)) && !(rb.b.d && hit(rb.b.d, rb.s))) return true;
     // (an anchor's start comment is in its parent element, which a dialog's check reads)
+    // what a server wrote stands until the page has the data it shows, which a change to anything it reads loads
+    if (F.SERVED && absent.size && rb.b.sv?.some((n) => absent.has(n))) { if (!force) for (const n of rb.b.sv) absent.get(n)?.(); return false; }
     if (F.DIALOG && rb.c && !rb.b.r && waits(rb.el.nodeType == 1 ? rb.el as Element : rb.el.parentElement)) { deferred.add(rb); return false; }
     if (deferred.size) deferred.delete(rb);
     const v = evaluate(rb), k = rb.b.k;
@@ -1965,6 +1970,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
     };
     /** stores a response; `req` is the URL it came from, for the page-load cache */
     const store = (body: unknown, req: string, m = l.pager?.current()) => {
+      // (what shows it has the rest of its data loaded, and is written once all is there)
+      if (F.SERVED && absent.delete(def.name)) for (const { b } of rootRbs) if (b.sv?.includes(def.name)) for (const n of b.sv) absent.has(n) ? absent.get(n)!() : app.mark('$r.' + n);
       // a list (a collection's, else a warning and none) as `items()` reads it; a single item as it is
       const v = dot(def.select, body), items = r.isCollection || Array.isArray(v) ? l.items(body) : v;
       const t = def.total ? dot(def.total, body) : null, total = t == null ? null : +t, more = def.paginate?.more;
@@ -1999,6 +2006,19 @@ export function mount(root: Document | Element, o: MountOptions): App {
         // the signed-out answer, embedded: with a token stored, the page's own (the early file requested it with the token)
         if (F.SIGNEDOUT && F.TOKEN && def.so && tokens.on?.signedIn(resolve() ?? '', app.env)) el = null;
         let data;
+        // a server wrote what the page shows of it, and left the data out
+        if (F.SERVED && el?.textContent == '-') {
+          el = null;
+          if (served && (url = resolve()) != null) {
+            had = true;
+            r.meta.loadedAt = new Date(env.now());
+            let asked = false;
+            absent.set(def.name, () => { if (!asked && !c) { asked = true; void l.load(undefined, true); } });
+            // (times of another zone)
+            if (otherTimes(doc.documentElement.getAttribute('data-sn-zone')?.replace('* ', ''))) absent.get(def.name)!();
+            return l.settle(true);
+          }
+        }
         if (el) {
           // empty: the server that fills it did not (no data, an error, its time ran out), so the page requests it
           if (el.localName == 'script' && el.parentElement?.localName == 'head') { if (el.textContent!.trim()) try { data = { v: JSON.parse(el.textContent!) }; } catch { warn(5, def.name); } }

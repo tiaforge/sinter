@@ -106,6 +106,8 @@ export interface ResourceDef {
   fx?: 1;
   /** no `key`, and the build knows its value is a list (its `type`, the OpenAPI response at `select`, a `file:` or `content:` list): empty, it is `[]` */
   ls?: 1;
+  /** the page only shows it (compiler/shown.ts): a server that wrote the page's content may leave the data out (`-` in its placeholder) */
+  sv?: 1;
 }
 
 export interface EventDef {
@@ -193,6 +195,8 @@ export interface Binding {
    * entries this way after the build-time passes, which see one binding per property (`groupStyles`).
    */
   g?: number;
+  /** the resources of which it shows what a server may have written, their data left out (`ResourceDef.sv`): it waits until they have some */
+  sv?: string[];
   /** a ref (`cmp`, `data-sn-ref`): set at mount, also inside a closed dialog, where the other bindings wait */
   r?: 1;
 }

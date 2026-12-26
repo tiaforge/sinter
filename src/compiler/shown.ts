@@ -8,27 +8,29 @@ const SHOWS = new Set<Binding['k']>(['text', 'attr', 'class', 'style', 'show', '
 
 /**
  * Marks the resources whose data the page only shows (`ResourceDef.sv`) and the bindings that show it (`Binding.sv`): read
- * nowhere else (a handler, a state, another request), in places without anything to act on that read nothing else that
- * changes. Gives the placeholders of that data, those of the helpers' results the server made from it (`ir.cp`) too, and
- * the places. `idle`: whether a component's script does nothing until its props change.
+ * nowhere else (a handler, a state, another request), in places without anything to act on that read no state. Gives the
+ * placeholders of that data, those of the helpers' results the server made from it (`ir.cp`) too, and the places.
+ * `idle`: whether a component's script does nothing until its props change.
  */
 export function markShown(ir: IR, fns: readonly string[], idle: (b: Binding) => boolean): { ids: number[]; roots: number[] } | null {
+  // (a component without state of its own has an empty one)
+  const stateful = (n: NodeDef) => n.state !== undefined && fns[n.state] !== '($) => ({})';
   const bindings = (n: NodeDef): Binding[] => n.b.flatMap((b) => [b, ...templatesOf(b).flatMap((t) => inside(t))]);
   const seen = new Set<number>(), inside = (t: number): Binding[] => {
     if (seen.has(t)) return [];
     seen.add(t);
-    return ir.templates[t]!.nodes.flatMap((n) => { if (n.state !== undefined) state = true; return bindings(n); });
+    return ir.templates[t]!.nodes.flatMap((n) => { if (stateful(n)) state = true; return bindings(n); });
   };
   let state = false;
   // the page's places that only show something, with what they read
   const places = new Map<NodeDef, { b: Binding[]; reads: Set<string> }>();
   for (const n of ir.roots) {
     seen.clear();
-    state = n.state !== undefined;
+    state = stateful(n);
     const b = bindings(n), reads = new Set<string>();
     if (!b.length || state || b.some((x) => !SHOWS.has(x.k) || x.s || x.e || (x.k === 'cmp' && !idle(x)))) continue;
-    // a path of the page (`$r.article`, `$url.tag`), not a row's (`$i0`, `$p4`)
-    for (const d of b.flatMap((x) => (x.d ?? []) as string[])) if (/^\$(?:(?:r|meta|url|now|locale)\b|s\d)/.test(d)) reads.add(/^\$(?:r|meta)\.([\w$]+)/.exec(d)?.[1] ?? '$');
+    // a path of the page, not a row's (`$i0`, `$p4`). The address and the language change seldom: the data is loaded then
+    for (const d of b.flatMap((x) => (x.d ?? []) as string[])) if (/^\$(?:(?:r|meta|now)\b|s\d)/.test(d)) reads.add(/^\$(?:r|meta)\.([\w$]+)/.exec(d)?.[1] ?? '$');
     if (reads.size) places.set(n, { b, reads });
   }
   const shown = new Set(ir.resources.filter((r) => r.data != null && !r.fx && r.then == null && !r.paginate && !r.call && !r.each && r.body == null && r.cache == null && !(r.sch && ir.actions.length)).map((r) => r.name));

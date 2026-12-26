@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { rolldown } from 'rolldown';
 import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { numberTable, timeTable } from '../../src/compiler/server-formats.js';
@@ -29,21 +30,22 @@ const make = (options: Parameters<typeof sinter>[0], outDir = join(out, 'other')
 };
 const read = (f: string) => readFileSync(join(out, 'dist', f), 'utf8');
 const data = JSON.parse(readFileSync(join(app, 'data.json'), 'utf8')) as Record<string, unknown>;
-interface Manifest { pages: Array<{ data: Array<{ id: number; resource: string }>; html?: { body: unknown[] } }> }
-let manifest: Manifest, plain: string;
+interface Manifest { pages: Array<{ data: Array<{ id: number; resource: string }>; html?: { body: unknown[]; shown?: { ids: number[]; roots: number[] } } }> }
+let manifest: Manifest, plain: string, reading: string;
 
 beforeAll(async () => {
-  await make({ embed: { html: ['/'] } }, join(out, 'dist'));
+  await make({ embed: { html: ['/', '/read/'] } }, join(out, 'dist'));
   manifest = JSON.parse(read('sinter-embed.json')) as Manifest;
   plain = read('index.html');
+  reading = read('read/index.html');
 });
 
 /** without the names' hashes, which change with the runtime */
 const unhashed = (s: string) => s.replace(/(\/assets\/[\w.-]+?)-[\w-]{8}\.(js|css)/g, '$1.$2');
 
 test('the build the server test fills is this one', () => {
-  const files = { 'index.html': unhashed(plain), 'sinter-embed.json': unhashed(JSON.stringify(manifest, null, 1)) + '\n', 'data.json': readFileSync(join(app, 'data.json'), 'utf8') };
-  if (process.env.UPDATE) { mkdirSync(kept, { recursive: true }); for (const [f, s] of Object.entries(files)) writeFileSync(join(kept, f), s); }
+  const files = { 'index.html': unhashed(plain), 'read/index.html': unhashed(reading), 'sinter-embed.json': unhashed(JSON.stringify(manifest, null, 1)) + '\n', 'data.json': readFileSync(join(app, 'data.json'), 'utf8') };
+  if (process.env.UPDATE) { mkdirSync(join(kept, 'read'), { recursive: true }); for (const [f, s] of Object.entries(files)) writeFileSync(join(kept, f), s); }
   for (const [f, s] of Object.entries(files)) expect(readFileSync(join(kept, f), 'utf8')).toBe(s);
 });
 
@@ -85,23 +87,34 @@ test('a helper the server runs is read from its placeholder, by its arguments; a
 });
 
 /** the page of data alone, as a server without `html` sends it */
-const withData = () => manifest.pages[0]!.data.reduce((h, d) => h.replace(`data-sn="${d.id}"></script>`, () => `data-sn="${d.id}">${JSON.stringify(data[d.resource]).replace(/</g, '\\u003c')}</script>`), plain);
-const finished = () => readFileSync(join(kept, 'finished.html'), 'utf8');
+const withData = (page = 0) => manifest.pages[page]!.data.reduce((h, d) => h.replace(`data-sn="${d.id}"></script>`, () => `data-sn="${d.id}">${JSON.stringify(data[d.resource]).replace(/</g, '\\u003c')}</script>`), page ? reading : plain);
+const finished = (page = 'finished') => readFileSync(join(kept, `${page}.html`), 'utf8');
+/** a page's module as one script: the pages share a chunk, which jsdom loads none of */
+async function bundled(html: string): Promise<string> {
+  const name = /src="\/assets\/(index|read)[\w-]*\.js" async/.exec(html)![1]!, file = [...(plain + reading).matchAll(/src="\/(assets\/[\w-]+\.js)" async/g)].map((m) => m[1]!).find((f) => f.startsWith(`assets/${name}`))!;
+  const { output } = await rolldown({ input: join(out, 'dist', file) }).then((b) => b.generate({ codeSplitting: false }));
+  return output[0]!.code;
+}
 /**
  * the page's elements and texts as they are in the HTML, as the early script leaves them (`early`) or as the page module does
  * (`mounted`); `gone`: how many elements the scripts took out. `then`: what to do before it is read
  */
-async function drawn(html: string, run?: 'early' | 'mounted', then?: (w: Window) => void): Promise<{ shown: string; gone: number }> {
+async function drawn(html: string, run?: 'early' | 'mounted', then?: (w: Window) => void, answers = data): Promise<{ shown: string; gone: number; asked: string[] }> {
   const page = html.replace(/<script src="(\/assets\/[\w.-]+)"><\/script>/g, (_, s: string) => {
-    const file = /-head/.exec(s) && [...plain.matchAll(/src="\/(assets\/[^"]+-head-[^"]+)"/g)].map((m) => m[1]!).find((f) => unhashed('/' + f) === unhashed(s));
+    const file = /-head/.exec(s) && [...(plain + reading).matchAll(/src="\/(assets\/[^"]+-head-[^"]+)"/g)].map((m) => m[1]!).find((f) => unhashed('/' + f) === unhashed(s));
     return run && file ? `<script>${read(file).replace(/<\/script/gi, '<\\/script')}</script>` : '';
   });
   let gone = 0;
+  const asked: string[] = [];
   const count = (records: MutationRecord[]) => { for (const r of records) for (const n of r.removedNodes) if (n.nodeType === 1) gone++; };
-  const { window } = new JSDOM(page, { url: 'https://example.com/?kind=music', pretendToBeVisual: true, ...(run ? { runScripts: 'dangerously' } : {}), beforeParse(w: Window & typeof globalThis) { new w.MutationObserver(count).observe(w.document, { childList: true, subtree: true }); } });
+  const { window } = new JSDOM(page, { url: 'https://example.com/?kind=music', pretendToBeVisual: true, ...(run ? { runScripts: 'dangerously' } : {}), beforeParse(w: Window & typeof globalThis) {
+    Object.assign(w, { Request, Response, Headers, AbortController, fetch: async (q: Request) => { const n = new URL(q.url).pathname.slice(5); asked.push(n); return Response.json(answers[n]); } });
+    new w.MutationObserver(count).observe(w.document, { childList: true, subtree: true });
+  } });
   if (window.document.readyState === 'loading') await new Promise((r) => window.document.addEventListener('DOMContentLoaded', r));
   await new Promise((r) => setTimeout(r, 20));
-  if (run === 'mounted') await (window as unknown as { eval(s: string): Promise<void> }).eval(`(async () => {${read(/src="\/(assets\/index-[\w-]+\.js)" async/.exec(plain)![1]!)}\n})()`);
+  if (run === 'mounted') await (window as unknown as { eval(s: string): Promise<void> }).eval(`(async () => {${await bundled(html)}\n})()`);
+  await new Promise((r) => setTimeout(r, 20));
   if (then) { then(window); await new Promise((r) => setTimeout(r, 20)); }
   const lines: string[] = [], walk = (n: Node, d: number) => {
     if (n.nodeType === 3 && n.textContent!.trim()) lines.push(' '.repeat(d) + n.textContent!.replace(/\s+/g, ' ').trim());
@@ -112,8 +125,9 @@ async function drawn(html: string, run?: 'early' | 'mounted', then?: (w: Window)
   for (let c; (c = comments.nextNode());) (c as Comment).remove();
   window.document.body.normalize();
   walk(window.document.body, 0);
+  const title = window.document.title;
   window.close();
-  return { shown: lines.join('\n'), gone };
+  return { shown: `${title}\n${lines.join('\n')}`, gone, asked };
 }
 
 test('the finished page shows what the browser draws from the data', async () => {
@@ -127,7 +141,7 @@ test('the finished page shows what the browser draws from the data', async () =>
 
 test('the browser keeps the page and does not draw it again, except for the places with something of its own', async () => {
   // (the list with the helper only the browser has)
-  expect(finished()).toContain('<html data-sn-left="5 8" data-sn-zone="Europe/Berlin"');
+  expect(finished()).toContain('<html data-sn-left="5 8" data-sn-zone="60,');
   const mine = finished().replace('data-sn-left="5 8"', 'data-sn-left="8"'), mounted = await drawn(withData(), 'mounted');
   expect(await drawn(finished(), 'mounted')).toEqual({ ...mounted, gone: 3 });
   // the page module writes what is not there yet (the helper's text) into the rows as they are
@@ -136,15 +150,37 @@ test('the browser keeps the page and does not draw it again, except for the plac
   const click = (w: Window) => w.document.querySelectorAll('button').forEach((b, i) => { if (i < 2) b.click(); });
   const open = (await drawn(withData(), 'mounted', click)).shown;
   expect(open.match(/\bOpen\b/g)).toHaveLength(1);
-  expect(await drawn(mine, 'mounted', click)).toEqual({ shown: open, gone: 0 });
+  expect(await drawn(mine, 'mounted', click)).toEqual({ shown: open, gone: 0, asked: [] });
   // times of another zone than the visitor's: drawn anew, all of it
-  const far = await drawn(mine.replace('Europe/Berlin', 'Asia/Tokyo'), 'mounted');
+  const far = await drawn(mine.replace('data-sn-zone="60,', 'data-sn-zone="540,'), 'mounted');
   expect(far.shown).toBe(mounted.shown);
   expect(far.gone).toBeGreaterThan(3);
 });
 
+test('data the page only shows stays out of it, and is loaded when a change needs it', async () => {
+  const { shown, body } = manifest.pages[1]!.html!, ids = manifest.pages[1]!.data.map((d) => d.id);
+  expect(shown!.ids).toEqual(ids);
+  expect(JSON.stringify(body)).toContain('"for"');
+  // (the page with a button keeps its own: the button's row reads it)
+  expect(manifest.pages[0]!.html!.shown).toBeUndefined();
+  const page = finished('finished-read');
+  for (const id of ids) expect(page).toContain(`data-sn="${id}">-</script>`);
+  const mounted = await drawn(withData(1), 'mounted');
+  expect(mounted.shown).toContain('Shows: 3');
+  expect(await drawn(page, 'mounted')).toEqual({ ...mounted, gone: 0, asked: [] });
+  // a visitor with other times: the texts are written again once the data is there, in the rows as they are
+  const far = page.replace(/data-sn-zone="\* [^"]*"/, 'data-sn-zone="* 540,1764631800,1764631800"');
+  expect(far).not.toBe(page);
+  expect(await drawn(far.replace('12:30 AM', '8:30 AM'), 'mounted')).toEqual({ ...mounted, gone: 0, asked: ['shows', 'venues'] });
+  // back online: a reload
+  const other = structuredClone(data) as { venues: Array<{ name: string }> };
+  other.venues[0]!.name = 'Hall 9';
+  const again = await drawn(page, 'mounted', (w) => w.dispatchEvent(new w.Event('online')), other);
+  expect(again).toEqual({ shown: mounted.shown.replace(/Hall 1/g, 'Hall 9'), gone: 0, asked: ['shows', 'venues'] });
+});
+
 test('a path that is no page with embedded data, and options it does not work with, are errors', async () => {
-  await expect(make({ embed: { html: ['/nowhere'] } })).rejects.toThrow('`/nowhere` is no page with embedded data. Pages with some: `/`');
+  await expect(make({ embed: { html: ['/nowhere'] } })).rejects.toThrow('`/nowhere` is no page with embedded data. Pages with some: `/`, `/read/`');
   expect(() => sinter({ embed: { html: 'x' as never } })).toThrow('takes a list of paths');
   expect(() => sinter({ embed: { html: ['/'] }, firstPaint: false })).toThrow('needs `firstPaint`');
 });

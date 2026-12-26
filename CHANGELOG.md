@@ -18,7 +18,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 ### Added
 
 - Experimental: `sinter({ embed: { html: ['/article/:slug'] } })` with sinter-axum's new `html` feature sends the listed pages as
-  finished HTML, for crawlers and link previews that run no script. The browser keeps that HTML and does not draw it again.
+  finished HTML, for crawlers and link previews that run no script. The browser keeps that HTML and does not draw it again,
+  and data the page only shows is not in it a second time.
   An article's Markdown is in it with `compute: ['md.parse']`. It may change in any release
   ([finished HTML for chosen pages](docs/server.md#finished-html-for-chosen-pages)).
 - sinter-axum's new `markdown` feature runs `sinter({ compute: ['md.parse'] })` in its own process, in Rust: no worker, no
