@@ -25,6 +25,14 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - sinter-axum's new `markdown` feature runs `sinter({ compute: ['md.parse'] })` in its own process, in Rust: no worker, no
   Node ([the contract for a server layer](docs/compute.md#the-contract-for-a-server-layer)).
 
+### Fixed
+
+- `sinter({ fonts: { preload } })` preloads the file a page's text is in with version 6 of the Fontsource packages, too. For
+  some fonts (Lora, Roboto) it was the file of math symbols, which has the Latin letters as well
+  ([self-hosted fonts](docs/first-paint.md#self-hosted-fonts)).
+
+## 0.26.2 (2026-12-26)
+
 ### Changed
 
 - `md.parse` makes a `<br>` in a table cell a line break (a `break` node), whatever `html` says: a cell has no other way to
