@@ -1,7 +1,7 @@
 //! `html` in `sinter-embed.json` (`sinter({ embed: { html } })`, experimental): a page's template, filled with its data.
 //! Its expressions are JavaScript's; what the browser alone knows, and what would throw there, is `Stop::Throw`: that
 //! binding is written as the page has it, and the browser draws it.
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -115,14 +115,23 @@ enum Std {
 enum Node {
     Html(String),
     Text(Ex, String),
+    /// a text without an element, and whether a text follows it
+    Run(Ex, bool),
     Attr(String, Ex, bool, Option<String>),
     Class(String, Vec<(Option<String>, Ex)>),
     Style(String, Vec<(String, Ex)>),
     If(Ex, Vec<Node>, Vec<Node>),
     For(Ex, Sym, Option<Sym>, Vec<Node>, Option<Reads>),
     Choice(Ex, Vec<(Sym, Vec<Node>)>),
-    State(Sym, Ex, Vec<Node>),
+    /// (and whether the browser may have stored another)
+    State(Sym, Ex, Vec<Node>, bool),
     Slot(u32),
+    /// a place of the page by its number, and whether the build left some of it to the browser
+    Root(u32, bool, Vec<Node>),
+    /// a control's value, the browser's to write when there is one
+    Empty(Ex),
+    /// in `<html>`: what the browser is told of the places
+    Told,
     /// nodes of `parts`
     Part(usize),
     /// a component's content, over its props
@@ -355,7 +364,11 @@ fn nodes(v: &Json, n: &mut Names) -> Result<Vec<Node>, Bad> {
                     ex(at(a, 1)?, n)?,
                     list(at(a, 2)?)?.iter().map(|c| Ok((n.of(text(&c[0])?), nodes(&c[1], n)?))).collect::<Result<_, Bad>>()?,
                 ),
-                "state" => Node::State(n.of(text(at(a, 1)?)?), ex(at(a, 2)?, n)?, nodes(at(a, 3)?, n)?),
+                "state" => Node::State(n.of(text(at(a, 1)?)?), ex(at(a, 2)?, n)?, nodes(at(a, 3)?, n)?, a.len() > 4),
+                "x" => Node::Run(ex(at(a, 1)?, n)?, at(a, 2)? == 1),
+                "root" => Node::Root(at(a, 1)?.as_u64().ok_or("a place's number")? as u32, at(a, 2)? == 1, nodes(at(a, 3)?, n)?),
+                "empty" => Node::Empty(ex(at(a, 1)?, n)?),
+                "told" => Node::Told,
                 "json" => Node::Slot(at(a, 1)?.as_u64().ok_or("a placeholder's number")? as u32),
                 "part" => Node::Part(n.part(text(at(a, 1)?)?)?),
                 "cmp" => Node::Component(ex(at(a, 1)?, n)?, nodes(at(a, 2)?, n)?),
@@ -441,12 +454,14 @@ struct Reads {
 /// Rows by what they are made from, byte for byte: nobody gets a row of other data.
 #[derive(Default)]
 struct Kept {
-    rows: HashMap<Box<[u8]>, Arc<str>>,
+    rows: HashMap<Box<[u8]>, Row>,
     /// what is read around a list, as a number the keys of its rows begin with; each is given once
     around: HashMap<Box<[u8]>, u64>,
     next: u64,
     size: usize,
 }
+/// A row as it was written, and what was seen in it (`LEFT`, `ZONED`).
+type Row = (Arc<str>, u8);
 impl Kept {
     /// Room for `size` more bytes.
     fn room(&mut self, size: usize) {
@@ -537,7 +552,7 @@ impl Free {
     fn nodes(&mut self, all: &[Node], b: &mut Vec<Sym>) -> Option<()> {
         all.iter().try_for_each(|n| match n {
             Node::Html(_) => Some(()),
-            Node::Text(e, _) | Node::Attr(_, e, ..) => self.ex(e, b),
+            Node::Empty(e) | Node::Text(e, _) | Node::Run(e, _) | Node::Attr(_, e, ..) => self.ex(e, b),
             Node::Class(_, more) => more.iter().try_for_each(|(_, e)| self.ex(e, b)),
             Node::Style(_, more) => more.iter().try_for_each(|(_, e)| self.ex(e, b)),
             Node::If(e, x, y) => {
@@ -554,11 +569,11 @@ impl Free {
                 self.ex(e, b)?;
                 cases.iter().try_for_each(|(item, body)| self.with(&[*item, 3], b, |f, b| f.nodes(body, b)))
             }
-            Node::State(name, e, body) => {
+            Node::State(name, e, body, _) => {
                 self.ex(e, b)?;
                 self.with(&[*name], b, |f, b| f.nodes(body, b))
             }
-            Node::Slot(_) | Node::Part(_) | Node::Component(..) => None,
+            Node::Root(..) | Node::Told | Node::Slot(_) | Node::Part(_) | Node::Component(..) => None,
         })
     }
 }
@@ -837,6 +852,13 @@ struct Scope<'s, 'a> {
     value: V<'a>,
     up: Option<&'s Scope<'s, 'a>>,
 }
+/// What `<html>` says of the page: the places left to the browser, and the time zone of the times in it.
+#[derive(Default)]
+struct Told {
+    at: usize,
+    left: Vec<u32>,
+    zoned: bool,
+}
 struct Run<'a> {
     page: &'a Template,
     arena: &'a Bump,
@@ -848,9 +870,22 @@ struct Run<'a> {
     depth: Cell<usize>,
     /// a row that may be kept is being made
     in_row: Cell<bool>,
+    /// `LEFT`, `ZONED`: of the place being written
+    seen: Cell<u8>,
+    /// a resource without an answer was read
+    missing: Cell<bool>,
+    /// the comments by which the browser finds rows, branches and texts again are written (not in a component's content)
+    marks: Cell<bool>,
+    /// `LEFT` while a state around it is not known here
+    around: Cell<u8>,
+    told: RefCell<Told>,
     /// the last helper called with one value, and what it gave
     last: Cell<Option<(usize, V<'a>, V<'a>)>>,
 }
+/// Something of it is not known here and may be known in the browser before any request: it is drawn there.
+const LEFT: u8 = 1;
+/// Something of it is a time in the server's time zone.
+const ZONED: u8 = 2;
 /// Deeper content is the browser's (a document inside itself a hundred times is nobody's).
 const DEEP: usize = 100;
 
@@ -881,6 +916,7 @@ impl<'a> Run<'a> {
                 if matches!(got, V::Undef)
                     && (matches!(**o, Ex::Name(0 | 1)) || matches!(&**o, Ex::Member(i, ..) if matches!(**i, Ex::Name(1))))
                 {
+                    self.missing.set(true);
                     return Err(Stop::Throw);
                 }
                 got
@@ -1233,8 +1269,12 @@ impl<'a> Run<'a> {
         if t.is_empty() {
             return Some("");
         }
-        let day: jiff::civil::Date =
-            if t.len() == 10 { t.parse().ok()? } else { self.zone.to_datetime(t.parse::<jiff::Timestamp>().ok()?).date() };
+        let day: jiff::civil::Date = if t.len() == 10 {
+            t.parse().ok()?
+        } else {
+            self.saw(ZONED);
+            self.zone.to_datetime(t.parse::<jiff::Timestamp>().ok()?).date()
+        };
         days(self.page.dates.get(style)?, day, "", self.arena)
     }
     /// A date with a time, or a time: both in the site's time zone, a calendar date (midnight UTC in JavaScript) included.
@@ -1248,6 +1288,7 @@ impl<'a> Run<'a> {
         } else {
             t.parse::<jiff::Timestamp>().ok()?
         };
+        self.saw(ZONED);
         let at = self.zone.to_datetime(at);
         let (table, hours) = self.page.times.get(style)?;
         let mut time = String::new();
@@ -1469,19 +1510,24 @@ impl<'a> Run<'a> {
                 key[..].into()
             })
             .collect();
-        let had: Vec<Option<Arc<str>>> = {
+        let had: Vec<Option<Row>> = {
             let kept = self.page.kept.lock().unwrap();
             keys.iter().map(|k| kept.rows.get(k).cloned()).collect()
         };
-        let mut made: Vec<(Box<[u8]>, Arc<str>)> = Vec::new();
+        let mut made: Vec<(Box<[u8]>, Row)> = Vec::new();
         self.in_row.set(true);
         for (i, (key, had)) in keys.into_iter().zip(had).enumerate() {
+            self.between(i, out);
             match had {
-                Some(t) => out.push_str(&t),
+                Some((t, seen)) => {
+                    out.push_str(&t);
+                    self.saw(seen);
+                }
                 None => {
-                    let from = out.len();
+                    let (from, seen) = (out.len(), self.seen.replace(0));
                     row(i, out);
-                    made.push((key, Arc::from(&out[from..])));
+                    made.push((key, (Arc::from(&out[from..]), self.seen.get())));
+                    self.saw(seen);
                 }
             }
         }
@@ -1491,15 +1537,65 @@ impl<'a> Run<'a> {
         }
         let kept = &mut *self.page.kept.lock().unwrap();
         for (key, t) in made {
-            kept.room(key.len() + t.len() + 64);
+            kept.room(key.len() + t.0.len() + 64);
             kept.rows.insert(key, t);
         }
+    }
+    fn saw(&self, what: u8) {
+        self.seen.set(self.seen.get() | what)
+    }
+    /// The next row begins here: the HTML parser would join the texts of two.
+    fn between(&self, i: usize, out: &mut String) {
+        if i > 0 && self.marks.get() {
+            out.push_str("<!--,-->")
+        }
+    }
+    /// Which branch it is, where it is not the first.
+    fn which(&self, i: usize, out: &mut String) {
+        if i > 0 && self.marks.get() {
+            write!(out, "<!--{}-->", i + 1).unwrap()
+        }
+    }
+    /// The value of a binding. None: its place stays as it is. Unless it needs data that no one has yet, the browser may
+    /// know it.
+    fn known(&self, e: &'a Ex, s: &Scope<'_, 'a>) -> Result<V<'a>, ()> {
+        self.missing.set(false);
+        self.eval(e, s).map_err(|_| {
+            if !self.missing.get() {
+                self.saw(LEFT)
+            }
+        })
     }
     fn write(&self, all: &'a [Node], s: &Scope<'_, 'a>, out: &mut String) {
         for n in all {
             match n {
                 Node::Html(t) => out.push_str(t),
-                Node::Text(e, fixed) => match self.eval(e, s) {
+                Node::Run(e, more) => {
+                    let v = self.known(e, s).unwrap_or(V::Undef);
+                    let t = if v.nullish() { "" } else { v.text(self.arena) };
+                    escape(t, out);
+                    // (an empty comment holds its place until there is a text)
+                    if self.marks.get() && (t.is_empty() || *more) {
+                        out.push_str(if t.is_empty() { "<!---->" } else { "<!--.-->" })
+                    }
+                }
+                Node::Root(id, left, body) => {
+                    let seen = self.seen.replace(if *left { LEFT } else { 0 });
+                    self.write(body, s, out);
+                    let own = self.seen.replace(seen);
+                    let mut told = self.told.borrow_mut();
+                    if (own | self.around.get()) & LEFT != 0 {
+                        told.left.push(*id);
+                    }
+                    told.zoned |= own & ZONED != 0;
+                }
+                Node::Empty(e) => {
+                    if self.known(e, s).is_ok_and(|v| v.truthy()) {
+                        self.saw(LEFT)
+                    }
+                }
+                Node::Told => self.told.borrow_mut().at = out.len(),
+                Node::Text(e, fixed) => match self.known(e, s) {
                     Ok(v) => {
                         if !v.nullish() {
                             escape(v.text(self.arena), out)
@@ -1507,7 +1603,7 @@ impl<'a> Run<'a> {
                     }
                     Err(_) => out.push_str(fixed),
                 },
-                Node::Attr(name, e, url, fixed) => match self.eval(e, s) {
+                Node::Attr(name, e, url, fixed) => match self.known(e, s) {
                     // unknown here: as the page has it
                     Err(_) => {
                         if let Some(t) = fixed {
@@ -1539,7 +1635,7 @@ impl<'a> Run<'a> {
                     let mut all = Many::with_capacity_in(8, self.arena);
                     all.extend(fixed.split_ascii_whitespace());
                     for (name, e) in more {
-                        let Ok(v) = self.eval(e, s) else { continue };
+                        let Ok(v) = self.known(e, s) else { continue };
                         let (name, on) = match name {
                             Some(n) => (n.as_str(), v.truthy()),
                             None => match v.items() {
@@ -1563,7 +1659,7 @@ impl<'a> Run<'a> {
                 Node::Style(fixed, more) => {
                     let mut t = fixed.clone();
                     for (name, e) in more {
-                        let Ok(v) = self.eval(e, s) else { continue };
+                        let Ok(v) = self.known(e, s) else { continue };
                         if v.nullish() || matches!(v, V::Bool(false)) {
                             continue;
                         }
@@ -1586,12 +1682,15 @@ impl<'a> Run<'a> {
                     }
                 }
                 Node::If(e, a, b) => {
-                    if let Ok(v) = self.eval(e, s) {
-                        self.write(if v.truthy() { a } else { b }, s, out)
+                    let Ok(v) = self.known(e, s) else { continue };
+                    let body = if v.truthy() { a } else { b };
+                    if !body.is_empty() {
+                        self.which(!v.truthy() as usize, out);
+                        self.write(body, s, out)
                     }
                 }
                 Node::For(e, item, index, body, reads) => {
-                    let Ok(V::List(l)) = self.eval(e, s) else { continue };
+                    let Ok(V::List(l)) = self.known(e, s) else { continue };
                     let row = |i: usize, out: &mut String| {
                         let s = Scope { name: *item, value: l[i], up: Some(s) };
                         match index {
@@ -1601,21 +1700,35 @@ impl<'a> Run<'a> {
                     };
                     match reads {
                         Some(reads) if !self.in_row.get() => self.rows(reads, l, s, row, out),
-                        _ => (0..l.len()).for_each(|i| row(i, out)),
+                        _ => (0..l.len()).for_each(|i| {
+                            self.between(i, out);
+                            row(i, out)
+                        }),
                     }
                 }
                 Node::Choice(e, cases) => {
-                    let Ok(v) = self.eval(e, s) else { continue };
+                    let Ok(v) = self.known(e, s) else { continue };
                     let Some([which, value, ..]) = v.items() else { continue };
                     if let Some((item, body)) = cases.get(which.num() as usize) {
+                        self.which(which.num() as usize, out);
                         let own = Scope { name: *item, value: *value, up: Some(s) };
                         self.write(body, &Scope { name: 3, value: *value, up: Some(&own) }, out)
                     }
                 }
-                Node::State(name, e, body) => match self.eval(e, s) {
-                    Ok(value) => self.write(body, &Scope { name: *name, value, up: Some(s) }, out),
-                    Err(_) => self.write(body, s, out),
-                },
+                Node::State(name, e, body, stored) => {
+                    let value = self.known(e, s);
+                    let around = self.around.get();
+                    // (what reads it may be something else in the browser)
+                    if *stored || value.is_err() {
+                        self.around.set(LEFT);
+                        self.saw(LEFT);
+                    }
+                    match value {
+                        Ok(value) => self.write(body, &Scope { name: *name, value, up: Some(s) }, out),
+                        Err(_) => self.write(body, s, out),
+                    }
+                    self.around.set(around);
+                }
                 Node::Part(i) => {
                     let deep = self.depth.get();
                     if deep < DEEP {
@@ -1626,8 +1739,10 @@ impl<'a> Run<'a> {
                 }
                 // (props not known here: its element is empty, as the page has it)
                 Node::Component(e, body) => {
-                    if let Ok(value) = self.eval(e, s) {
-                        self.write(body, &Scope { name: 0, value, up: Some(s) }, out)
+                    if let Ok(value) = self.known(e, s) {
+                        let marks = self.marks.replace(false);
+                        self.write(body, &Scope { name: 0, value, up: Some(s) }, out);
+                        self.marks.set(marks);
                     }
                 }
                 Node::Slot(id) => {
@@ -1696,7 +1811,7 @@ impl Template {
         let s = Scope { name: 1, value: Object::value(meta.into_bump_slice(), arena), up: Some(&s) };
         let s = Scope { name: 2, value: url_of(params, arena), up: Some(&s) };
         let mut out = String::with_capacity(16 * 1024 + 3 * data.values().map(|t| t.len()).sum::<usize>());
-        Run {
+        let run = Run {
             page: self,
             arena,
             zone,
@@ -1704,9 +1819,23 @@ impl Template {
             results: results.into_bump_slice(),
             depth: Cell::new(0),
             in_row: Cell::new(false),
+            seen: Cell::new(0),
+            missing: Cell::new(false),
+            marks: Cell::new(true),
+            around: Cell::new(0),
+            told: Default::default(),
             last: Cell::new(None),
+        };
+        run.write(&self.body, &s, &mut out);
+        let told = run.told.into_inner();
+        if told.at > 0 {
+            let left: Vec<String> = told.left.iter().map(u32::to_string).collect();
+            let mut t = format!(" data-sn-left=\"{}\"", left.join(" "));
+            if told.zoned {
+                write!(t, " data-sn-zone=\"{}\"", zone.iana_name().unwrap_or("UTC")).unwrap();
+            }
+            out.insert_str(told.at, &t);
         }
-        .write(&self.body, &s, &mut out);
         out
     }
 }
@@ -1824,7 +1953,7 @@ mod tests {
         // (not in the published crate)
         let Ok(part) = std::fs::read_to_string(part) else { return };
         let part: Json = serde_json::from_str(&part).unwrap();
-        let html = serde_json::json!({ "resources": { "doc": {} }, "helpers": [], "parts": part["parts"], "body": part["body"] });
+        let html = serde_json::json!({ "resources": { "doc": {} }, "helpers": [], "parts": part["parts"], "body": [["cmp", ["$", "$r"], part["body"]]] });
         for f in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "json")) {
             let tree: Json = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
             let (out, at) = (written(html.clone(), tree["v"].clone(), "doc"), f.with_extension("html"));

@@ -180,9 +180,13 @@ sinter({ embed: { html: ['/', '/article/:slug'] } })
 ```
 
 Paths are written as `sinter-embed.json` lists them. The build turns each of these pages into a template, which the
-server fills with the page's data: no JavaScript runs there. In the browser nothing changes. The script in
-the head draws the page as on every other page, over what the server wrote, and a visitor whose token is in the
-browser never sees the signed-out version of a list or a branch.
+server fills with the page's data: no JavaScript runs there.
+
+The browser keeps that HTML and does not draw it again: the page module takes the rows, branches and texts over as they
+are. The script in the head draws only the places with something the browser alone knows (a stored setting, what the
+build left to the browser), before the first paint. It draws the whole page for a visitor whose token is in the browser,
+who never sees the signed-out version, and where the page has times and the visitor is in another time zone than the
+server's: set `time_zone` to your visitors'.
 
 ```toml
 sinter-axum = { version = "0.26", features = ["html"] }

@@ -622,7 +622,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    */
   const EARLY_FLAGS = (() => { for (const f of ['./runtime/early-flags.js', './runtime/early-flags.ts']) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; })();
   const earlyUsed = new Map<string, string[]>();
-  const earlyFlags = (draw: boolean, waits: boolean) => { const on = new Set([...earlyPages.keys()].flatMap((rel) => earlyUsed.get(rel) ?? EARLY_PARTS)); return EARLY_PARTS.map((p) => `export const ${p} = ${on.has(p)};`).join('\n') + `\nexport const CONFIG = ${!!appEarly};\nexport const OBSERVING = ${!draw};\nexport const DRAWING = ${draw};\nexport const WAITING = ${waits};\n`; };
+  const earlyFlags = (draw: boolean, waits: boolean) => { const on = new Set([...earlyPages.keys()].flatMap((rel) => earlyUsed.get(rel) ?? EARLY_PARTS)); return EARLY_PARTS.map((p) => `export const ${p} = ${on.has(p)};`).join('\n') + `\nexport const SERVED = ${!!htmlPaths};\nexport const CONFIG = ${!!appEarly};\nexport const OBSERVING = ${!draw};\nexport const DRAWING = ${draw};\nexport const WAITING = ${waits};\n`; };
   /**
    * `texts`: builds, the page's entries of the built-in messages in its language, as its dictionary holds them (packed):
    * the early script's modules get the texts in place of the calls (`inlineTexts`); `refs`: a message referenced
@@ -3164,7 +3164,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // an API with a token: the core's calls into the token module (src/token.ts); any API: the request layer's lookup of
         // its settings (`APIS`); a page with a draw: the page module's take of the data the draw read (`DRAW`);
         // one whose early file sends requests: its take of their responses (`EARLY_REQ`), or a swap hands over requests
-        return flagsModule(coreUsed, share, !!options.swap, !!proj().apis?.list.some((a) => a.token), !!proj().apis?.list.length, drawPages.size > 0, !!options.swap || askPages.size > 0 || drawPages.size > 0 || [...earlyPages.values()].some((code) => runtimeNames(code).includes('requests')), tapPages.size > 0);
+        return flagsModule(coreUsed, share, !!options.swap, !!proj().apis?.list.some((a) => a.token), !!proj().apis?.list.length, drawPages.size > 0, !!options.swap || askPages.size > 0 || drawPages.size > 0 || [...earlyPages.values()].some((code) => runtimeNames(code).includes('requests')), tapPages.size > 0, !!htmlPaths);
       }
       // a helper module the early files share: the stub, which takes their instance (shared-build.ts)
       if (!dev && helperFiles.size && !id.startsWith('\0') && !/[?#]/.test(id) && isAbsolute(id)) {

@@ -80,19 +80,29 @@ test('a helper the server runs is read from its placeholder, by its arguments; a
   const call = (arg: string) => `$cw(() => $cq(0, "parse", () => [($.$r.${arg})]))`, root = (id: number, f: number) => ({ id, tag: 'p', b: [{ k: 'text' as const, f }] });
   const made = serverHtml(page, { ir: { roots: [root(1, 0), root(2, 1), root(3, 2)], templates: [], cp: [[7, 0, 'parse'], [8, 0, 'parse']], emb: { a: { id: 5, select: null } } }, fns: [`($) => ${call('b')}.n`, `($) => ${call('a')}.n`, '($) => md$parse($.$r.a)'],
     helpers: [], namespaces: { md: ['parse'] }, jobs: [{ id: 7, code: '$.$q(0, "parse", () => [$.$r.a])' }, { id: 8, code: '$.$q(0, "parse", () => [$.$r.b])' }] }, [7, 8], null, () => null)!;
-  expect(JSON.stringify(made.template.body)).toContain('["t",[".",["result",8],"n"],""],"</p><p data-sn=\\"2\\">",["t",[".",["result",7],"n"],""]');
+  expect(JSON.stringify(made.template.body)).toContain('["root",1,0,["<p data-sn=\\"1\\">",["t",[".",["result",8],"n"],""],"</p>"]],["root",2,0,["<p data-sn=\\"2\\">",["t",[".",["result",7],"n"],""],"</p>"]],["root",3,1,');
   expect(made.left.join()).toContain("with `sinter({ compute: ['md.parse'] })` the server runs it");
 });
 
-/** the page's elements and texts, as the early script leaves them (`run`) or as they are in the HTML */
-async function drawn(html: string, run: boolean): Promise<string> {
+/** the page of data alone, as a server without `html` sends it */
+const withData = () => manifest.pages[0]!.data.reduce((h, d) => h.replace(`data-sn="${d.id}"></script>`, () => `data-sn="${d.id}">${JSON.stringify(data[d.resource]).replace(/</g, '\\u003c')}</script>`), plain);
+const finished = () => readFileSync(join(kept, 'finished.html'), 'utf8');
+/**
+ * the page's elements and texts as they are in the HTML, as the early script leaves them (`early`) or as the page module does
+ * (`mounted`); `gone`: how many elements the scripts took out. `then`: what to do before it is read
+ */
+async function drawn(html: string, run?: 'early' | 'mounted', then?: (w: Window) => void): Promise<{ shown: string; gone: number }> {
   const page = html.replace(/<script src="(\/assets\/[\w.-]+)"><\/script>/g, (_, s: string) => {
     const file = /-head/.exec(s) && [...plain.matchAll(/src="\/(assets\/[^"]+-head-[^"]+)"/g)].map((m) => m[1]!).find((f) => unhashed('/' + f) === unhashed(s));
     return run && file ? `<script>${read(file).replace(/<\/script/gi, '<\\/script')}</script>` : '';
   });
-  const { window } = new JSDOM(page, { url: 'https://example.com/?kind=music', pretendToBeVisual: true, ...(run ? { runScripts: 'dangerously' } : {}) });
+  let gone = 0;
+  const count = (records: MutationRecord[]) => { for (const r of records) for (const n of r.removedNodes) if (n.nodeType === 1) gone++; };
+  const { window } = new JSDOM(page, { url: 'https://example.com/?kind=music', pretendToBeVisual: true, ...(run ? { runScripts: 'dangerously' } : {}), beforeParse(w: Window & typeof globalThis) { new w.MutationObserver(count).observe(w.document, { childList: true, subtree: true }); } });
   if (window.document.readyState === 'loading') await new Promise((r) => window.document.addEventListener('DOMContentLoaded', r));
   await new Promise((r) => setTimeout(r, 20));
+  if (run === 'mounted') await (window as unknown as { eval(s: string): Promise<void> }).eval(`(async () => {${read(/src="\/(assets\/index-[\w-]+\.js)" async/.exec(plain)![1]!)}\n})()`);
+  if (then) { then(window); await new Promise((r) => setTimeout(r, 20)); }
   const lines: string[] = [], walk = (n: Node, d: number) => {
     if (n.nodeType === 3 && n.textContent!.trim()) lines.push(' '.repeat(d) + n.textContent!.replace(/\s+/g, ' ').trim());
     if (n.nodeType === 1) { const e = n as Element; lines.push(`${' '.repeat(d)}<${e.localName}${[...e.attributes].filter((a) => a.name !== 'data-sn').map((a) => ` ${a.name}=${a.value.replace(/[\s;]+/g, ' ').replace(/: /g, ':').trim()}`).sort().join('')}>`); }
@@ -103,17 +113,34 @@ async function drawn(html: string, run: boolean): Promise<string> {
   window.document.body.normalize();
   walk(window.document.body, 0);
   window.close();
-  return lines.join('\n');
+  return { shown: lines.join('\n'), gone };
 }
 
-test('the finished page shows what the browser draws, and the browser draws it anew from there', async () => {
-  const withData = manifest.pages[0]!.data.reduce((h, d) => h.replace(`data-sn="${d.id}"></script>`, () => `data-sn="${d.id}">${JSON.stringify(data[d.resource]).replace(/</g, '\\u003c')}</script>`), plain);
-  const browser = await drawn(withData, true), finished = readFileSync(join(kept, 'finished.html'), 'utf8');
+test('the finished page shows what the browser draws from the data', async () => {
+  const browser = (await drawn(withData(), 'early')).shown;
   expect(browser).toContain('Late <b>Jazz</b>');
   // the browser's alone: the helper with `.replace()`, and the list the HTML parser would take apart
   const without = browser.replace(/(<small>)\n +[^<\s].*/g, '$1').replace(/(<p class=boxes>)[\s\S]*/, '$1');
-  expect(await drawn(finished, false)).toBe(without);
-  expect(await drawn(finished, true)).toBe(browser);
+  expect((await drawn(finished())).shown).toBe(without);
+  expect((await drawn(finished(), 'early')).shown).toBe(browser);
+});
+
+test('the browser keeps the page and does not draw it again, except for the places with something of its own', async () => {
+  // (the list with the helper only the browser has)
+  expect(finished()).toContain('<html data-sn-left="5 8" data-sn-zone="Europe/Berlin"');
+  const mine = finished().replace('data-sn-left="5 8"', 'data-sn-left="8"'), mounted = await drawn(withData(), 'mounted');
+  expect(await drawn(finished(), 'mounted')).toEqual({ ...mounted, gone: 3 });
+  // the page module writes what is not there yet (the helper's text) into the rows as they are
+  expect(await drawn(mine, 'mounted')).toEqual({ ...mounted, gone: 0 });
+  // its rows, branches and texts are the page module's from then on
+  const click = (w: Window) => w.document.querySelectorAll('button').forEach((b, i) => { if (i < 2) b.click(); });
+  const open = (await drawn(withData(), 'mounted', click)).shown;
+  expect(open.match(/\bOpen\b/g)).toHaveLength(1);
+  expect(await drawn(mine, 'mounted', click)).toEqual({ shown: open, gone: 0 });
+  // times of another zone than the visitor's: drawn anew, all of it
+  const far = await drawn(mine.replace('Europe/Berlin', 'Asia/Tokyo'), 'mounted');
+  expect(far.shown).toBe(mounted.shown);
+  expect(far.gone).toBeGreaterThan(3);
 });
 
 test('a path that is no page with embedded data, and options it does not work with, are errors', async () => {

@@ -7,12 +7,17 @@
 //     ['c', fixed, [[name, expr], …]]    `class`; ['s', fixed, [[name, expr], …]] `style`
 //     ['if', expr, nodes, nodes]         ['for', expr, item, index, nodes]
 //     ['ch', expr, [[item, nodes], …]]   a component by `[its number, its props]`, the props as `item` and as `$pp`
-//     ['state', name, expr, nodes]       ['json', id]: a placeholder's content
+//     ['state', name, expr, nodes, 1]    (`1`: the browser may have stored another)   ['json', id]: a placeholder's content
+//     ['x', expr, more]                  a text without an element (`more` 1: a text follows it)
+//     ['empty', expr]                    nothing: a value there is the browser's to write
+//     ['root', id, left, nodes]          a place of the page (`left` 1: some of it is the browser's); ['told'] in `<html>`
 //     ['part', name]                     nodes of `parts` (a component used inside itself)
 //     ['cmp', expr, nodes]               what a component's script renders from its props, which are `$r` there
 //   an expression: `['#', value]`, `['$', name]`, `['.', expr, key]`, `['()', method, expr, …args]`, … (`ex` below)
-// The early script draws the page as it always does and takes out what the server wrote at its anchors first, so nothing in
-// the page module knows of it, and what the template leaves out is drawn in the browser as before.
+// The browser keeps what the server wrote and does not draw it again: the page module finds the rows, branches and texts in
+// it as the early script would have left them (runtime/served.ts), by comments the server writes: `<!--,-->` before a row that is
+// not the first, `<!--2-->` before a branch that is not the first, `<!--.-->` after a text a text follows. `<html data-sn-left>`
+// lists the places the early script takes out and draws, as without a server: those with something only the browser knows.
 import { parse, serialize, serializeOuter } from 'parse5';
 import { dateTable, type DateStyle } from './compiler/date-tables.js';
 import { numberTable, timeTable, type NumberTable, type TimeTable } from './compiler/server-formats.js';
@@ -227,6 +232,8 @@ function template(html: string, early: EarlyParts, ids: number[], helpers: { sou
   const E = expressions(early, helpers ? helperNodes(helpers.source, helpers.file) : new Map());
   const why = new Set<string>(), slots = new Set(ids.map(String));
   let filled = 0;
+  /** something of the place (or template) being made is left to the browser */
+  let some = false;
   const contents = new Map<number, N>(), roots = new Map(ir.roots.map((r) => [r.id!, r]));
   const visit = (n: N) => {
     const id = n.nodeName === 'template' ? /^sn-t-(\d+)$/.exec(attrs(n).id ?? '') : null;
@@ -238,6 +245,7 @@ function template(html: string, early: EarlyParts, ids: number[], helpers: { sou
   const attempt = <T>(b: Pick<Binding, 'k'> | null, on: string, f: () => T): T | null => {
     try { const r = f(); filled++; return r; } catch (e) {
       if (!(e instanceof Left)) throw e;
+      some = true;
       why.add(`${b ? WHAT[b.k] ?? b.k : 'state'} on ${on}: ${e.message}`);
       return null;
     }
@@ -245,10 +253,11 @@ function template(html: string, early: EarlyParts, ids: number[], helpers: { sou
   const push = (out: Json[], ...xs: Array<Json | null>) => {
     for (const x of xs) if (x === null || x === '') continue; else if (typeof x === 'string' && typeof out.at(-1) === 'string') out[out.length - 1] += x; else out.push(x);
   };
-  const bodies = new Map<number, Json[] | null>(), parts: HtmlTemplate['parts'] = {};
+  const bodies = new Map<number, Json[] | null>(), partial = new Set<number>(), parts: HtmlTemplate['parts'] = {};
   /** what a template's rows or branch write: its content, without the comments the early script needs in its own clones */
   const body = (id: number): Json[] => {
     const had = bodies.get(id);
+    if (partial.has(id)) some = true;
     if (had) return had;
     // inside itself: a part of its own
     if (had === null) { parts[id] ??= []; return [['part', String(id)]]; }
@@ -258,30 +267,43 @@ function template(html: string, early: EarlyParts, ids: number[], helpers: { sou
     const top = t?.w ? at.childNodes[0] : at, defs = new Map<N, NodeDef>();
     for (const d of t?.nodes ?? []) defs.set((d.path ?? []).reduce((n: N, i: number) => n?.childNodes[i], top), d);
     let out: Json[] = [];
+    const before = some;
+    some = false;
     nodes(top.childNodes, (n) => defs.get(n), out, true);
+    if (some) partial.add(id);
+    some ||= before;
     if (parts[id]) { parts[id] = out; out = [['part', String(id)]]; }
     bodies.set(id, out);
     return out;
   };
   const nodes = (list: N[], defOf: (n: N) => NodeDef | undefined, out: Json[], inside: boolean) => {
-    for (const n of list) {
-      const def = defOf(n), inner: Json[] = [];
-      const state = def?.state != null ? attempt(null, `<${n.nodeName}>`, () => E.compile(def.state!)) : null;
-      node(n, def, defOf, state ? inner : out, inside);
-      if (state) push(out, ...(inner.every((x) => typeof x === 'string') ? inner : [['state', '$s' + def!.sid, state, inner]]));
+    for (let i = 0; i < list.length; i++) {
+      const n = list[i], def = defOf(n), before = some, state = def?.state == null ? null : attempt(null, `<${n.nodeName}>`, () => E.compile(def.state!)) ?? ['browser'];
+      let made: Json[] = [];
+      some = false;
+      node(n, def, defOf, made, inside);
+      // a text without an element, in place of the empty comment that holds its place
+      const run = inside && def?.b.find((x) => x.k === 'text' && (n.nodeName === '#comment' || x.n === '+')), next = list[i + 1];
+      if (run) {
+        if (next?.nodeName === '#comment' && !next.data) i++;
+        push(made, ['x', attempt(run, 'the page', () => E.compile(run.f!)) ?? ['browser'], list[i + 1]?.nodeName === '#text' ? 1 : 0]);
+      }
+      // a place of the page: what is left of it, not of the places in it
+      if (!inside && def) { made = [['root', def.id!, some ? 1 : 0, made]]; some = before; } else some ||= before;
+      if (state) push(out, ...(made.every((x) => typeof x === 'string') ? made : [['state', '$s' + def!.sid, state, made, ...(def!.persist ? [1] : [])]])); else push(out, ...made);
     }
   };
   const node = (n: N, def: NodeDef | undefined, defOf: (n: N) => NodeDef | undefined, out: Json[], inside: boolean) => {
     const b = def?.b ?? [];
     if (n.nodeName === '#comment') {
-      if (!inside) push(out, `<!--${n.data}-->`);
-      for (const x of b) push(out, attempt(x, 'the page', (): Json => {
+      push(out, `<!--${n.data}-->`);
+      for (const x of b) if (x.k !== 'text' || !inside) push(out, attempt(x, 'the page', (): Json => {
         if (def!.id != null && moved.has(def!.id) && !inside) left('the HTML parser would move its content out of the element it is in');
         if (x.k === 'if') return ['if', E.compile(x.f!), body(x.x!), x.z != null ? body(x.z) : []];
         if (x.k === 'for') { const t = ir.templates[x.x!]; return ['for', E.compile(x.f!), t?.item ?? 'item', t?.index ?? null, body(x.x!)]; }
         if (x.k === 'ch') return ['ch', E.compile(x.f!), x.c!.map((c) => [ir.templates[c]?.item ?? 'item', body(c)])];
-        // a text without an element: at the page's top level it is a node the early script finds itself
-        return x.k === 'text' && inside ? ['t', E.compile(x.f!), ''] : left('a text without an element');
+        // at the page's top level it is a node the early script finds itself
+        return left('a text without an element');
       }));
       return;
     }
@@ -289,12 +311,13 @@ function template(html: string, early: EarlyParts, ids: number[], helpers: { sou
     const a = attrs(n), on = `<${n.tagName}>`;
     if (n.tagName === 'script' && a.type === 'application/json' && slots.has(a['data-sn']!)) { push(out, `<script type="application/json" data-sn="${a['data-sn']}">`, ['json', +a['data-sn']!], '</script>'); return; }
     const dyn: Json[] = [], classes: Json[] = [], styles: Json[] = [];
-    let text: Json | null = null, after: Json | null = null, script: Json | null = null;
+    // (a control's value: an empty one is as the page has it, another the early script writes)
+    const own: Json[] = [];
+    let text: Json | null = null, script: Json | null = null;
     const set = (name: string, e: Json, url = false) => { dyn.push(['a', name, e, url ? 1 : 0, a[name] ?? null]); delete a[name]; };
-    for (const x of b) if (x.f != null) attempt(x, on, () => {
+    for (const x of b) if (x.f != null && !(x.k === 'text' && x.n === '+' && inside)) attempt(x, on, () => {
       const e = E.compile(x.f!);
       if (x.k === 'text' && x.n !== '+') text = ['t', e, serialize(n)];
-      else if (x.k === 'text' && inside) after = ['t', e, ''];
       else if (x.k === 'attr') set(x.n!, e, URL_ATTR.test(x.n!.toLowerCase()) || x.n!.toLowerCase().endsWith('srcset'));
       else if (x.k === 'show') set('hidden', ['!', e]);
       else if (x.k === 'class') classes.push([x.n ?? null, e]);
@@ -304,17 +327,17 @@ function template(html: string, early: EarlyParts, ids: number[], helpers: { sou
         if (!p) return left('its content is made in the browser');
         for (const [k, l] of Object.entries(p.parts)) parts[k] = l;
         script = ['cmp', e, p.body];
-      } else left('the browser’s');
+      } else if (x.k === 'model' && x.p == null) own.push(['empty', e]); else left('the browser’s');
     });
     if (classes.length) { dyn.push(['c', a.class ?? '', classes]); delete a.class; }
     if (styles.length) { dyn.push(['s', a.style ?? '', styles]); delete a.style; }
-    push(out, `<${n.tagName}` + Object.entries(a).map(([k, v]) => ` ${k}="${attrText(v)}"`).join(''), ...dyn, '>');
+    push(out, `<${n.tagName}`, ...(n.tagName === 'html' ? [['told']] : []));
+    push(out, Object.entries(a).map(([k, v]) => ` ${k}="${attrText(v)}"`).join(''), ...dyn, ...own, '>');
     if (!VOID.test(n.tagName)) {
       // (a `<template>`'s own content, the head's among them, stays as it is)
       if (text ?? script) push(out, text ?? script); else if (n.nodeName === 'template') push(out, serialize(n)); else nodes(n.childNodes, defOf, out, inside);
       push(out, `</${n.tagName}>`);
     }
-    if (after) push(out, after);
   };
   const out: Json[] = [];
   nodes(doc.childNodes, (n) => { const id = n.nodeName === '#comment' ? /^sn (\d+)$/.exec(n.data)?.[1] : attrs(n)['data-sn']; return id === undefined || n.nodeName === 'script' ? undefined : roots.get(+id); }, out, false);
@@ -334,12 +357,18 @@ function misplaced(body: Json[]): number[] {
       if (k === 'for') return write(e);
       if (k === 'ch') return write((c.at(second ? -1 : 0) ?? [0, []])[1]);
       // (a component's own content is inside its element whatever it is)
-      return k === 'state' ? write(d) : k === 't' ? 'x' : '';
+      return k === 'state' || k === 'root' ? write(d) : k === 't' || k === 'x' ? 'x' : '';
     }).join('');
+    // the place of the page whose content is being looked at: one inside a row or branch has no number
+    let at = -1;
+    const closed = (n: N): boolean => {
+      let depth = 0;
+      for (const x of n.parentNode.childNodes.slice(n.parentNode.childNodes.indexOf(n) + 1)) if (x.nodeName === '#comment') { if (x.data === '/sn') { if (!depth--) return true; } else if (/^sn( |$)/.test(x.data)) depth++; }
+      return false;
+    };
     const visit = (n: N) => {
-      const id = n.nodeName === '#comment' && /^sn (\d+)$/.exec(n.data)?.[1];
-      // its own end among its siblings (rows write no comments of their own)
-      if (id && !n.parentNode.childNodes.slice(n.parentNode.childNodes.indexOf(n)).find((x: N) => x.nodeName === '#comment' && /^\/?sn( |$)/.test(x.data) && x !== n)?.data.startsWith('/')) bad.add(+id);
+      const anchor = n.nodeName === '#comment' && /^sn(?: (\d+))?$/.exec(n.data);
+      if (anchor) { if (anchor[1]) at = +anchor[1]; if (at >= 0 && !closed(n)) bad.add(at); }
       (n.childNodes ?? []).forEach(visit);
     };
     visit(parse(write(body)));

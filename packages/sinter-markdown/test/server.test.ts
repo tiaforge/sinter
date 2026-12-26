@@ -24,10 +24,13 @@ test('the template for a server is what the components write', async () => {
     // everything a document may hold
     expect(lines.find((l) => l.includes('finished HTML for'))).not.toContain('left to the browser');
     const { html } = JSON.parse(readFileSync(join(a.root, 'dist/sinter-embed.json'), 'utf8')).pages[0];
-    // the content of `<div class="md">`, without the anchors' comments of a page; it has no helper or date of the page's
+    // the content of `<div class="md">`, without the comments by which the page module finds what it takes over: the
+    // component's script leaves it as it is; it has no helper or date of the page's
     expect([html.helpers, html.dates]).toEqual([[], {}]);
     const from = html.body.findLastIndex((x: unknown) => typeof x === 'string' && /<div class="md"/.test(x)), to = html.body.findLastIndex((x: unknown) => typeof x === 'string');
-    const made = JSON.stringify({ parts: html.parts, body: html.body.slice(from + 1, to) }) + '\n';
+    const bare = (x: any): any => (Array.isArray(x) ? (x[0] === 'x' ? ['t', bare(x[1]), ''] : x.flatMap((y) => (y?.[0] === 'root' ? bare(y[3]) : [bare(y)]))) : typeof x === 'string' ? x.replace(/<!--(\/?sn( \d+)?)?-->/g, '') : x);
+    const parts = Object.fromEntries(Object.entries(html.parts).map(([k, x]) => [k, bare(x)]));
+    const made = JSON.stringify({ parts, body: bare(html.body.slice(from + 1, to)) }) + '\n';
     if (process.env.UPDATE) writeFileSync(PART, made);
     expect(readFileSync(PART, 'utf8')).toBe(made);
   } finally { a.remove(); }

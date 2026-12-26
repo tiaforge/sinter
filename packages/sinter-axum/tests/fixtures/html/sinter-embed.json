@@ -223,7 +223,11 @@
     ],
     "parts": {},
     "body": [
-     "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shows</title>  <script src=\"/assets/sinter-head.js\"></script>\n  <script src=\"/assets/index-head.js\"></script>\n  <script type=\"speculationrules\">{\"prefetch\":[{\"where\":{\"and\":[{\"href_matches\":[\"/\\\\?*#*\",\"/index.html\\\\?*#*\"]},{\"not\":{\"selector_matches\":\"[download], [target]:not([target=\\\"_self\\\"]), [rel~=\\\"nofollow\\\"]\"}},{\"not\":{\"href_matches\":\"?*\",\"relative_to\":\"document\"}}]},\"eagerness\":\"moderate\"}]}</script>\n  <script type=\"module\" fetchpriority=\"low\" crossorigin=\"\" src=\"/assets/index.js\" async=\"\"></script>\n  <script type=\"application/json\" data-sn=\"9\">",
+     "<!DOCTYPE html><html",
+     [
+      "told"
+     ],
+     " lang=\"en\"><head><meta charset=\"utf-8\"><title>Shows</title>  <script src=\"/assets/sinter-head.js\"></script>\n  <script src=\"/assets/index-head.js\"></script>\n  <script type=\"speculationrules\">{\"prefetch\":[{\"where\":{\"and\":[{\"href_matches\":[\"/\\\\?*#*\",\"/index.html\\\\?*#*\"]},{\"not\":{\"selector_matches\":\"[download], [target]:not([target=\\\"_self\\\"]), [rel~=\\\"nofollow\\\"]\"}},{\"not\":{\"href_matches\":\"?*\",\"relative_to\":\"document\"}}]},\"eagerness\":\"moderate\"}]}</script>\n  <script type=\"module\" fetchpriority=\"low\" crossorigin=\"\" src=\"/assets/index.js\" async=\"\"></script>\n  <script type=\"application/json\" data-sn=\"9\">",
      [
       "json",
       9
@@ -233,93 +237,127 @@
       "json",
       10
      ],
-     "</script>\n<template id=\"sn-t-0\">\n<li class=\"show\">\n      <a></a> by <!----><!---->.\n      <a>Site</a>\n      <!--sn--><!--/sn-->\n      <data></data> <data></data>\n      <!--sn--><!--/sn-->\n      <!--sn--><!--/sn-->\n      \n      <!--sn--><!--/sn-->\n      <button type=\"button\"></button>\n      <small></small>\n    </li>\n</template><template id=\"sn-t-1\"><time></time></template><template id=\"sn-t-2\"><i></i></template><template id=\"sn-t-3\"><b></b></template><template id=\"sn-t-4\"><i>Somewhere</i></template><template id=\"sn-t-5\"><em></em></template><template id=\"sn-t-6\"><li>Nothing</li></template><template id=\"sn-t-7\"><tr><td></td></tr></template><template id=\"sn-t-8\"><div></div></template></head><body><h1 data-sn=\"0\"",
+     "</script>\n<template id=\"sn-t-0\">\n<li class=\"show\">\n      <a></a> by <!----><!---->.\n      <a>Site</a>\n      <!--sn--><!--/sn-->\n      <data></data> <data></data>\n      <!--sn--><!--/sn-->\n      <!--sn--><!--/sn-->\n      \n      <!--sn--><!--/sn-->\n      <button type=\"button\"></button>\n      <small></small>\n    </li>\n</template><template id=\"sn-t-1\"><time></time></template><template id=\"sn-t-2\"><i></i></template><template id=\"sn-t-3\"><b></b></template><template id=\"sn-t-4\"><i>Somewhere</i></template><template id=\"sn-t-5\"><em></em></template><template id=\"sn-t-6\"><li>Nothing</li></template><template id=\"sn-t-7\"><tr><td></td></tr></template><template id=\"sn-t-8\"><div></div></template></head><body>",
      [
-      "c",
-      "top",
+      "root",
+      0,
+      0,
       [
+       "<h1 data-sn=\"0\"",
        [
-        "many",
+        "c",
+        "top",
         [
-         ">",
          [
-          ".",
+          "many",
+          [
+           ">",
+           [
+            ".",
+            [
+             ".",
+             [
+              "$",
+              "$r"
+             ],
+             "shows"
+            ],
+            "length"
+           ],
+           [
+            "#",
+            2
+           ]
+          ]
+         ]
+        ]
+       ],
+       ">Shows, ",
+       [
+        "root",
+        1,
+        0,
+        [
+         "<span data-sn=\"1\">",
+         [
+          "t",
           [
            ".",
            [
-            "$",
-            "$r"
+            ".",
+            [
+             "$",
+             "$r"
+            ],
+            "shows"
            ],
-           "shows"
+           "length"
           ],
-          "length"
+          ""
          ],
-         [
-          "#",
-          2
-         ]
+         "</span>"
         ]
-       ]
+       ],
+       " in all</h1>"
       ]
      ],
-     ">Shows, <span data-sn=\"1\">",
      [
-      "t",
-      [
-       ".",
-       [
-        ".",
-        [
-         "$",
-         "$r"
-        ],
-        "shows"
-       ],
-       "length"
-      ],
-      ""
-     ],
-     "</span> in all</h1><a href=\"/\" data-sn=\"2\"",
-     [
-      "a",
-      "title",
-      [
-       ".",
-       [
-        "$",
-        "$url"
-       ],
-       "kind"
-      ],
+      "root",
+      2,
       0,
-      "All"
-     ],
-     ">All</a>\n<p class=\"none\" data-sn=\"3\"",
-     [
-      "a",
-      "hidden",
       [
-       "!",
+       "<a href=\"/\" data-sn=\"2\"",
        [
-        "!",
+        "a",
+        "title",
         [
          ".",
          [
-          ".",
-          [
-           "$",
-           "$r"
-          ],
-          "shows"
+          "$",
+          "$url"
          ],
-         "length"
-        ]
-       ]
-      ],
-      0,
-      null
+         "kind"
+        ],
+        0,
+        "All"
+       ],
+       ">All</a>"
+      ]
      ],
-     ">No shows</p>",
+     "\n",
+     [
+      "root",
+      3,
+      0,
+      [
+       "<p class=\"none\" data-sn=\"3\"",
+       [
+        "a",
+        "hidden",
+        [
+         "!",
+         [
+          "!",
+          [
+           ".",
+           [
+            ".",
+            [
+             "$",
+             "$r"
+            ],
+            "shows"
+           ],
+           "length"
+          ]
+         ]
+        ],
+        0,
+        null
+       ],
+       ">No shows</p>"
+      ]
+     ],
      [
       "state",
       "$s0",
@@ -332,351 +370,431 @@
        ]
       ],
       [
-       "<ul data-sn=\"4\">\n<!--sn 5-->",
        [
-        "for",
+        "root",
+        4,
+        0,
         [
-         ".",
+         "<ul data-sn=\"4\">\n",
          [
-          "$",
-          "$r"
-         ],
-         "shows"
-        ],
-        "s",
-        "i",
-        [
-         "\n<li",
-         [
-          "c",
-          "show",
-          [
-           [
-            "first",
-            [
-             "==",
-             [
-              "$",
-              "i"
-             ],
-             [
-              "#",
-              0
-             ]
-            ]
-           ],
-           [
-            "sold",
-            [
-             "===",
-             [
-              ".",
-              [
-               "$",
-               "s"
-              ],
-              "left"
-             ],
-             [
-              "#",
-              0
-             ]
-            ]
-           ]
-          ]
-         ],
-         [
-          "s",
-          "",
-          [
-           [
-            "--n",
-            [
-             "$",
-             "i"
-            ]
-           ]
-          ]
-         ],
-         ">\n      <a",
-         [
-          "a",
-          "href",
-          [
-           "+",
-           [
-            "#",
-            "/shows/"
-           ],
-           [
-            "f",
-            "$hv",
-            [
-             ".",
-             [
-              "$",
-              "s"
-             ],
-             "slug"
-            ]
-           ]
-          ],
+          "root",
+          5,
           1,
-          null
-         ],
-         ">",
-         [
-          "t",
           [
-           ".",
+           "<!--sn 5-->",
            [
-            "$",
-            "s"
-           ],
-           "title"
-          ],
-          ""
-         ],
-         "</a> by ",
-         [
-          "t",
-          [
-           "??",
-           [
-            "~",
-            [
-             "?.",
-             [
-              ".",
-              [
-               "$",
-               "s"
-              ],
-              "by"
-             ],
-             "name"
-            ]
-           ],
-           [
-            "#",
-            "nobody"
-           ]
-          ],
-          ""
-         ],
-         ".\n      <a",
-         [
-          "a",
-          "href",
-          [
-           ".",
-           [
-            "$",
-            "s"
-           ],
-           "site"
-          ],
-          1,
-          null
-         ],
-         ">Site</a>\n      ",
-         [
-          "if",
-          [
-           ".",
-           [
-            "$",
-            "s"
-           ],
-           "start"
-          ],
-          [
-           "<time",
-           [
-            "a",
-            "datetime",
+            "for",
             [
              ".",
              [
               "$",
-              "s"
+              "$r"
              ],
-             "start"
+             "shows"
             ],
-            0,
-            null
-           ],
-           ">",
-           [
-            "t",
+            "s",
+            "i",
             [
-             "f",
-             "date",
+             "\n<li",
              [
-              ".",
+              "c",
+              "show",
               [
-               "$",
-               "s"
-              ],
-              "start"
-             ],
-             [
-              "#",
-              "long"
-             ]
-            ],
-            ""
-           ],
-           "</time>"
-          ],
-          []
-         ],
-         "\n      <data>",
-         [
-          "t",
-          [
-           "f",
-           "time",
-           [
-            ".",
-            [
-             "$",
-             "s"
-            ],
-            "start"
-           ],
-           [
-            "#",
-            "medium short"
-           ]
-          ],
-          ""
-         ],
-         "</data> <data>",
-         [
-          "t",
-          [
-           "f",
-           "number",
-           [
-            ".",
-            [
-             "$",
-             "s"
-            ],
-            "price"
-           ],
-           [
-            "#",
-            "{\"style\":\"currency\",\"currency\":\"EUR\"}"
-           ]
-          ],
-          ""
-         ],
-         "</data>\n      ",
-         [
-          "for",
-          [
-           "call",
-           [
-            "h",
-            0
-           ],
-           [
-            ".",
-            [
-             "$",
-             "s"
-            ],
-            "left"
-           ]
-          ],
-          "n",
-          null,
-          [
-           "<i>",
-           [
-            "t",
-            [
-             "$",
-             "n"
-            ],
-            ""
-           ],
-           "</i>"
-          ]
-         ],
-         "\n      ",
-         [
-          "if",
-          [
-           "()",
-           "find",
-           [
-            ".",
-            [
-             "$",
-             "$r"
-            ],
-            "venues"
-           ],
-           [
-            "=>",
-            [
-             "v"
-            ],
-            [
-             "===",
-             [
-              ".",
-              [
-               "$",
-               "v"
-              ],
-              "id"
+               [
+                "first",
+                [
+                 "==",
+                 [
+                  "$",
+                  "i"
+                 ],
+                 [
+                  "#",
+                  0
+                 ]
+                ]
+               ],
+               [
+                "sold",
+                [
+                 "===",
+                 [
+                  ".",
+                  [
+                   "$",
+                   "s"
+                  ],
+                  "left"
+                 ],
+                 [
+                  "#",
+                  0
+                 ]
+                ]
+               ]
+              ]
              ],
              [
-              ".",
+              "s",
+              "",
               [
-               "$",
-               "s"
-              ],
-              "venue"
-             ]
-            ]
-           ]
-          ],
-          [
-           "<b>",
-           [
-            "t",
-            [
-             ".",
+               [
+                "--n",
+                [
+                 "$",
+                 "i"
+                ]
+               ]
+              ]
+             ],
+             ">\n      <a",
              [
-              "()",
-              "find",
+              "a",
+              "href",
+              [
+               "+",
+               [
+                "#",
+                "/shows/"
+               ],
+               [
+                "f",
+                "$hv",
+                [
+                 ".",
+                 [
+                  "$",
+                  "s"
+                 ],
+                 "slug"
+                ]
+               ]
+              ],
+              1,
+              null
+             ],
+             ">",
+             [
+              "t",
               [
                ".",
                [
                 "$",
-                "$r"
+                "s"
                ],
-               "venues"
+               "title"
+              ],
+              ""
+             ],
+             "</a> by <!---->",
+             [
+              "x",
+              [
+               "??",
+               [
+                "~",
+                [
+                 "?.",
+                 [
+                  ".",
+                  [
+                   "$",
+                   "s"
+                  ],
+                  "by"
+                 ],
+                 "name"
+                ]
+               ],
+               [
+                "#",
+                "nobody"
+               ]
+              ],
+              1
+             ],
+             ".\n      <a",
+             [
+              "a",
+              "href",
+              [
+               ".",
+               [
+                "$",
+                "s"
+               ],
+               "site"
+              ],
+              1,
+              null
+             ],
+             ">Site</a>\n      <!--sn-->",
+             [
+              "if",
+              [
+               ".",
+               [
+                "$",
+                "s"
+               ],
+               "start"
               ],
               [
-               "=>",
+               "<time",
                [
-                "v"
+                "a",
+                "datetime",
+                [
+                 ".",
+                 [
+                  "$",
+                  "s"
+                 ],
+                 "start"
+                ],
+                0,
+                null
                ],
+               ">",
+               [
+                "t",
+                [
+                 "f",
+                 "date",
+                 [
+                  ".",
+                  [
+                   "$",
+                   "s"
+                  ],
+                  "start"
+                 ],
+                 [
+                  "#",
+                  "long"
+                 ]
+                ],
+                ""
+               ],
+               "</time>"
+              ],
+              []
+             ],
+             "<!--/sn-->\n      <data>",
+             [
+              "t",
+              [
+               "f",
+               "time",
+               [
+                ".",
+                [
+                 "$",
+                 "s"
+                ],
+                "start"
+               ],
+               [
+                "#",
+                "medium short"
+               ]
+              ],
+              ""
+             ],
+             "</data> <data>",
+             [
+              "t",
+              [
+               "f",
+               "number",
+               [
+                ".",
+                [
+                 "$",
+                 "s"
+                ],
+                "price"
+               ],
+               [
+                "#",
+                "{\"style\":\"currency\",\"currency\":\"EUR\"}"
+               ]
+              ],
+              ""
+             ],
+             "</data>\n      <!--sn-->",
+             [
+              "for",
+              [
+               "call",
+               [
+                "h",
+                0
+               ],
+               [
+                ".",
+                [
+                 "$",
+                 "s"
+                ],
+                "left"
+               ]
+              ],
+              "n",
+              null,
+              [
+               "<i>",
+               [
+                "t",
+                [
+                 "$",
+                 "n"
+                ],
+                ""
+               ],
+               "</i>"
+              ]
+             ],
+             "<!--/sn-->\n      <!--sn-->",
+             [
+              "if",
+              [
+               "()",
+               "find",
+               [
+                ".",
+                [
+                 "$",
+                 "$r"
+                ],
+                "venues"
+               ],
+               [
+                "=>",
+                [
+                 "v"
+                ],
+                [
+                 "===",
+                 [
+                  ".",
+                  [
+                   "$",
+                   "v"
+                  ],
+                  "id"
+                 ],
+                 [
+                  ".",
+                  [
+                   "$",
+                   "s"
+                  ],
+                  "venue"
+                 ]
+                ]
+               ]
+              ],
+              [
+               "<b>",
+               [
+                "t",
+                [
+                 ".",
+                 [
+                  "()",
+                  "find",
+                  [
+                   ".",
+                   [
+                    "$",
+                    "$r"
+                   ],
+                   "venues"
+                  ],
+                  [
+                   "=>",
+                   [
+                    "v"
+                   ],
+                   [
+                    "===",
+                    [
+                     ".",
+                     [
+                      "$",
+                      "v"
+                     ],
+                     "id"
+                    ],
+                    [
+                     ".",
+                     [
+                      "$",
+                      "s"
+                     ],
+                     "venue"
+                    ]
+                   ]
+                  ]
+                 ],
+                 "name"
+                ],
+                ""
+               ],
+               "</b>"
+              ],
+              [
+               "<i>Somewhere</i>"
+              ]
+             ],
+             "<!--/sn-->\n      \n      <!--sn-->",
+             [
+              "for",
+              [
+               "call",
+               [
+                "h",
+                1
+               ],
+               [
+                ".",
+                [
+                 "$",
+                 "s"
+                ],
+                "tags"
+               ]
+              ],
+              "t",
+              null,
+              [
+               "<em>",
+               [
+                "t",
+                [
+                 "$",
+                 "t"
+                ],
+                ""
+               ],
+               "</em>"
+              ]
+             ],
+             "<!--/sn-->\n      <button type=\"button\">",
+             [
+              "t",
+              [
+               "?",
                [
                 "===",
                 [
                  ".",
                  [
                   "$",
-                  "v"
+                  "$s0"
                  ],
-                 "id"
+                 "open"
                 ],
                 [
                  ".",
@@ -684,137 +802,36 @@
                   "$",
                   "s"
                  ],
-                 "venue"
+                 "id"
                 ]
+               ],
+               [
+                "#",
+                "Open"
+               ],
+               [
+                "#",
+                "Show"
                ]
-              ]
+              ],
+              ""
              ],
-             "name"
-            ],
-            ""
-           ],
-           "</b>"
-          ],
-          [
-           "<i>Somewhere</i>"
+             "</button>\n      <small></small>\n    </li>\n"
+            ]
+           ]
           ]
          ],
-         "\n      \n      ",
+         "<!--/sn-->",
          [
-          "for",
+          "root",
+          6,
+          0,
           [
-           "call",
+           "<!--sn 6-->",
            [
-            "h",
-            1
-           ],
-           [
-            ".",
+            "if",
             [
-             "$",
-             "s"
-            ],
-            "tags"
-           ]
-          ],
-          "t",
-          null,
-          [
-           "<em>",
-           [
-            "t",
-            [
-             "$",
-             "t"
-            ],
-            ""
-           ],
-           "</em>"
-          ]
-         ],
-         "\n      <button type=\"button\">",
-         [
-          "t",
-          [
-           "?",
-           [
-            "===",
-            [
-             ".",
-             [
-              "$",
-              "$s0"
-             ],
-             "open"
-            ],
-            [
-             ".",
-             [
-              "$",
-              "s"
-             ],
-             "id"
-            ]
-           ],
-           [
-            "#",
-            "Open"
-           ],
-           [
-            "#",
-            "Show"
-           ]
-          ],
-          ""
-         ],
-         "</button>\n      <small></small>\n    </li>\n"
-        ]
-       ],
-       "<!--/sn--><!--sn 6-->",
-       [
-        "if",
-        [
-         ",",
-         [
-          ".",
-          [
-           "$",
-           "$r"
-          ],
-          "shows"
-         ],
-         [
-          "&&",
-          [
-           "&&",
-           [
-            "&&",
-            [
-             "#",
-             true
-            ],
-            [
-             "!",
-             [
-              "#",
-              false
-             ]
-            ]
-           ],
-           [
-            "!",
-            [
-             "#",
-             null
-            ]
-           ]
-          ],
-          [
-           "!",
-           [
-            "~",
-            [
-             "?.",
+             ",",
              [
               ".",
               [
@@ -823,51 +840,112 @@
               ],
               "shows"
              ],
-             "length"
-            ]
+             [
+              "&&",
+              [
+               "&&",
+               [
+                "&&",
+                [
+                 "#",
+                 true
+                ],
+                [
+                 "!",
+                 [
+                  "#",
+                  false
+                 ]
+                ]
+               ],
+               [
+                "!",
+                [
+                 "#",
+                 null
+                ]
+               ]
+              ],
+              [
+               "!",
+               [
+                "~",
+                [
+                 "?.",
+                 [
+                  ".",
+                  [
+                   "$",
+                   "$r"
+                  ],
+                  "shows"
+                 ],
+                 "length"
+                ]
+               ]
+              ]
+             ]
+            ],
+            [
+             "<li>Nothing</li>"
+            ],
+            []
            ]
           ]
-         ]
-        ],
-        [
-         "<li>Nothing</li>"
-        ],
-        []
-       ],
-       "<!--/sn--></ul>"
+         ],
+         "<!--/sn--></ul>"
+        ]
+       ]
       ]
      ],
-     "<table><tbody><tr><th>Venue</th></tr><!--sn 7-->",
+     "<table><tbody><tr><th>Venue</th></tr>",
      [
-      "for",
+      "root",
+      7,
+      0,
       [
-       ".",
+       "<!--sn 7-->",
        [
-        "$",
-        "$r"
-       ],
-       "venues"
-      ],
-      "v",
-      null,
-      [
-       "<tr><td>",
-       [
-        "t",
+        "for",
         [
          ".",
          [
           "$",
-          "v"
+          "$r"
          ],
-         "name"
+         "venues"
         ],
-        ""
-       ],
-       "</td></tr>"
+        "v",
+        null,
+        [
+         "<tr><td>",
+         [
+          "t",
+          [
+           ".",
+           [
+            "$",
+            "v"
+           ],
+           "name"
+          ],
+          ""
+         ],
+         "</td></tr>"
+        ]
+       ]
       ]
      ],
-     "<!--/sn--></tbody></table><p class=\"boxes\"><!--sn 8--><!--/sn--></p></body></html>"
+     "<!--/sn--></tbody></table><p class=\"boxes\">",
+     [
+      "root",
+      8,
+      1,
+      [
+       "<!--sn 8-->"
+      ]
+     ],
+     "<!--/sn--></p></body></html>"
     ]
    }
   }

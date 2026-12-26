@@ -26,6 +26,7 @@ const sameProps = (a: any, b: any): boolean => !!a && !!b && typeof a == 'object
   && sameEntries(a, b, (x, y, k) => Object.is(x, y) || (k[0] == '$' && x && y && typeof x == 'object' && typeof y == 'object' && sameEntries(x, y)));
 import { readUrl as readFrom, withParams } from './url.js';
 // the parts of the core this build's pages use (a site's build serves its own: src/core-parts.ts)
+import { servedBranch, servedRows } from './served.js';
 import * as F from './flags.js';
 
 export { withParams };
@@ -456,7 +457,7 @@ const range = (a: Node | null, stop: Node | null) => {
 };
 const child = (s: any, props: object) => Object.assign(Object.create(s), props);
 /** an anchor's start comment, exactly: `<!--sn 4-->` at the page's top level, `<!--sn-->` in a row (`<!--snippet-->` is not) */
-const isStart = (n: Node | null) => n?.nodeType == 8 && /^sn(?: \d+)?$/.test((n as Comment).data);
+export const isStart = (n: Node | null) => n?.nodeType == 8 && /^sn(?: \d+)?$/.test((n as Comment).data);
 /** what a node's `tag` in the IR is: its tag name, `#` for a comment (an anchor's start) */
 const nameOf = (n: Node) => (n.nodeType == 8 ? '#' : (n as Element).localName);
 /** an anchor's end comment, after its start: the first `<!--/sn-->` that closes no anchor nested in between */
@@ -964,15 +965,20 @@ export function mount(root: Document | Element, o: MountOptions): App {
 
   // ---- mount: one walk over elements and comments (`data-sn` elements, anchors' start comments), ids checked against the IR's tags
   const bad = new Set<number>();
+  // what a server wrote into the page stays, and its rows, branches and texts are taken over (served.ts)
+  const served = F.SERVED && !!doc.documentElement?.hasAttribute('data-sn-left'), seams: Comment[] = [];
   const tw = doc.createTreeWalker(root, 129 /* SHOW_ELEMENT | SHOW_COMMENT */);
   for (let n = tw.nextNode(); n; n = tw.nextNode()) {
     // a comment: `<!--sn 4-->` is root 4 (`<!--sn-->`, an anchor in a row, is none)
     const t = n.nodeType == 8 ? (n as Comment).data : null;
+    // (between a written text and the text after it, which the HTML parser would have joined)
+    if (served && t == '.') seams.push(n as Comment);
     const a = t == null ? Element.prototype.getAttribute.call(n, 'data-sn') : t.length > 3 && isStart(n) ? t.slice(3) : null;
     if (a == null) continue;
     const id = +a;
     found.has(id) ? bad.add(id) : found.set(id, n as Element | Comment);
   }
+  for (const n of seams) n.remove();
   for (const id of bad) { found.delete(id); warn(1, id); }
   if (F.RESOURCE) for (const def of ir.resources) createLoader(def);
   // back from the bfcache, or online again: the data may have changed meanwhile. Resources a stream
@@ -1041,6 +1047,8 @@ export function mount(root: Document | Element, o: MountOptions): App {
   if (F.EARLY_REQ && prefetched()) env.setTimeout(sweepEarly, 0);
   flushing = true;
   try { walk(rootRbs, 2); syncSelects(); for (const h of app.afterFlush) h([]); } finally { flushing = false; }
+  // (a page swapped in is not that server's)
+  if (served) doc.documentElement.removeAttribute('data-sn-left');
   if (dirty.length) { scheduled = true; env.queueMicrotask(app.flush); }
   // what the visitor did before now, once what mounted is rendered: no event of theirs comes in between
   if (F.TAPS && F.EVENTS) env.queueMicrotask(retake);
@@ -1327,7 +1335,7 @@ export function mount(root: Document | Element, o: MountOptions): App {
     const items: unknown[] = v == null ? [] : Array.isArray(v) ? v : Symbol.iterator in Object(v) ? [...v] : [];
     // rows the early script rendered from the page's embedded data: adopted (bound, not cloned again) when there
     // are as many items, else removed; the row's values are written again, so a changed item still renders right
-    const pre: { rows: Node[][]; end: Comment } | undefined = (rb.el as any)[EARLY_ROWS];
+    const pre: { rows: Node[][]; end: Comment } | undefined = (rb.el as any)[EARLY_ROWS] ?? (served && !rb.end && !rb.u ? servedRows(rb.el) : undefined);
     // a primitive's key with its occurrence among equal values (`['a', 'b', 'a']`: `a`, `b`, `a` 1): duplicates are
     // rows of their own, the first `a` staying the first, so a list of strings needs no `data-sn-key`
     const seen = new Map<unknown, number>(), key = (item: unknown, s: any) => {
@@ -1471,7 +1479,7 @@ export function mount(root: Document | Element, o: MountOptions): App {
    * one row does; another branch: the row is replaced by an instance of that branch's template.
    */
   function toggle(rb: RB, br: number, item?: unknown) {
-    const ch = rb.b.k == 'ch', pre: { br: number; nodes: Node[]; end: Comment } | undefined = (rb.el as any)[EARLY];
+    const ch = rb.b.k == 'ch', pre: { br: number; nodes: Node[]; end: Comment } | undefined = (rb.el as any)[EARLY] ?? (served && !rb.end && !rb.u ? servedBranch(rb.el) : undefined);
     if (pre) {
       delete (rb.el as any)[EARLY];
       rb.end = pre.end;
