@@ -1,11 +1,15 @@
 //! `html` in `sinter-embed.json` (`sinter({ embed: { html } })`, experimental): a page's template, filled with its data.
 //! Its expressions are JavaScript's; what the browser alone knows, and what would throw there, is `Stop::Throw`: that
 //! binding is written as the page has it, and the browser draws it.
-use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::fmt::Write;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
+use bumpalo::Bump;
+use bumpalo::collections::{String as Text, Vec as Many};
+use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::Value as Json;
 
 use crate::url::Param;
@@ -20,7 +24,8 @@ enum Ex {
     Name(Sym),
     /// what a helper the server ran gave (`compute`), by its placeholder
     Result(u32),
-    Member(Box<Ex>, String, bool),
+    /// `at`: where the last object had the name, as a list's rows are alike
+    Member(Box<Ex>, String, bool, AtomicUsize),
     Index(Box<Ex>, Box<Ex>, bool),
     Chain(Box<Ex>),
     Cond(Box<Ex>, Box<Ex>, Box<Ex>),
@@ -114,7 +119,7 @@ enum Node {
     Class(String, Vec<(Option<String>, Ex)>),
     Style(String, Vec<(String, Ex)>),
     If(Ex, Vec<Node>, Vec<Node>),
-    For(Ex, Sym, Option<Sym>, Vec<Node>),
+    For(Ex, Sym, Option<Sym>, Vec<Node>, Option<Reads>),
     Choice(Ex, Vec<(Sym, Vec<Node>)>),
     State(Sym, Ex, Vec<Node>),
     Slot(u32),
@@ -150,6 +155,7 @@ pub(crate) struct Template {
     parts: Vec<Vec<Node>>,
     helpers: Vec<Ex>,
     body: Vec<Node>,
+    kept: Mutex<Kept>,
 }
 /// How numbers are written in one format of the page's language (`server-formats.ts` `NumberTable`).
 struct Format {
@@ -164,9 +170,10 @@ struct Format {
     max: usize,
     shift: i32,
 }
-/// The names of an expression's variables and of the parts, as numbers; `results`: the placeholders of helpers it reads.
+/// The names of an expression's variables and of the parts, as numbers; the placeholders of helpers it reads; how many
+/// lists have rows to keep.
 #[derive(Default)]
-struct Names(Vec<String>, Vec<String>, Vec<u32>);
+struct Names(Vec<String>, Vec<String>, Vec<u32>, usize);
 impl Names {
     fn part(&mut self, n: &str) -> Result<usize, Bad> {
         self.1.iter().position(|x| x == n).ok_or_else(|| format!("there is no part `{n}`"))
@@ -200,7 +207,7 @@ fn ex(v: &Json, n: &mut Names) -> Result<Ex, Bad> {
         "#u" => Ex::Undef,
         "browser" => Ex::Browser,
         "$" => Ex::Name(n.of(text(at(a, 1)?)?)),
-        k @ ("." | "?.") => Ex::Member(b(1)?, text(at(a, 2)?)?.into(), k == "?."),
+        k @ ("." | "?.") => Ex::Member(b(1)?, text(at(a, 2)?)?.into(), k == "?.", AtomicUsize::new(0)),
         k @ ("[" | "?[") => Ex::Index(b(1)?, b(2)?, k == "?["),
         "result" => {
             let id = at(a, 1)?.as_u64().ok_or("a placeholder's number")? as u32;
@@ -338,7 +345,12 @@ fn nodes(v: &Json, n: &mut Names) -> Result<Vec<Node>, Bad> {
                     list(at(a, 2)?)?.iter().map(|c| Ok((text(&c[0])?.into(), ex(&c[1], n)?))).collect::<Result<_, Bad>>()?,
                 ),
                 "if" => Node::If(ex(at(a, 1)?, n)?, nodes(at(a, 2)?, n)?, nodes(at(a, 3)?, n)?),
-                "for" => Node::For(ex(at(a, 1)?, n)?, n.of(text(at(a, 2)?)?), at(a, 3)?.as_str().map(|i| n.of(i)), nodes(at(a, 4)?, n)?),
+                "for" => {
+                    let (list, item) = (ex(at(a, 1)?, n)?, n.of(text(at(a, 2)?)?));
+                    let (index, body) = (at(a, 3)?.as_str().map(|i| n.of(i)), nodes(at(a, 4)?, n)?);
+                    let reads = Reads::of(&list, item, index, &body, n);
+                    Node::For(list, item, index, body, reads)
+                }
                 "ch" => Node::Choice(
                     ex(at(a, 1)?, n)?,
                     list(at(a, 2)?)?.iter().map(|c| Ok((n.of(text(&c[0])?), nodes(&c[1], n)?))).collect::<Result<_, Bad>>()?,
@@ -408,23 +420,202 @@ impl Template {
             },
             helpers: all(list(&p["helpers"])?, &mut names)?,
             body: nodes(&p["body"], &mut names)?,
+            kept: Default::default(),
             names,
         })
     }
 }
 
+// ---- rows that are kept ------------------------------------------------------------------------
+
+/// What a list's rows are made from besides their item. A row made before from equal values is written again as it was: when
+/// one item of a hundred changes, one row is made.
+struct Reads {
+    list: usize,
+    /// variables around the list, and resources (`$r.<name>`) by name
+    names: Vec<Sym>,
+    resources: Vec<String>,
+    /// the row's position is a part of it
+    index: bool,
+}
+/// Rows by what they are made from, byte for byte: nobody gets a row of other data.
+#[derive(Default)]
+struct Kept {
+    rows: HashMap<Box<[u8]>, Arc<str>>,
+    /// what is read around a list, as a number the keys of its rows begin with; each is given once
+    around: HashMap<Box<[u8]>, u64>,
+    next: u64,
+    size: usize,
+}
+impl Kept {
+    /// Room for `size` more bytes.
+    fn room(&mut self, size: usize) {
+        if self.size + size > KEPT {
+            *self = Kept { next: self.next, ..Kept::default() };
+        }
+        self.size += size;
+    }
+}
+/// The most a page's rows may take up, in bytes; then they are made anew.
+const KEPT: usize = 4 << 20;
+
+impl Reads {
+    /// None when the rows are not to be kept: too small, or with parts told only as a whole (a document, a placeholder).
+    fn of(list: &Ex, item: Sym, index: Option<Sym>, body: &[Node], n: &mut Names) -> Option<Reads> {
+        if body.iter().filter(|x| !matches!(x, Node::Html(_))).count() < 3 {
+            return None;
+        }
+        let (mut f, mut of) = (Free::default(), Free::default());
+        f.nodes(body, &mut vec![item])?;
+        of.ex(list, &mut Vec::new())?;
+        // a row may ask whether it is a certain one of the list (`item === shows[0]`)
+        let own = f.resources.iter().any(|r| of.resources.contains(r)) || f.names.iter().any(|x| of.names.contains(x));
+        let indexed = index.is_some_and(|i| f.names.contains(&i));
+        f.names.retain(|x| Some(*x) != index);
+        n.3 += 1;
+        Some(Reads { list: n.3, names: f.names, resources: f.resources, index: indexed || own })
+    }
+}
+/// The variables an expression or a part of the page reads from around it; None for what is not told by its variables.
+#[derive(Default)]
+struct Free {
+    names: Vec<Sym>,
+    resources: Vec<String>,
+}
+impl Free {
+    fn with(&mut self, name: &[Sym], bound: &mut Vec<Sym>, f: impl FnOnce(&mut Self, &mut Vec<Sym>) -> Option<()>) -> Option<()> {
+        let len = bound.len();
+        bound.extend(name);
+        f(self, bound)?;
+        bound.truncate(len);
+        Some(())
+    }
+    fn exs(&mut self, all: &[Ex], b: &mut Vec<Sym>) -> Option<()> {
+        all.iter().try_for_each(|x| self.ex(x, b))
+    }
+    fn ex(&mut self, e: &Ex, b: &mut Vec<Sym>) -> Option<()> {
+        match e {
+            Ex::Lit(_) | Ex::Undef | Ex::Browser | Ex::Helper(_) => Some(()),
+            Ex::Result(_) => None,
+            Ex::Member(o, k, ..) if matches!(**o, Ex::Name(0)) && !b.contains(&0) => {
+                if !self.resources.contains(k) {
+                    self.resources.push(k.clone());
+                }
+                Some(())
+            }
+            // all resources
+            Ex::Name(0) if !b.contains(&0) => None,
+            Ex::Name(n) => {
+                if !b.contains(n) && !self.names.contains(n) {
+                    self.names.push(*n);
+                }
+                Some(())
+            }
+            Ex::Member(o, ..) | Ex::Chain(o) | Ex::Not(o) | Ex::Neg(o) | Ex::Spread(o) => self.ex(o, b),
+            Ex::Index(x, y, _) | Ex::And(x, y) | Ex::Or(x, y) | Ex::Nullish(x, y) | Ex::Bin(_, x, y) => {
+                self.ex(x, b)?;
+                self.ex(y, b)
+            }
+            Ex::Cond(x, y, z) => {
+                self.ex(x, b)?;
+                self.ex(y, b)?;
+                self.ex(z, b)
+            }
+            Ex::Seq(all) | Ex::Text(all) | Ex::List(all) | Ex::Std(_, all) => self.exs(all, b),
+            Ex::Object(all) => all.iter().try_for_each(|(_, x)| self.ex(x, b)),
+            Ex::Let(n, v, then) => {
+                self.ex(v, b)?;
+                self.with(&[*n], b, |f, b| f.ex(then, b))
+            }
+            Ex::Fn(ps, body) => self.with(ps, b, |f, b| f.ex(body, b)),
+            Ex::Method(_, on, args, _) | Ex::Call(on, args) => {
+                self.ex(on, b)?;
+                self.exs(args, b)
+            }
+        }
+    }
+    fn nodes(&mut self, all: &[Node], b: &mut Vec<Sym>) -> Option<()> {
+        all.iter().try_for_each(|n| match n {
+            Node::Html(_) => Some(()),
+            Node::Text(e, _) | Node::Attr(_, e, ..) => self.ex(e, b),
+            Node::Class(_, more) => more.iter().try_for_each(|(_, e)| self.ex(e, b)),
+            Node::Style(_, more) => more.iter().try_for_each(|(_, e)| self.ex(e, b)),
+            Node::If(e, x, y) => {
+                self.ex(e, b)?;
+                self.nodes(x, b)?;
+                self.nodes(y, b)
+            }
+            Node::For(e, item, index, body, _) => {
+                self.ex(e, b)?;
+                self.with(&[*item, index.unwrap_or(*item)], b, |f, b| f.nodes(body, b))
+            }
+            // (`$pp` is the choice's value)
+            Node::Choice(e, cases) => {
+                self.ex(e, b)?;
+                cases.iter().try_for_each(|(item, body)| self.with(&[*item, 3], b, |f, b| f.nodes(body, b)))
+            }
+            Node::State(name, e, body) => {
+                self.ex(e, b)?;
+                self.with(&[*name], b, |f, b| f.nodes(body, b))
+            }
+            Node::Slot(_) | Node::Part(_) | Node::Component(..) => None,
+        })
+    }
+}
+/// A value as bytes that no other value has.
+fn told(v: V, out: &mut Vec<u8>) {
+    let len = |n: usize, out: &mut Vec<u8>| out.extend_from_slice(&(n as u32).to_le_bytes());
+    let text = |s: &str, out: &mut Vec<u8>| {
+        len(s.len(), out);
+        out.extend_from_slice(s.as_bytes());
+    };
+    match v {
+        V::Undef => out.push(0),
+        V::Null => out.push(1),
+        V::Bool(b) => out.push(2 + b as u8),
+        V::Num(n) => {
+            out.push(4);
+            out.extend_from_slice(&n.to_bits().to_le_bytes());
+        }
+        V::Str(s) => {
+            out.push(5);
+            text(s, out);
+        }
+        V::List(l) => {
+            out.push(6);
+            len(l.len(), out);
+            l.iter().for_each(|v| told(*v, out));
+        }
+        V::Object(o) => {
+            out.push(7);
+            len(o.members.len(), out);
+            o.members.iter().for_each(|(k, v)| {
+                text(k, out);
+                told(*v, out);
+            });
+        }
+    }
+}
+
 // ---- values ------------------------------------------------------------------------------------
 
-#[derive(Clone)]
+/// A value of JavaScript. Everything a page is made with is in one arena, freed as a whole: a value is copied, not counted.
+#[derive(Clone, Copy)]
 enum V<'a> {
     Undef,
     Null,
     Bool(bool),
     Num(f64),
-    Str(Cow<'a, str>),
-    Json(&'a Json),
-    List(Rc<Vec<V<'a>>>),
-    Object(Rc<Vec<(&'a str, V<'a>)>>),
+    Str(&'a str),
+    List(&'a [V<'a>]),
+    Object(&'a Object<'a>),
+}
+/// The members an object is searched through one by one.
+const SMALL: usize = 16;
+struct Object<'a> {
+    members: &'a [(&'a str, V<'a>)],
+    /// of a large one, its members by name
+    sorted: &'a [u32],
 }
 enum Stop {
     Throw,
@@ -432,53 +623,136 @@ enum Stop {
 }
 type R<T> = Result<T, Stop>;
 
-fn from(j: &Json) -> V<'_> {
+impl<'a> Object<'a> {
+    fn value(members: &'a [(&'a str, V<'a>)], arena: &'a Bump) -> V<'a> {
+        let sorted: &[u32] = if members.len() > SMALL {
+            let all = arena.alloc_slice_fill_iter(0..members.len() as u32);
+            all.sort_by_key(|i| members[*i as usize].0);
+            all
+        } else {
+            &[]
+        };
+        V::Object(arena.alloc(Object { members, sorted }))
+    }
+    fn find(&self, key: &str) -> Option<usize> {
+        if self.sorted.is_empty() {
+            return self.members.iter().position(|m| m.0 == key);
+        }
+        let i = self.sorted.partition_point(|i| self.members[*i as usize].0 <= key);
+        self.sorted.get(i.checked_sub(1)?).map(|i| *i as usize).filter(|i| self.members[*i].0 == key)
+    }
+    fn get(&self, key: &str) -> Option<V<'a>> {
+        self.find(key).map(|i| self.members[i].1)
+    }
+}
+/// A list, which is itself alone: an empty one too has an address of its own.
+fn items<'a>(all: &'a [V<'a>], arena: &'a Bump) -> V<'a> {
+    V::List(if all.is_empty() { &arena.alloc_slice_copy(&[V::Undef])[..0] } else { all })
+}
+
+/// JSON as a value: its texts stay where they are, but those with an escape.
+fn parse<'a>(json: &'a str, arena: &'a Bump) -> Option<V<'a>> {
+    let mut d = serde_json::Deserializer::from_str(json);
+    let v = Read(arena).deserialize(&mut d).ok()?;
+    d.end().ok()?;
+    Some(v)
+}
+#[derive(Clone, Copy)]
+struct Read<'a>(&'a Bump);
+impl<'a> DeserializeSeed<'a> for Read<'a> {
+    type Value = V<'a>;
+    fn deserialize<D: Deserializer<'a>>(self, d: D) -> Result<V<'a>, D::Error> {
+        d.deserialize_any(self)
+    }
+}
+impl<'a> Visitor<'a> for Read<'a> {
+    type Value = V<'a>;
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("JSON")
+    }
+    fn visit_unit<E>(self) -> Result<V<'a>, E> {
+        Ok(V::Null)
+    }
+    fn visit_bool<E>(self, b: bool) -> Result<V<'a>, E> {
+        Ok(V::Bool(b))
+    }
+    fn visit_i64<E>(self, n: i64) -> Result<V<'a>, E> {
+        Ok(V::Num(n as f64))
+    }
+    fn visit_u64<E>(self, n: u64) -> Result<V<'a>, E> {
+        Ok(V::Num(n as f64))
+    }
+    fn visit_f64<E>(self, n: f64) -> Result<V<'a>, E> {
+        Ok(V::Num(n))
+    }
+    fn visit_borrowed_str<E>(self, s: &'a str) -> Result<V<'a>, E> {
+        Ok(V::Str(s))
+    }
+    fn visit_str<E>(self, s: &str) -> Result<V<'a>, E> {
+        Ok(V::Str(self.0.alloc_str(s)))
+    }
+    fn visit_seq<A: SeqAccess<'a>>(self, mut a: A) -> Result<V<'a>, A::Error> {
+        let mut all = Many::new_in(self.0);
+        while let Some(v) = a.next_element_seed(self)? {
+            all.push(v);
+        }
+        Ok(items(all.into_bump_slice(), self.0))
+    }
+    fn visit_map<A: MapAccess<'a>>(self, mut a: A) -> Result<V<'a>, A::Error> {
+        let mut all = Many::with_capacity_in(8, self.0);
+        while let Some(k) = a.next_key_seed(self)? {
+            let V::Str(k) = k else { continue };
+            let v = a.next_value_seed(self)?;
+            // a name given twice has its last value
+            match all.iter_mut().take(SMALL).find(|m: &&mut (&str, V)| m.0 == k) {
+                Some(m) => m.1 = v,
+                None => all.push((k, v)),
+            }
+        }
+        Ok(Object::value(all.into_bump_slice(), self.0))
+    }
+}
+
+/// A literal of the template (the build writes no lists or objects as one).
+fn literal(j: &Json) -> V<'_> {
     match j {
         Json::Null => V::Null,
         Json::Bool(b) => V::Bool(*b),
         Json::Number(n) => V::Num(n.as_f64().unwrap_or(f64::NAN)),
-        Json::String(s) => V::Str(Cow::Borrowed(s)),
-        _ => V::Json(j),
+        Json::String(s) => V::Str(s),
+        _ => V::Undef,
     }
 }
 impl<'a> V<'a> {
-    fn truthy(&self) -> bool {
+    fn truthy(self) -> bool {
         match self {
             V::Undef | V::Null => false,
-            V::Bool(b) => *b,
-            V::Num(n) => *n != 0.0 && !n.is_nan(),
+            V::Bool(b) => b,
+            V::Num(n) => n != 0.0 && !n.is_nan(),
             V::Str(s) => !s.is_empty(),
             _ => true,
         }
     }
-    fn nullish(&self) -> bool {
+    fn nullish(self) -> bool {
         matches!(self, V::Undef | V::Null)
     }
-    fn text(&self) -> Cow<'a, str> {
+    fn text(self, arena: &'a Bump) -> &'a str {
         match self {
-            V::Undef => "undefined".into(),
-            V::Null => "null".into(),
-            V::Bool(b) => {
-                if *b {
-                    "true".into()
-                } else {
-                    "false".into()
-                }
-            }
-            V::Num(n) => number(*n).into(),
-            V::Str(s) => s.clone(),
-            v => match v.items() {
-                Some(all) => join(&all, ",").into(),
-                None => "[object Object]".into(),
-            },
+            V::Undef => "undefined",
+            V::Null => "null",
+            V::Bool(true) => "true",
+            V::Bool(false) => "false",
+            V::Num(n) => number(n, arena),
+            V::Str(s) => s,
+            V::List(all) => join(all, ",", arena),
+            V::Object(_) => "[object Object]",
         }
     }
-    fn num(&self) -> f64 {
+    fn num(self) -> f64 {
         match self {
-            V::Undef => f64::NAN,
             V::Null => 0.0,
-            V::Bool(b) => *b as u8 as f64,
-            V::Num(n) => *n,
+            V::Bool(b) => b as u8 as f64,
+            V::Num(n) => n,
             V::Str(s) => {
                 let t = s.trim();
                 if t.is_empty() {
@@ -492,62 +766,60 @@ impl<'a> V<'a> {
             _ => f64::NAN,
         }
     }
-    fn items(&self) -> Option<Cow<'_, [V<'a>]>> {
-        match self {
-            V::List(l) => Some(Cow::Borrowed(l)),
-            V::Json(Json::Array(a)) => Some(Cow::Owned(a.iter().map(from).collect())),
-            _ => None,
-        }
+    fn items(self) -> Option<&'a [V<'a>]> {
+        if let V::List(l) = self { Some(l) } else { None }
     }
-    fn get(&self, key: &str) -> R<V<'a>> {
+    fn get(self, key: &str) -> R<V<'a>> {
         Ok(match self {
             V::Undef | V::Null => return Err(Stop::Throw),
-            V::Json(Json::Object(o)) => match o.get(key) {
-                Some(v) => from(v),
-                None => V::Undef,
-            },
-            V::Object(o) => match o.iter().find(|(k, _)| *k == key) {
-                Some((_, v)) => v.clone(),
-                None => V::Undef,
-            },
-            V::Json(Json::Array(a)) => {
-                if key == "length" {
-                    V::Num(a.len() as f64)
-                } else {
-                    key.parse::<usize>().ok().and_then(|i| a.get(i)).map_or(V::Undef, from)
-                }
-            }
-            V::List(a) => {
-                if key == "length" || key == "size" {
-                    V::Num(a.len() as f64)
-                } else {
-                    key.parse::<usize>().ok().and_then(|i| a.get(i).cloned()).unwrap_or(V::Undef)
-                }
-            }
-            V::Str(s) if key == "length" => V::Num(s.encode_utf16().count() as f64),
+            V::Object(o) => o.get(key).unwrap_or(V::Undef),
+            V::List(a) if key == "length" || key == "size" => V::Num(a.len() as f64),
+            V::List(a) => key.parse::<usize>().ok().and_then(|i| a.get(i).copied()).unwrap_or(V::Undef),
+            V::Str(s) if key == "length" => V::Num(units(s) as f64),
             _ => V::Undef,
         })
     }
 }
-fn number(n: f64) -> String {
-    if n.fract() == 0.0 && n.abs() < 1e15 { format!("{}", n as i64) } else { ryu_js::Buffer::new().format(n).to_owned() }
+/// A text's length as JavaScript counts it.
+fn units(s: &str) -> usize {
+    if s.is_ascii() { s.len() } else { s.encode_utf16().count() }
 }
-fn join(all: &[V], by: &str) -> String {
-    all.iter().map(|v| if v.nullish() { "".into() } else { v.text() }).collect::<Vec<_>>().join(by)
+fn number(n: f64, arena: &Bump) -> &str {
+    let mut b = ryu_js::Buffer::new();
+    arena.alloc_str(b.format(n))
 }
-fn same(a: &V, b: &V) -> bool {
+fn join<'a>(all: &[V<'a>], by: &str, arena: &'a Bump) -> &'a str {
+    let mut out = Text::new_in(arena);
+    for (i, v) in all.iter().enumerate() {
+        if i > 0 {
+            out.push_str(by);
+        }
+        if !v.nullish() {
+            out.push_str(v.text(arena));
+        }
+    }
+    out.into_bump_str()
+}
+fn same(a: V, b: V) -> bool {
     match (a, b) {
         (V::Undef, V::Undef) | (V::Null, V::Null) => true,
         (V::Bool(a), V::Bool(b)) => a == b,
         (V::Num(a), V::Num(b)) => a == b,
         (V::Str(a), V::Str(b)) => a == b,
-        (V::Json(a), V::Json(b)) => std::ptr::eq(*a, *b),
-        (V::List(a), V::List(b)) => Rc::ptr_eq(a, b),
-        (V::Object(a), V::Object(b)) => Rc::ptr_eq(a, b),
+        (V::List(a), V::List(b)) => std::ptr::eq(a, b),
+        (V::Object(a), V::Object(b)) => std::ptr::eq(a, b),
         _ => false,
     }
 }
-fn equal(a: &V, b: &V) -> bool {
+/// Whether two are one value, told without reading them (a text by where it is).
+fn is(a: V, b: V) -> bool {
+    match (a, b) {
+        (V::Str(a), V::Str(b)) => std::ptr::eq(a, b),
+        (V::Num(a), V::Num(b)) => a.to_bits() == b.to_bits(),
+        _ => same(a, b),
+    }
+}
+fn equal(a: V, b: V) -> bool {
     if a.nullish() || b.nullish() {
         return a.nullish() && b.nullish();
     }
@@ -567,11 +839,17 @@ struct Scope<'s, 'a> {
 }
 struct Run<'a> {
     page: &'a Template,
+    arena: &'a Bump,
     zone: &'a jiff::tz::TimeZone,
-    slot: &'a dyn Fn(u32) -> Option<&'a [u8]>,
-    results: &'a HashMap<u32, Json>,
+    slot: &'a dyn Fn(u32) -> Option<&'a str>,
+    /// what the helpers the server ran gave, by placeholder
+    results: &'a [(u32, V<'a>)],
     /// the parts being written, one inside the other
     depth: Cell<usize>,
+    /// a row that may be kept is being made
+    in_row: Cell<bool>,
+    /// the last helper called with one value, and what it gave
+    last: Cell<Option<(usize, V<'a>, V<'a>)>>,
 }
 /// Deeper content is the browser's (a document inside itself a hundred times is nobody's).
 const DEEP: usize = 100;
@@ -579,29 +857,30 @@ const DEEP: usize = 100;
 impl<'a> Run<'a> {
     fn eval(&self, e: &'a Ex, s: &Scope<'_, 'a>) -> R<V<'a>> {
         Ok(match e {
-            Ex::Lit(j) => from(j),
+            Ex::Lit(j) => literal(j),
             Ex::Undef => V::Undef,
             Ex::Browser | Ex::Spread(_) | Ex::Fn(..) | Ex::Helper(_) => return Err(Stop::Throw),
-            Ex::Name(n) => {
-                let mut at = Some(s);
-                while let Some(x) = at {
-                    if x.name == *n {
-                        return Ok(x.value.clone());
-                    }
-                    at = x.up;
-                }
-                return Err(Stop::Throw);
-            }
-            Ex::Result(id) => from(self.results.get(id).and_then(|r| r.get("v")).ok_or(Stop::Throw)?),
-            Ex::Member(o, k, optional) => {
-                // a resource the server has no data for, or what only the browser knows of one
-                let closed = matches!(**o, Ex::Name(0 | 1)) || matches!(&**o, Ex::Member(i, ..) if matches!(**i, Ex::Name(1)));
+            Ex::Name(n) => return self.name(*n, s),
+            Ex::Result(id) => self.results.iter().find(|r| r.0 == *id).ok_or(Stop::Throw)?.1,
+            Ex::Member(o, k, optional, at) => {
                 let v = self.eval(o, s)?;
                 if *optional && v.nullish() {
                     return Err(Stop::Short);
                 }
-                let got = v.get(k)?;
-                if closed && matches!(got, V::Undef) {
+                let got = match v {
+                    V::Object(o) => match o.members.get(at.load(Ordering::Relaxed)) {
+                        Some(m) if m.0 == k && o.sorted.is_empty() => m.1,
+                        _ => o.find(k).map_or(V::Undef, |i| {
+                            at.store(i, Ordering::Relaxed);
+                            o.members[i].1
+                        }),
+                    },
+                    _ => v.get(k)?,
+                };
+                // a resource the server has no data for, or what only the browser knows of one
+                if matches!(got, V::Undef)
+                    && (matches!(**o, Ex::Name(0 | 1)) || matches!(&**o, Ex::Member(i, ..) if matches!(**i, Ex::Name(1))))
+                {
                     return Err(Stop::Throw);
                 }
                 got
@@ -611,11 +890,17 @@ impl<'a> Run<'a> {
                 if *optional && v.nullish() {
                     return Err(Stop::Short);
                 }
-                let k = self.eval(k, s)?.text();
-                if matches!(&*k, "constructor" | "__proto__" | "prototype") {
+                let k = self.eval(k, s)?;
+                if let (V::List(l), V::Num(n)) = (v, k) {
+                    // (`-0` is 0; what is no position has no item)
+                    let i = n as usize;
+                    return Ok(if i as f64 == n { l.get(i).copied().unwrap_or(V::Undef) } else { V::Undef });
+                }
+                let k = k.text(self.arena);
+                if matches!(k, "constructor" | "__proto__" | "prototype") {
                     return Err(Stop::Throw);
                 }
-                v.get(&k)?
+                v.get(k)?
             }
             Ex::Chain(e) => match self.eval(e, s) {
                 Err(Stop::Short) => V::Undef,
@@ -653,24 +938,36 @@ impl<'a> Run<'a> {
                 v
             }
             Ex::Text(all) => {
-                let mut t = String::new();
+                let mut t = Text::new_in(self.arena);
                 for x in all {
-                    t.push_str(&self.eval(x, s)?.text());
+                    t.push_str(self.eval(x, s)?.text(self.arena));
                 }
-                V::Str(t.into())
+                V::Str(t.into_bump_str())
             }
-            Ex::List(all) => V::List(Rc::new(self.args(all, s)?)),
-            Ex::Object(all) => V::Object(Rc::new(all.iter().map(|(k, x)| Ok((k.as_str(), self.eval(x, s)?))).collect::<R<_>>()?)),
+            Ex::List(all) => self.list(self.args(all, s)?),
+            Ex::Object(all) => {
+                let mut o = Many::with_capacity_in(all.len(), self.arena);
+                for (k, x) in all {
+                    o.push((k.as_str(), self.eval(x, s)?));
+                }
+                Object::value(o.into_bump_slice(), self.arena)
+            }
             Ex::Let(n, v, then) => {
                 let value = self.eval(v, s)?;
                 return self.eval(then, &Scope { name: *n, value, up: Some(s) });
             }
-            Ex::Bin(op, a, b) => {
-                let (a, b) = (self.eval(a, s)?, self.eval(b, s)?);
-                bin(*op, a, b)
-            }
+            Ex::Bin(op, a, b) => bin(*op, self.eval(a, s)?, self.eval(b, s)?, self.arena),
             Ex::Call(f, args) => {
                 let args = self.args(args, s)?;
+                // a helper just called with the same value (a condition, then its list) gives the same
+                if let (Ex::Helper(i), [arg]) = (&**f, args) {
+                    if let Some((_, _, v)) = self.last.get().filter(|(j, x, _)| j == i && is(*x, *arg)) {
+                        return Ok(v);
+                    }
+                    let v = self.apply(f, s, args)?;
+                    self.last.set(Some((*i, *arg, v)));
+                    return Ok(v);
+                }
                 return self.apply(f, s, args);
             }
             Ex::Method(m, on, args, optional) => {
@@ -683,30 +980,43 @@ impl<'a> Run<'a> {
             Ex::Std(f, args) => return self.standard(*f, args, s),
         })
     }
-    fn args(&self, all: &'a [Ex], s: &Scope<'_, 'a>) -> R<Vec<V<'a>>> {
-        let mut out = Vec::with_capacity(all.len());
+    fn name(&self, n: Sym, s: &Scope<'_, 'a>) -> R<V<'a>> {
+        let mut at = Some(s);
+        while let Some(x) = at {
+            if x.name == n {
+                return Ok(x.value);
+            }
+            at = x.up;
+        }
+        Err(Stop::Throw)
+    }
+    fn list(&self, all: &'a [V<'a>]) -> V<'a> {
+        items(all, self.arena)
+    }
+    fn args(&self, all: &'a [Ex], s: &Scope<'_, 'a>) -> R<&'a [V<'a>]> {
+        let mut out = Many::with_capacity_in(all.len(), self.arena);
         for x in all {
             match x {
-                Ex::Spread(x) => out.extend(self.eval(x, s)?.items().ok_or(Stop::Throw)?.into_owned()),
+                Ex::Spread(x) => out.extend_from_slice_copy(self.eval(x, s)?.items().ok_or(Stop::Throw)?),
                 x => out.push(self.eval(x, s)?),
             }
         }
-        Ok(out)
+        Ok(out.into_bump_slice())
     }
     /// Calls a function written in the template, or one of its helpers (which see their arguments alone).
-    fn apply(&self, f: &'a Ex, s: &Scope<'_, 'a>, args: Vec<V<'a>>) -> R<V<'a>> {
+    fn apply(&self, f: &'a Ex, s: &Scope<'_, 'a>, args: &[V<'a>]) -> R<V<'a>> {
         match f {
             Ex::Helper(i) => self.apply(&self.page.helpers[*i], s, args),
-            Ex::Fn(ps, body) => self.bind(ps, body, s, args.into_iter()),
-            Ex::Std(Std::Boolean, _) => Ok(V::Bool(args.first().is_some_and(V::truthy))),
+            Ex::Fn(ps, body) => self.bind(ps, body, s, args),
+            Ex::Std(Std::Boolean, _) => Ok(V::Bool(args.first().is_some_and(|v| v.truthy()))),
             _ => Err(Stop::Throw),
         }
     }
-    fn bind(&self, ps: &[Sym], body: &'a Ex, s: &Scope<'_, 'a>, mut args: std::vec::IntoIter<V<'a>>) -> R<V<'a>> {
+    fn bind(&self, ps: &[Sym], body: &'a Ex, s: &Scope<'_, 'a>, args: &[V<'a>]) -> R<V<'a>> {
         match ps.split_first() {
             Some((p, rest)) => {
-                let value = args.next().unwrap_or(V::Undef);
-                self.bind(rest, body, &Scope { name: *p, value, up: Some(s) }, args)
+                let value = args.first().copied().unwrap_or(V::Undef);
+                self.bind(rest, body, &Scope { name: *p, value, up: Some(s) }, args.get(1..).unwrap_or_default())
             }
             // an optional chain ends in the function it is written in
             None => self.eval(body, s),
@@ -714,53 +1024,25 @@ impl<'a> Run<'a> {
     }
     fn method(&self, m: Method, v: V<'a>, args: &'a [Ex], s: &Scope<'_, 'a>) -> R<V<'a>> {
         use Method::*;
-        if let V::Json(Json::Array(_)) | V::List(_) = &v {
+        let arena = self.arena;
+        if let V::List(all) = v {
             if let Map | Filter | Find | FindIndex | Some | Every | FlatMap = m {
                 let f = args.first().ok_or(Stop::Throw)?;
-                let mut out = Vec::new();
-                let len = match &v {
-                    V::Json(Json::Array(a)) => a.len(),
-                    V::List(a) => a.len(),
-                    _ => 0,
-                };
-                for i in 0..len {
-                    let x = match &v {
-                        V::Json(Json::Array(a)) => from(&a[i]),
-                        V::List(a) => a[i].clone(),
-                        _ => V::Undef,
-                    };
-                    let r = self.apply(f, s, vec![x.clone(), V::Num(i as f64)])?;
+                let mut out = Many::with_capacity_in(if let Map | Filter = m { all.len() } else { 0 }, arena);
+                for (i, x) in all.iter().enumerate() {
+                    let r = self.apply(f, s, &[*x, V::Num(i as f64)])?;
                     match m {
                         Map => out.push(r),
                         FlatMap => match r.items() {
-                            Option::Some(l) => out.extend(l.into_owned()),
-                            None => out.push(r.clone()),
+                            Option::Some(l) => out.extend_from_slice_copy(l),
+                            None => out.push(r),
                         },
-                        Filter => {
-                            if r.truthy() {
-                                out.push(x.clone())
-                            }
-                        }
-                        Find => {
-                            if r.truthy() {
-                                return Ok(x.clone());
-                            }
-                        }
-                        FindIndex => {
-                            if r.truthy() {
-                                return Ok(V::Num(i as f64));
-                            }
-                        }
-                        Some => {
-                            if r.truthy() {
-                                return Ok(V::Bool(true));
-                            }
-                        }
-                        _ => {
-                            if !r.truthy() {
-                                return Ok(V::Bool(false));
-                            }
-                        }
+                        Filter if r.truthy() => out.push(*x),
+                        Find if r.truthy() => return Ok(*x),
+                        FindIndex if r.truthy() => return Ok(V::Num(i as f64)),
+                        Some if r.truthy() => return Ok(V::Bool(true)),
+                        Every if !r.truthy() => return Ok(V::Bool(false)),
+                        _ => {}
                     }
                 }
                 return Ok(match m {
@@ -768,158 +1050,171 @@ impl<'a> Run<'a> {
                     FindIndex => V::Num(-1.0),
                     Some => V::Bool(false),
                     Every => V::Bool(true),
-                    _ => V::List(Rc::new(out)),
+                    _ => self.list(out.into_bump_slice()),
                 });
             }
-            let all = v.items().unwrap();
             let args = self.args(args, s)?;
-            let a = |i: usize| args.get(i).cloned().unwrap_or(V::Undef);
+            let a = |i: usize| args.get(i).copied().unwrap_or(V::Undef);
             return Ok(match m {
-                Includes => V::Bool(all.iter().any(|x| same(x, &a(0)))),
-                IndexOf => V::Num(all.iter().position(|x| same(x, &a(0))).map_or(-1.0, |i| i as f64)),
-                Join => V::Str(join(&all, if args.is_empty() { ",".into() } else { a(0).text() }.as_ref()).into()),
+                Includes => V::Bool(all.iter().any(|x| same(*x, a(0)))),
+                IndexOf => V::Num(all.iter().position(|x| same(*x, a(0))).map_or(-1.0, |i| i as f64)),
+                Join => V::Str(join(all, if args.is_empty() { "," } else { a(0).text(arena) }, arena)),
                 Slice => {
-                    let (from, to) = range(all.len(), &a(0), &a(1));
-                    V::List(Rc::new(all[from..to].to_vec()))
+                    let (from, to) = range(all.len(), a(0), a(1));
+                    // (a list of its own)
+                    self.list(arena.alloc_slice_copy(&all[from..to]))
                 }
                 At => {
                     let i = a(0).num() as i64;
                     let i = if i < 0 { i + all.len() as i64 } else { i };
-                    usize::try_from(i).ok().and_then(|i| all.get(i).cloned()).unwrap_or(V::Undef)
+                    usize::try_from(i).ok().and_then(|i| all.get(i).copied()).unwrap_or(V::Undef)
                 }
                 Concat => {
-                    let mut out = all.to_vec();
-                    for x in &args {
+                    let mut out = Many::with_capacity_in(all.len(), arena);
+                    out.extend_from_slice_copy(all);
+                    for x in args {
                         match x.items() {
-                            Option::Some(l) => out.extend(l.into_owned()),
-                            None => out.push(x.clone()),
+                            Option::Some(l) => out.extend_from_slice_copy(l),
+                            None => out.push(*x),
                         }
                     }
-                    V::List(Rc::new(out))
+                    self.list(out.into_bump_slice())
                 }
                 _ => return Err(Stop::Throw),
             });
         }
         let args = self.args(args, s)?;
-        let a = |i: usize| args.get(i).cloned().unwrap_or(V::Undef);
-        let V::Str(t) = &v else { return Err(Stop::Throw) };
+        let a = |i: usize| args.get(i).copied().unwrap_or(V::Undef);
+        let V::Str(t) = v else { return Err(Stop::Throw) };
         Ok(match m {
-            Trim => V::Str(t.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}').to_owned().into()),
-            Lower => V::Str(t.to_lowercase().into()),
-            Upper => V::Str(t.to_uppercase().into()),
-            Includes => V::Bool(t.contains(&*a(0).text())),
-            StartsWith => V::Bool(t.starts_with(&*a(0).text())),
-            EndsWith => V::Bool(t.ends_with(&*a(0).text())),
-            IndexOf => V::Num(t.find(&*a(0).text()).map_or(-1.0, |i| t[..i].encode_utf16().count() as f64)),
+            Trim => V::Str(t.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')),
+            Lower => V::Str(arena.alloc_str(&t.to_lowercase())),
+            Upper => V::Str(arena.alloc_str(&t.to_uppercase())),
+            Includes => V::Bool(t.contains(a(0).text(arena))),
+            StartsWith => V::Bool(t.starts_with(a(0).text(arena))),
+            EndsWith => V::Bool(t.ends_with(a(0).text(arena))),
+            IndexOf => V::Num(t.find(a(0).text(arena)).map_or(-1.0, |i| units(&t[..i]) as f64)),
             Concat => {
-                let mut o = t.to_string();
-                for x in &args {
-                    o.push_str(&x.text());
+                let mut o = Text::from_str_in(t, arena);
+                for x in args {
+                    o.push_str(x.text(arena));
                 }
-                V::Str(o.into())
+                V::Str(o.into_bump_str())
             }
             Split => {
-                let by = a(0).text();
+                let by = a(0).text(arena);
                 if by.is_empty() {
                     return Err(Stop::Throw);
                 }
-                V::List(Rc::new(t.split(&*by).map(|p| V::Str(p.to_owned().into())).collect()))
+                self.list(Many::from_iter_in(t.split(by).map(V::Str), arena).into_bump_slice())
             }
             // positions count UTF-16 units, as in JavaScript
             Slice => {
-                let u: Vec<u16> = t.encode_utf16().collect();
-                let (from, to) = range(u.len(), &a(0), &a(1));
-                V::Str(String::from_utf16_lossy(&u[from..to]).into())
+                let (from, to) = range(units(t), a(0), a(1));
+                if t.is_ascii() {
+                    V::Str(&t[from..to])
+                } else {
+                    let u: Vec<u16> = t.encode_utf16().skip(from).take(to - from).collect();
+                    V::Str(arena.alloc_str(&String::from_utf16_lossy(&u)))
+                }
             }
             PadStart => {
                 let n = a(0).num() as usize;
                 if n > 1000 {
                     return Err(Stop::Throw);
                 }
-                let (n, len) = (n, t.encode_utf16().count());
-                let by = if args.len() > 1 { a(1).text() } else { " ".into() };
-                V::Str((by.chars().cycle().take(n.saturating_sub(len)).collect::<String>() + t).into())
+                let by = if args.len() > 1 { a(1).text(arena) } else { " " };
+                let mut o: String = by.chars().cycle().take(n.saturating_sub(units(t))).collect();
+                o.push_str(t);
+                V::Str(arena.alloc_str(&o))
             }
             _ => return Err(Stop::Throw),
         })
     }
     fn standard(&self, f: Std, args: &'a [Ex], s: &Scope<'_, 'a>) -> R<V<'a>> {
-        let args = self.args(args, s)?;
-        let a = |i: usize| args.get(i).cloned().unwrap_or(V::Undef);
-        let entries = || -> R<Vec<(V<'a>, V<'a>)>> {
-            Ok(match a(0) {
-                V::Json(Json::Object(o)) => o.iter().map(|(k, v)| (V::Str(k.as_str().into()), from(v))).collect(),
-                V::Object(o) => o.iter().map(|(k, v)| (V::Str((*k).into()), v.clone())).collect(),
-                _ => return Err(Stop::Throw),
-            })
+        let (args, arena) = (self.args(args, s)?, self.arena);
+        let a = |i: usize| args.get(i).copied().unwrap_or(V::Undef);
+        // (JavaScript has the members named by a number first, in their order)
+        let entries = || -> R<Vec<(&'a str, V<'a>)>> {
+            let V::Object(o) = a(0) else { return Err(Stop::Throw) };
+            let mut all = o.members.to_vec();
+            all.sort_by_key(|(k, _)| k.parse::<u32>().ok().filter(|n| n.to_string() == *k).map_or(u64::MAX, u64::from));
+            Ok(all)
         };
+        let made = |all: &mut dyn Iterator<Item = V<'a>>| self.list(Many::from_iter_in(all, arena).into_bump_slice());
         Ok(match f {
             Std::IsArray => V::Bool(a(0).items().is_some()),
-            Std::Keys => V::List(Rc::new(entries()?.into_iter().map(|x| x.0).collect())),
-            Std::Values => V::List(Rc::new(entries()?.into_iter().map(|x| x.1).collect())),
-            Std::Entries => V::List(Rc::new(entries()?.into_iter().map(|(k, v)| V::List(Rc::new(vec![k, v]))).collect())),
-            Std::Max => {
-                V::Num(args.iter().map(V::num).fold(f64::NEG_INFINITY, |m, x| if m.is_nan() || x.is_nan() { f64::NAN } else { m.max(x) }))
-            }
+            Std::Keys => made(&mut entries()?.into_iter().map(|x| V::Str(x.0))),
+            Std::Values => made(&mut entries()?.into_iter().map(|x| x.1)),
+            Std::Entries => made(&mut entries()?.into_iter().map(|(k, v)| V::List(arena.alloc_slice_copy(&[V::Str(k), v])))),
+            Std::Max => V::Num(
+                args.iter().map(|v| v.num()).fold(f64::NEG_INFINITY, |m, x| if m.is_nan() || x.is_nan() { f64::NAN } else { m.max(x) }),
+            ),
             Std::Min => {
-                V::Num(args.iter().map(V::num).fold(f64::INFINITY, |m, x| if m.is_nan() || x.is_nan() { f64::NAN } else { m.min(x) }))
+                V::Num(args.iter().map(|v| v.num()).fold(f64::INFINITY, |m, x| if m.is_nan() || x.is_nan() { f64::NAN } else { m.min(x) }))
             }
             Std::Round => V::Num((a(0).num() + 0.5).floor()),
             Std::Floor => V::Num(a(0).num().floor()),
             Std::Ceil => V::Num(a(0).num().ceil()),
             Std::Abs => V::Num(a(0).num().abs()),
             Std::Number => V::Num(a(0).num()),
-            Std::String => V::Str(a(0).text()),
+            Std::String => V::Str(a(0).text(arena)),
             Std::Boolean => V::Bool(a(0).truthy()),
             Std::Key => {
                 let k = a(0);
-                if matches!(&*k.text(), "constructor" | "__proto__" | "prototype") {
+                if matches!(k.text(arena), "constructor" | "__proto__" | "prototype") {
                     return Err(Stop::Throw);
                 }
                 k
             }
-            Std::Encode => V::Str(encode(&a(0).text()).into()),
+            Std::Encode => V::Str(encode(a(0).text(arena), arena)),
             Std::PathValue => {
                 let t = a(0);
-                if t.items().is_some() || (!a(1).truthy() && matches!(&*t.text(), "." | "..")) {
+                if t.items().is_some() || (!a(1).truthy() && matches!(t, V::Str("." | ".."))) {
                     return Err(Stop::Throw);
                 }
-                V::Str(if t.nullish() { String::new() } else { encode(&t.text()) }.into())
+                V::Str(if t.nullish() { "" } else { encode(t.text(arena), arena) })
             }
             Std::Query => {
-                let mut o: Vec<String> = Vec::new();
-                for p in a(0).items().ok_or(Stop::Throw)?.iter() {
+                let mut o = Text::new_in(arena);
+                let mut add = |t: &[&str]| {
+                    o.push(if o.is_empty() { '?' } else { '&' });
+                    t.iter().for_each(|t| o.push_str(t));
+                };
+                for p in a(0).items().ok_or(Stop::Throw)? {
                     match p.items() {
-                        Some(kv) => {
-                            let vs = kv[1].items().map_or_else(|| vec![kv[1].clone()], Cow::into_owned);
-                            o.extend(vs.iter().filter(|v| !v.nullish()).map(|v| format!("{}={}", kv[0].text(), encode(&v.text()))));
+                        Some([k, v, ..]) => {
+                            for v in v.items().unwrap_or(std::slice::from_ref(v)).iter().filter(|v| !v.nullish()) {
+                                add(&[k.text(arena), "=", encode(v.text(arena), arena)]);
+                            }
                         }
-                        None => o.push(p.text().into_owned()),
+                        Some(_) => return Err(Stop::Throw),
+                        None => add(&[p.text(arena)]),
                     }
                 }
-                V::Str(if o.is_empty() { String::new() } else { format!("?{}", o.join("&")) }.into())
+                V::Str(o.into_bump_str())
             }
             Std::Set => {
-                let mut out: Vec<V> = Vec::new();
-                for x in a(0).items().ok_or(Stop::Throw)?.iter() {
-                    if !out.iter().any(|y| same(x, y)) {
-                        out.push(x.clone());
+                let mut out: Many<V> = Many::new_in(arena);
+                for x in a(0).items().ok_or(Stop::Throw)? {
+                    if !out.iter().any(|y| same(*x, *y)) {
+                        out.push(*x);
                     }
                 }
-                V::List(Rc::new(out))
+                self.list(out.into_bump_slice())
             }
-            Std::Time => V::Str(self.time(&a(0), &a(1).text()).ok_or(Stop::Throw)?.into()),
+            Std::Time => V::Str(self.time(a(0), a(1).text(arena)).ok_or(Stop::Throw)?),
             Std::Format => {
                 let v = a(0);
-                if matches!(v, V::Json(_) | V::List(_) | V::Object(_)) {
+                if matches!(v, V::List(_) | V::Object(_)) {
                     return Err(Stop::Throw);
                 }
                 let n = v.num();
-                if v.nullish() || n.is_nan() || matches!(&v, V::Str(t) if t.is_empty()) {
-                    return Ok(V::Str("".into()));
+                if v.nullish() || n.is_nan() || matches!(v, V::Str("")) {
+                    return Ok(V::Str(""));
                 }
-                let f = self.page.numbers.get(&*a(1).text()).ok_or(Stop::Throw)?;
-                V::Str(grouped(f, n).ok_or(Stop::Throw)?.into())
+                let f = self.page.numbers.get(a(1).text(arena)).ok_or(Stop::Throw)?;
+                V::Str(arena.alloc_str(&grouped(f, n).ok_or(Stop::Throw)?))
             }
             // the empty list `Array.from({ length })` makes
             Std::Range => {
@@ -927,60 +1222,60 @@ impl<'a> Run<'a> {
                 if n > 10_000.0 {
                     return Err(Stop::Throw);
                 }
-                V::List(Rc::new(vec![V::Undef; if n > 0.0 { n as usize } else { 0 }]))
+                self.list(arena.alloc_slice_fill_copy(if n > 0.0 { n as usize } else { 0 }, V::Undef))
             }
-            Std::Date => V::Str(self.date(&a(0), &a(1).text()).ok_or(Stop::Throw)?.into()),
+            Std::Date => V::Str(self.date(a(0), a(1).text(arena)).ok_or(Stop::Throw)?),
         })
     }
     /// A date in one of the build's tables (the browser's `$dates`): the day in the site's time zone.
-    fn date(&self, v: &V, style: &str) -> Option<String> {
-        let V::Str(t) = v else { return v.nullish().then(String::new) };
+    fn date(&self, v: V<'a>, style: &str) -> Option<&'a str> {
+        let V::Str(t) = v else { return v.nullish().then_some("") };
         if t.is_empty() {
-            return Some(String::new());
+            return Some("");
         }
         let day: jiff::civil::Date =
-            if t.len() == 10 { t.parse().ok()? } else { t.parse::<jiff::Timestamp>().ok()?.to_zoned(self.zone.clone()).date() };
-        days(self.page.dates.get(style)?, day, "")
+            if t.len() == 10 { t.parse().ok()? } else { self.zone.to_datetime(t.parse::<jiff::Timestamp>().ok()?).date() };
+        days(self.page.dates.get(style)?, day, "", self.arena)
     }
     /// A date with a time, or a time: both in the site's time zone, a calendar date (midnight UTC in JavaScript) included.
-    fn time(&self, v: &V, style: &str) -> Option<String> {
-        let V::Str(t) = v else { return v.nullish().then(String::new) };
+    fn time(&self, v: V<'a>, style: &str) -> Option<&'a str> {
+        let V::Str(t) = v else { return v.nullish().then_some("") };
         if t.is_empty() {
-            return Some(String::new());
+            return Some("");
         }
         let at = if t.len() == 10 {
             t.parse::<jiff::civil::Date>().ok()?.to_zoned(jiff::tz::TimeZone::UTC).ok()?.timestamp()
         } else {
             t.parse::<jiff::Timestamp>().ok()?
         };
-        let at = at.to_zoned(self.zone.clone());
+        let at = self.zone.to_datetime(at);
         let (table, hours) = self.page.times.get(style)?;
         let mut time = String::new();
         for c in hours.get(at.hour() as usize)?.chars() {
             match c {
-                '\u{1}' => time += &format!("{:02}", at.minute()),
-                '\u{2}' => time += &format!("{:02}", at.second()),
+                '\u{1}' => write!(time, "{:02}", at.minute()).ok()?,
+                '\u{2}' => write!(time, "{:02}", at.second()).ok()?,
                 c => time.push(c),
             }
         }
-        days(table, at.date(), &time)
+        days(table, at.date(), &time, self.arena)
     }
 }
 /// A day by its month's pattern; None for a year the build did not check.
-fn days(table: &[String], day: jiff::civil::Date, time: &str) -> Option<String> {
-    let mut out = String::new();
+fn days<'a>(table: &[String], day: jiff::civil::Date, time: &str, arena: &'a Bump) -> Option<&'a str> {
+    let mut out = Text::new_in(arena);
     for c in table.get(day.month() as usize - 1).filter(|_| day.year() >= 1600)?.chars() {
         match c {
-            '\u{1}' => out += &day.day().to_string(),
-            '\u{2}' => out += &format!("{:02}", day.day()),
-            '\u{3}' => out += &day.year().to_string(),
-            '\u{4}' => out += &format!("{:02}", day.year() % 100),
-            '\u{5}' => out += table.get(12 + day.weekday().to_sunday_zero_offset() as usize)?,
-            '\u{6}' => out += time,
+            '\u{1}' => write!(out, "{}", day.day()).ok()?,
+            '\u{2}' => write!(out, "{:02}", day.day()).ok()?,
+            '\u{3}' => write!(out, "{}", day.year()).ok()?,
+            '\u{4}' => write!(out, "{:02}", day.year() % 100).ok()?,
+            '\u{5}' => out.push_str(table.get(12 + day.weekday().to_sunday_zero_offset() as usize)?),
+            '\u{6}' => out.push_str(time),
             c => out.push(c),
         }
     }
-    Some(out)
+    Some(out.into_bump_str())
 }
 /// A number in one of the build's formats, as `Intl` writes it (`written` in `server-formats.ts`): its shortest digits,
 /// rounded half away from zero.
@@ -1041,8 +1336,8 @@ fn grouped(f: &Format, n: f64) -> Option<String> {
     }
     Some(out + after)
 }
-fn range(len: usize, from: &V, to: &V) -> (usize, usize) {
-    let at = |v: &V, none: usize| {
+fn range(len: usize, from: V, to: V) -> (usize, usize) {
+    let at = |v: V, none: usize| {
         if matches!(v, V::Undef) {
             none
         } else {
@@ -1053,29 +1348,29 @@ fn range(len: usize, from: &V, to: &V) -> (usize, usize) {
     let from = at(from, 0);
     (from, at(to, len).max(from))
 }
-fn bin<'a>(op: Op, a: V<'a>, b: V<'a>) -> V<'a> {
+fn bin<'a>(op: Op, a: V<'a>, b: V<'a>, arena: &'a Bump) -> V<'a> {
     let strings = |f: fn(std::cmp::Ordering) -> bool, n: fn(&f64, &f64) -> bool| {
-        V::Bool(match (&a, &b) {
+        V::Bool(match (a, b) {
             (V::Str(x), V::Str(y)) => f(x.encode_utf16().cmp(y.encode_utf16())),
             _ => n(&a.num(), &b.num()),
         })
     };
     match op {
-        Op::Same => V::Bool(same(&a, &b)),
-        Op::NotSame => V::Bool(!same(&a, &b)),
-        Op::Eq => V::Bool(equal(&a, &b)),
-        Op::NotEq => V::Bool(!equal(&a, &b)),
+        Op::Same => V::Bool(same(a, b)),
+        Op::NotSame => V::Bool(!same(a, b)),
+        Op::Eq => V::Bool(equal(a, b)),
+        Op::NotEq => V::Bool(!equal(a, b)),
         Op::Lt => strings(|o| o.is_lt(), f64::lt),
         Op::Le => strings(|o| o.is_le(), f64::le),
         Op::Gt => strings(|o| o.is_gt(), f64::gt),
         Op::Ge => strings(|o| o.is_ge(), f64::ge),
         Op::Add => {
-            if let (V::Num(_) | V::Bool(_) | V::Null | V::Undef, V::Num(_) | V::Bool(_) | V::Null | V::Undef) = (&a, &b) {
+            if let (V::Num(_) | V::Bool(_) | V::Null | V::Undef, V::Num(_) | V::Bool(_) | V::Null | V::Undef) = (a, b) {
                 V::Num(a.num() + b.num())
             } else {
-                let mut t = a.text().into_owned();
-                t.push_str(&b.text());
-                V::Str(t.into())
+                let mut t = Text::from_str_in(a.text(arena), arena);
+                t.push_str(b.text(arena));
+                V::Str(t.into_bump_str())
             }
         }
         Op::Sub => V::Num(a.num() - b.num()),
@@ -1084,12 +1379,20 @@ fn bin<'a>(op: Op, a: V<'a>, b: V<'a>) -> V<'a> {
         Op::Rem => V::Num(a.num() % b.num()),
     }
 }
-fn encode(t: &str) -> String {
-    let mut out = String::with_capacity(t.len());
-    for b in t.bytes() {
-        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { out.push(b as char) } else { out.push_str(&format!("%{b:02X}")) }
+fn encode<'a>(t: &'a str, arena: &'a Bump) -> &'a str {
+    let kept = |b: u8| b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b);
+    if t.bytes().all(kept) {
+        return t;
     }
-    out
+    let mut out = Text::with_capacity_in(t.len() + 8, arena);
+    for b in t.bytes() {
+        if kept(b) {
+            out.push(b as char)
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out.into_bump_str()
 }
 
 // ---- writing -----------------------------------------------------------------------------------
@@ -1115,6 +1418,10 @@ fn allowed(name: &str, url: &str) -> bool {
     if name.ends_with("srcset") {
         return url.split(',').all(|c| allowed("src", c.split_whitespace().next().unwrap_or("")));
     }
+    // a path, a query, a fragment
+    if url.starts_with(['/', '?', '#']) {
+        return true;
+    }
     let url: String = url.trim_start_matches(|c: char| c <= ' ').chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
     match url.split_once(':') {
         Some((s, _))
@@ -1127,6 +1434,67 @@ fn allowed(name: &str, url: &str) -> bool {
 }
 
 impl<'a> Run<'a> {
+    /// A list's rows, those made before as they were.
+    fn rows(&self, reads: &Reads, l: &[V<'a>], s: &Scope<'_, 'a>, row: impl Fn(usize, &mut String), out: &mut String) {
+        let mut key = Vec::with_capacity(512);
+        key.extend_from_slice(&(reads.list as u32).to_le_bytes());
+        for n in &reads.names {
+            told(self.name(*n, s).unwrap_or(V::Undef), &mut key);
+        }
+        for r in &reads.resources {
+            told(self.name(0, s).and_then(|v| v.get(r)).unwrap_or(V::Undef), &mut key);
+        }
+        let around = {
+            let kept = &mut *self.page.kept.lock().unwrap();
+            match kept.around.get(&key[..]) {
+                Some(n) => *n,
+                None => {
+                    kept.room(key.len() + 64);
+                    kept.next += 1;
+                    kept.around.insert(key[..].into(), kept.next);
+                    kept.next
+                }
+            }
+        };
+        let keys: Vec<Box<[u8]>> = l
+            .iter()
+            .enumerate()
+            .map(|(i, x)| {
+                key.clear();
+                key.extend_from_slice(&around.to_le_bytes());
+                if reads.index {
+                    key.extend_from_slice(&(i as u64).to_le_bytes());
+                }
+                told(*x, &mut key);
+                key[..].into()
+            })
+            .collect();
+        let had: Vec<Option<Arc<str>>> = {
+            let kept = self.page.kept.lock().unwrap();
+            keys.iter().map(|k| kept.rows.get(k).cloned()).collect()
+        };
+        let mut made: Vec<(Box<[u8]>, Arc<str>)> = Vec::new();
+        self.in_row.set(true);
+        for (i, (key, had)) in keys.into_iter().zip(had).enumerate() {
+            match had {
+                Some(t) => out.push_str(&t),
+                None => {
+                    let from = out.len();
+                    row(i, out);
+                    made.push((key, Arc::from(&out[from..])));
+                }
+            }
+        }
+        self.in_row.set(false);
+        if made.is_empty() {
+            return;
+        }
+        let kept = &mut *self.page.kept.lock().unwrap();
+        for (key, t) in made {
+            kept.room(key.len() + t.len() + 64);
+            kept.rows.insert(key, t);
+        }
+    }
     fn write(&self, all: &'a [Node], s: &Scope<'_, 'a>, out: &mut String) {
         for n in all {
             match n {
@@ -1134,7 +1502,7 @@ impl<'a> Run<'a> {
                 Node::Text(e, fixed) => match self.eval(e, s) {
                     Ok(v) => {
                         if !v.nullish() {
-                            escape(&v.text(), out)
+                            escape(v.text(self.arena), out)
                         }
                     }
                     Err(_) => out.push_str(fixed),
@@ -1157,38 +1525,38 @@ impl<'a> Run<'a> {
                         out.push_str("=\"\"");
                     }
                     Ok(v) => {
-                        let t = v.text();
-                        if !*url || allowed(name, &t) {
+                        let t = v.text(self.arena);
+                        if !*url || allowed(name, t) {
                             out.push(' ');
                             out.push_str(name);
                             out.push_str("=\"");
-                            escape(&t, out);
+                            escape(t, out);
                             out.push('"');
                         }
                     }
                 },
                 Node::Class(fixed, more) => {
-                    let mut all: Vec<Cow<str>> = fixed.split_whitespace().map(Cow::Borrowed).collect();
+                    let mut all = Many::with_capacity_in(8, self.arena);
+                    all.extend(fixed.split_ascii_whitespace());
                     for (name, e) in more {
                         let Ok(v) = self.eval(e, s) else { continue };
                         let (name, on) = match name {
-                            Some(n) => (Cow::Borrowed(n.as_str()), v.truthy()),
-                            None => {
-                                let Some(p) = v.items() else { continue };
-                                if p.len() < 2 || !p[0].truthy() {
-                                    continue;
-                                }
-                                (p[0].text(), p[1].truthy())
-                            }
+                            Some(n) => (n.as_str(), v.truthy()),
+                            None => match v.items() {
+                                Some([n, on, ..]) if n.truthy() => (n.text(self.arena), on.truthy()),
+                                _ => continue,
+                            },
                         };
                         all.retain(|x| *x != name);
                         if on {
                             all.push(name);
                         }
                     }
+                    for (i, name) in all.iter().enumerate() {
+                        out.push_str(if i == 0 { " class=\"" } else { " " });
+                        escape(name, out);
+                    }
                     if !all.is_empty() {
-                        out.push_str(" class=\"");
-                        escape(&all.join(" "), out);
                         out.push('"');
                     }
                 }
@@ -1199,7 +1567,7 @@ impl<'a> Run<'a> {
                         if v.nullish() || matches!(v, V::Bool(false)) {
                             continue;
                         }
-                        let v = v.text();
+                        let v = v.text(self.arena);
                         // a value is one declaration's, and loads nothing
                         let low = v.to_ascii_lowercase();
                         if v.contains([';', '\\', '{', '}']) || low.contains("url(") || low.contains("image(") || low.contains("image-set(")
@@ -1222,27 +1590,26 @@ impl<'a> Run<'a> {
                         self.write(if v.truthy() { a } else { b }, s, out)
                     }
                 }
-                Node::For(e, item, index, body) => {
-                    let Ok(v) = self.eval(e, s) else { continue };
-                    let mut row = |i: usize, value: V<'a>| {
-                        let s = Scope { name: *item, value, up: Some(s) };
+                Node::For(e, item, index, body, reads) => {
+                    let Ok(V::List(l)) = self.eval(e, s) else { continue };
+                    let row = |i: usize, out: &mut String| {
+                        let s = Scope { name: *item, value: l[i], up: Some(s) };
                         match index {
                             Some(n) => self.write(body, &Scope { name: *n, value: V::Num(i as f64), up: Some(&s) }, out),
                             None => self.write(body, &s, out),
                         }
                     };
-                    match v {
-                        V::Json(Json::Array(l)) => l.iter().enumerate().for_each(|(i, x)| row(i, from(x))),
-                        V::List(l) => l.iter().enumerate().for_each(|(i, x)| row(i, x.clone())),
-                        _ => {}
+                    match reads {
+                        Some(reads) if !self.in_row.get() => self.rows(reads, l, s, row, out),
+                        _ => (0..l.len()).for_each(|i| row(i, out)),
                     }
                 }
                 Node::Choice(e, cases) => {
                     let Ok(v) = self.eval(e, s) else { continue };
-                    let Some(v) = v.items() else { continue };
-                    if let Some((item, body)) = cases.get(v[0].num() as usize) {
-                        let own = Scope { name: *item, value: v[1].clone(), up: Some(s) };
-                        self.write(body, &Scope { name: 3, value: v[1].clone(), up: Some(&own) }, out)
+                    let Some([which, value, ..]) = v.items() else { continue };
+                    if let Some((item, body)) = cases.get(which.num() as usize) {
+                        let own = Scope { name: *item, value: *value, up: Some(s) };
+                        self.write(body, &Scope { name: 3, value: *value, up: Some(&own) }, out)
                     }
                 }
                 Node::State(name, e, body) => match self.eval(e, s) {
@@ -1265,7 +1632,7 @@ impl<'a> Run<'a> {
                 }
                 Node::Slot(id) => {
                     if let Some(t) = (self.slot)(*id) {
-                        out.push_str(&String::from_utf8_lossy(t))
+                        out.push_str(t)
                     }
                 }
             }
@@ -1274,53 +1641,78 @@ impl<'a> Run<'a> {
 }
 
 /// The parameters of the page's address, as `$url` has them.
-fn url_of(params: &HashMap<String, Param>) -> V<'_> {
-    V::Object(Rc::new(
-        params
-            .iter()
-            .map(|(k, v)| {
-                let v = match v {
-                    Param::One(s) => V::Str(s.as_str().into()),
-                    Param::List(l) => V::List(Rc::new(l.iter().map(|s| V::Str(s.as_str().into())).collect())),
-                };
-                (k.as_str(), v)
-            })
-            .collect(),
-    ))
+fn url_of<'a>(params: &'a HashMap<String, Param>, arena: &'a Bump) -> V<'a> {
+    let value = |v: &'a Param| match v {
+        Param::One(s) => V::Str(s),
+        Param::List(l) => items(arena.alloc_slice_fill_iter(l.iter().map(|s| V::Str(s))), arena),
+    };
+    Object::value(arena.alloc_slice_fill_iter(params.iter().map(|(k, v)| (k.as_str(), value(v)))), arena)
 }
 
+thread_local! {
+    /// a thread's arena, emptied and kept
+    static ARENA: Cell<Option<Bump>> = const { Cell::new(None) };
+}
+/// The largest arena a thread keeps.
+const ARENA_MAX: usize = 1 << 20;
+
 impl Template {
-    /// The page: `data` the parsed answers by resource, `slot` a placeholder's content by its id (`<` escaped), `results` the
-    /// parsed content of those of [`results`](Self::results).
-    pub fn render<'a>(
+    /// The page: `data` the API's answers by resource, `slot` a placeholder's content by its id (`<` escaped).
+    pub fn render<'d>(
+        &self,
+        data: &HashMap<&str, &str>,
+        slot: &dyn Fn(u32) -> Option<&'d str>,
+        params: &HashMap<String, Param>,
+        zone: &jiff::tz::TimeZone,
+    ) -> String {
+        let mut arena = ARENA.take().unwrap_or_default();
+        let out = self.render_in(&arena, data, &|id| slot(id), params, zone);
+        arena.reset();
+        if arena.allocated_bytes() <= ARENA_MAX {
+            ARENA.set(Some(arena));
+        }
+        out
+    }
+    fn render_in<'a>(
         &'a self,
-        data: &'a HashMap<&str, Json>,
-        slot: &'a dyn Fn(u32) -> Option<&'a [u8]>,
-        results: &'a HashMap<u32, Json>,
+        arena: &'a Bump,
+        data: &HashMap<&str, &'a str>,
+        slot: &'a dyn Fn(u32) -> Option<&'a str>,
         params: &'a HashMap<String, Param>,
         zone: &'a jiff::tz::TimeZone,
     ) -> String {
-        let mut r: Vec<(&str, V)> = Vec::new();
+        let (mut r, mut meta) = (Many::new_in(arena), Many::new_in(arena));
+        let known = Object::value(arena.alloc([("loading", V::Bool(false)), ("error", V::Null), ("loadedAt", V::Bool(true))]), arena);
         for x in &self.resources {
             // a resource without an answer is not known here
-            let Some(mut v) = data.get(x.name.as_str()) else { continue };
-            for k in x.select.iter().flat_map(|s| s.split('.')) {
-                v = &v[k];
-            }
-            r.push((&x.name, if v.is_null() && x.list { V::List(Rc::new(Vec::new())) } else { from(v) }));
+            let Some(v) = data.get(x.name.as_str()).and_then(|t| parse(t, arena)) else { continue };
+            let v = x.select.iter().flat_map(|s| s.split('.')).fold(v, |v, k| v.get(k).unwrap_or(V::Null));
+            r.push((&*x.name, if v.nullish() { if x.list { items(&[], arena) } else { V::Null } } else { v }));
+            meta.push((&*x.name, known));
         }
-        let meta = r
-            .iter()
-            .map(|(n, _)| (*n, V::Object(Rc::new(vec![("loading", V::Bool(false)), ("error", V::Null), ("loadedAt", V::Bool(true))]))))
-            .collect();
+        let results = Many::from_iter_in(self.results().iter().filter_map(|id| result(parse(slot(*id)?, arena)?).map(|v| (*id, v))), arena);
         debug_assert!(self.names.0[0] == "$r");
-        let s = Scope { name: 0, value: V::Object(Rc::new(r)), up: None };
-        let s = Scope { name: 1, value: V::Object(Rc::new(meta)), up: Some(&s) };
-        let s = Scope { name: 2, value: url_of(params), up: Some(&s) };
-        let mut out = String::with_capacity(16 * 1024);
-        Run { page: self, zone, slot, results, depth: Cell::new(0) }.write(&self.body, &s, &mut out);
+        let s = Scope { name: 0, value: Object::value(r.into_bump_slice(), arena), up: None };
+        let s = Scope { name: 1, value: Object::value(meta.into_bump_slice(), arena), up: Some(&s) };
+        let s = Scope { name: 2, value: url_of(params, arena), up: Some(&s) };
+        let mut out = String::with_capacity(16 * 1024 + 3 * data.values().map(|t| t.len()).sum::<usize>());
+        Run {
+            page: self,
+            arena,
+            zone,
+            slot,
+            results: results.into_bump_slice(),
+            depth: Cell::new(0),
+            in_row: Cell::new(false),
+            last: Cell::new(None),
+        }
+        .write(&self.body, &s, &mut out);
         out
     }
+}
+/// What a helper gave, out of its placeholder's `{ k, v }`.
+fn result(v: V) -> Option<V> {
+    if let V::Object(o) = v { o.get("v") } else { None }
 }
 
 #[cfg(test)]
@@ -1329,8 +1721,7 @@ mod tests {
 
     fn written(html: Json, data: Json, name: &str) -> String {
         let t = Template::read(&html).unwrap();
-        let data = HashMap::from([(name, data)]);
-        t.render(&data, &|_| None, &HashMap::new(), &HashMap::new(), &jiff::tz::TimeZone::UTC)
+        t.render(&HashMap::from([(name, &*data.to_string())]), &|_| None, &HashMap::new(), &jiff::tz::TimeZone::UTC)
     }
 
     /// Every number and time as `Intl` writes it, by the build's tables (test/vite/server-html.test.ts makes the file).
@@ -1351,12 +1742,77 @@ mod tests {
             let html = serde_json::json!({ "resources": { "v": {} }, "times": { "t": x[0] }, "helpers": [], "body": [["t", ["f", "time", [".", ["$", "$r"], "v"], ["#", "t"]], "?"]] });
             let t = Template::read(&html).unwrap();
             for v in x[1].as_array().unwrap() {
-                let data = HashMap::from([("v", v[0].clone())]);
-                assert_eq!(t.render(&data, &|_| None, &HashMap::new(), &HashMap::new(), &zone), v[1].as_str().unwrap(), "{}", v[0]);
+                let data = v[0].to_string();
+                assert_eq!(
+                    t.render(&HashMap::from([("v", &*data)]), &|_| None, &HashMap::new(), &zone),
+                    v[1].as_str().unwrap(),
+                    "{}",
+                    v[0]
+                );
                 n += 1;
             }
         }
         assert!(n > 700, "{n}");
+    }
+
+    /// Rows made before are written as they would be made now, whatever changes around them.
+    #[test]
+    fn kept_rows_are_the_rows_made_anew() {
+        let (r, item) = (|n: &str| json!([".", ["$", "$r"], n]), |k: &str| json!([".", ["$", "it"], k]));
+        let shown = |x: Json| json!(["t", x, "?"]);
+        let row = |more: Json| {
+            json!([
+                shown(item("a")),
+                " ",
+                ["c", "x", [["on", ["===", item("b"), [".", ["$", "$s"], "open"]]]]],
+                " ",
+                ["if", item("b"), [shown(item("b"))], ["-"]],
+                more,
+                ";"
+            ])
+        };
+        let list = |list: Json, more: Json| json!(["for", list, "it", "i", row(more)]);
+        let html = json!({ "resources": { "xs": { "list": true }, "ys": {}, "open": {} }, "helpers": [["=>", ["t"], ["+", ["$", "t"], ["#", "!"]]]], "body": [["state", "$s", ["{}", "open", r("open")], [
+            list(r("xs"), json!("")), "|",
+            list(r("xs"), shown(json!(["$", "i"]))), "|",
+            list(r("xs"), shown(json!(["===", ["$", "it"], ["[", r("xs"), ["#", 1]]]))), "|",
+            list(r("xs"), shown(json!(["()", "join", r("ys"), ["#", ","]]))), "|",
+            list(json!(["()", "filter", r("ys"), ["=>", ["y"], [".", ["$", "y"], "a"]]]), shown(json!(["call", ["h", 0], item("a")]))),
+        ]]] });
+        use serde_json::json;
+        let mut seed = 7u32;
+        let mut any = |n: u32| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 16) % n
+        };
+        let kept = Template::read(&html).unwrap();
+        for _ in 0..400 {
+            let mut some = || {
+                (0..any(4))
+                    .map(|_| json!({ "a": (["1", "<", ""][any(3) as usize]), "b": ([json!(1), json!("1"), json!(null)][any(3) as usize]) }))
+                    .collect::<Vec<_>>()
+            };
+            let (xs, ys) = (json!(some()).to_string(), json!(some()).to_string());
+            let open = ["1", "\"1\"", "null"][any(3) as usize];
+            let data = HashMap::from([("xs", &*xs), ("ys", &*ys), ("open", open)]);
+            let make = |t: &Template| t.render(&data, &|_| None, &HashMap::new(), &jiff::tz::TimeZone::UTC);
+            assert_eq!(make(&kept), make(&Template::read(&html).unwrap()), "{data:?}");
+        }
+        assert_eq!(kept.names.3, 5);
+        assert!(!kept.kept.lock().unwrap().rows.is_empty());
+    }
+
+    /// The last of a name given twice counts, in a small object and in a large one; a number's name comes first.
+    #[test]
+    fn objects_are_javascripts() {
+        let html = serde_json::json!({ "resources": { "o": {} }, "helpers": [], "body": [
+            ["t", [".", [".", ["$", "$r"], "o"], "a"], "?"], " ", ["t", ["f", "Object.keys", [".", ["$", "$r"], "o"]], "?"],
+        ] });
+        let t = Template::read(&html).unwrap();
+        let write = |o: &str| t.render(&HashMap::from([("o", o)]), &|_| None, &HashMap::new(), &jiff::tz::TimeZone::UTC);
+        assert_eq!(write(r#"{"b":0,"a":1,"10":0,"a":2,"9":0}"#), "2 9,10,b,a");
+        let many: String = (0..30).map(|i| format!("\"k{i}\":{i},")).collect();
+        assert!(write(&format!("{{\"a\":1,{many}\"a\":2}}")).starts_with("2 "));
     }
 
     /// sinter-markdown's documents (tests/fixtures/markdown) as HTML, through its template for servers. `UPDATE=1` writes them

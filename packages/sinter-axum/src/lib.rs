@@ -1020,19 +1020,20 @@ async fn render_html(
         return res.body(Body::from(f.body.clone())).unwrap();
     }
     let page = &e.pages[i];
-    let answers: HashMap<&str, serde_json::Value> = page
+    // (JSON is UTF-8: anything else is no data, and the browser's)
+    let texts: Vec<Option<&str>> = data.iter().map(|d| std::str::from_utf8(d.as_deref()?).ok()).collect();
+    let answers: HashMap<&str, &str> = page
         .slots
         .iter()
-        .zip(&data)
+        .zip(&texts)
         .filter_map(|(s, d)| match (s, d) {
-            (manifest::Slot::Data(k), Some(d)) => Some((page.placeholders[*k].resource.as_str(), serde_json::from_slice(d).ok()?)),
+            (manifest::Slot::Data(k), Some(d)) => Some((page.placeholders[*k].resource.as_str(), *d)),
             _ => None,
         })
         .collect();
-    let slot = |id: u32| page.ids.iter().position(|x| *x == id).and_then(|k| data[k].as_deref());
+    let slot = |id: u32| page.ids.iter().position(|x| *x == id).and_then(|k| texts[k]);
     let template = page.html.as_ref().expect("a template");
-    let results = template.results().iter().filter_map(|id| Some((*id, serde_json::from_slice(slot(*id)?).ok()?))).collect();
-    let html = template.render(&answers, &slot, &results, params, &e.time_zone);
+    let html = template.render(&answers, &slot, params, &e.time_zone);
     let body: Bytes = if gz { gzip::whole(html.as_bytes()) } else { html.into() };
     let f = Finished { data, body: body.clone() };
     let size = f.size() + key.len();

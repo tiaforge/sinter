@@ -1362,6 +1362,7 @@ name = "sinter-axum"
 version = "0.26.1"
 dependencies = [
  "axum",
+ "bumpalo",
  "bytes",
  "crc32fast",
  "flate2",

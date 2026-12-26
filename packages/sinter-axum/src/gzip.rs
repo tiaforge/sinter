@@ -58,6 +58,19 @@ const POOL_MAX: usize = 16;
 /// (6) and leaves the CPU for more pages; the fixed parts, deflated once, keep the best level.
 const DATA_LEVEL: u32 = 2;
 
+fn compressor() -> Compress {
+    POOL.with(|p| p.borrow_mut().pop()).unwrap_or_else(|| Compress::new(Compression::new(DATA_LEVEL), false))
+}
+fn keep(mut c: Compress) {
+    c.reset();
+    POOL.with(|p| {
+        let mut p = p.borrow_mut();
+        if p.len() < POOL_MAX {
+            p.push(c);
+        }
+    });
+}
+
 /// One response's deflate after its first chunk ([`Page::first`]).
 pub(crate) struct Writer {
     c: Option<Compress>,
@@ -70,7 +83,7 @@ pub(crate) struct Writer {
 
 impl Writer {
     pub fn new(page: &Page) -> Self {
-        let c = POOL.with(|p| p.borrow_mut().pop()).unwrap_or_else(|| Compress::new(Compression::new(DATA_LEVEL), false));
+        let c = compressor();
         let mut crc = crc32fast::Hasher::new();
         crc.update(&page.parts[0].raw);
         Writer { c: Some(c), out: Vec::new(), crc, len: page.parts[0].raw.len() as u32, dirty: false }
@@ -108,13 +121,7 @@ impl Writer {
         deflate(&mut c, &[], &mut self.out, FlushCompress::Finish);
         self.out.extend_from_slice(&self.crc.clone().finalize().to_le_bytes());
         self.out.extend_from_slice(&self.len.to_le_bytes());
-        c.reset();
-        POOL.with(|p| {
-            let mut p = p.borrow_mut();
-            if p.len() < POOL_MAX {
-                p.push(c);
-            }
-        });
+        keep(c);
         std::mem::take(&mut self.out).into()
     }
 
@@ -145,12 +152,17 @@ fn deflate(c: &mut Compress, input: &[u8], out: &mut Vec<u8>, flush: FlushCompre
     }
 }
 
-/// A whole page, compressed for one response (or as long as it is kept).
+/// A whole page, at the level of a response's own data.
 #[cfg(feature = "html")]
 pub(crate) fn whole(html: &[u8]) -> Bytes {
-    use std::io::Write;
-    let mut w = flate2::write::GzEncoder::new(Vec::with_capacity(html.len() / 8), Compression::new(6));
-    w.write_all(html).and_then(|()| w.finish()).expect("writing to memory").into()
+    let mut c = compressor();
+    let mut out = Vec::with_capacity(html.len() / 6 + 64);
+    out.extend_from_slice(&HEADER);
+    deflate(&mut c, html, &mut out, FlushCompress::Finish);
+    out.extend_from_slice(&crc32fast::hash(html).to_le_bytes());
+    out.extend_from_slice(&(html.len() as u32).to_le_bytes());
+    keep(c);
+    out.into()
 }
 
 /// Whether `Accept-Encoding` accepts gzip: `gzip` (or `x-gzip`), else `*`, with a weight above zero.

@@ -208,6 +208,8 @@ these pages like the rest. Things to know:
 - **Finished pages are kept** (16 MB at most) and sent again while the API's answers are byte for byte the same.
   The API is still asked for every page, so nothing goes stale. A page whose data changed, or differs per visitor, is
   filled again.
+  Of a page that is filled again, a list's rows whose data is the same are taken from the last time (4 MB at most per page):
+  when one item of a hundred changed, one row is made.
 - A path without embedded data, or whose page always needs a session (`data-sn-signed-in`), is a build error. The list needs
   `firstPaint`, and does not work with `incremental` yet.
 

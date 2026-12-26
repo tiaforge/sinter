@@ -25,12 +25,13 @@ compute = ["jobs", "tokio/process", "tokio/io-util", "tokio/sync", "tokio/rt"]
 # opt-in: `md.parse` of sinter-markdown among those helpers runs in this process, in Rust, without a worker
 markdown = ["jobs", "dep:pulldown-cmark"]
 # opt-in, experimental: finished HTML for the pages a build lists in `sinter({ embed: { html } })`
-html = ["markdown", "dep:jiff", "dep:ryu-js", "serde_json/preserve_order"]
+html = ["markdown", "dep:bumpalo", "dep:jiff", "dep:ryu-js"]
 # internal: `compute` or `markdown`
 jobs = []
 
 [dependencies]
 axum = { version = "0.8", default-features = false }
+bumpalo = { version = "3", features = ["collections"], optional = true }
 bytes = "1"
 crc32fast = "1"
 # `Embed::gzip`: zlib-rs, a zlib in Rust (no C compiler or CMake to build)
@@ -51,6 +52,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls"], o
 sinter-axum-macros = { version = "0.26.1", path = "macros", optional = true }
 
 [dev-dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 tower-http = { version = "0.7", features = ["fs", "compression-gzip"] }
