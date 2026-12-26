@@ -175,7 +175,7 @@ test('data the page only shows stays out of it, and is loaded when a change need
   // back online: a reload
   const other = structuredClone(data) as { venues: Array<{ name: string }> };
   other.venues[0]!.name = 'Hall 9';
-  const again = await drawn(page, 'mounted', (w) => w.dispatchEvent(new w.Event('online')), other);
+  const again = await drawn(page, 'mounted', (w) => w.dispatchEvent(new (w as Window & typeof globalThis).Event('online')), other);
   expect(again).toEqual({ shown: mounted.shown.replace(/Hall 1/g, 'Hall 9'), gone: 0, asked: ['shows', 'venues'] });
 });
 
