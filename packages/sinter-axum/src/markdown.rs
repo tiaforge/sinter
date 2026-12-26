@@ -194,6 +194,10 @@ impl<'s> Builder<'s> {
         }
     }
 
+    fn in_cell(&self) -> bool {
+        self.stack.iter().any(|f| matches!(f, Frame::Inline { kind: InlineKind::Cell, .. }))
+    }
+
     fn in_link(&self) -> bool {
         self.stack.iter().any(|f| matches!(f, Frame::Inline { kind: InlineKind::Link { .. }, .. }))
     }
@@ -371,6 +375,12 @@ impl<'s> Builder<'s> {
             }
         }
     }
+}
+
+/// `<br>`, `<br/>` or `<br />`
+fn is_br(html: &str) -> bool {
+    let name = html.strip_prefix('<').and_then(|t| t.strip_suffix('>')).map(|t| t.strip_suffix('/').unwrap_or(t));
+    name.is_some_and(|n| n.trim_end_matches(is_js_space).eq_ignore_ascii_case("br"))
 }
 
 fn heading_depth(level: HeadingLevel) -> u8 {
@@ -670,6 +680,10 @@ fn tree(source: &str) -> Value {
                     s.push_str(&t);
                 }
             }
+            // an image's alt has none
+            Event::InlineHtml(_) if b.alt().is_some() => {}
+            // (a cell is one line of Markdown and has no other way to write a line break)
+            Event::InlineHtml(t) if is_br(&t) && b.in_cell() => b.inline_node(json!({ "type": "break" })),
             Event::InlineHtml(t) => b.inline_text(&t),
             Event::SoftBreak => b.inline_text("\n"),
             Event::HardBreak => {

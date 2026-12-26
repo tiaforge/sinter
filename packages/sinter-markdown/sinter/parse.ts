@@ -132,7 +132,7 @@ function blocks(tokens: readonly Token[], cx: Context): Block[] {
       case 'tr_open': table!.children.push((row = { type: 'tableRow', children: [] })); break;
       case 'th_open': case 'td_open': {
         if (t.type === 'th_open') { const style = t.attrGet('style'); table!.align.push(style ? (/text-align:(\w+)/.exec(style)![1] as Table['align'][number]) : null); }
-        row!.children.push({ type: 'tableCell', children: inlines(tokens[i + 1]!.children ?? [], cx) });
+        row!.children.push({ type: 'tableCell', children: inlines(tokens[i + 1]!.children ?? [], cx, 0, true) });
         i += 2;
         break;
       }
@@ -186,6 +186,8 @@ function summaryOf(source: string, cx: Context): Inline[] {
 const ELEMENTS = ['kbd', 'sub', 'sup', 'mark'] as const;
 type Element = (typeof ELEMENTS)[number];
 const OPEN = /^<(kbd|sub|sup|mark)(?:\s[^<>]*)?>$/i;
+/** a line break in a table cell, which is one line of markdown and has no other way to say it */
+const BREAK = /^<br\s*\/?>$/i;
 const CLOSE = /^<\/(kbd|sub|sup|mark)\s*>$/i;
 
 /** what a text-like token adds to its text run: a text, an entity, a soft break; null for any other */
@@ -193,11 +195,11 @@ const textOf = (t: Token): string | null => (t.type === 'text' || t.type === 'te
 
 /**
  * Phrasing content from an `inline` token's tokens, `skip` characters of its leading text left out (a task
- * item's marker). Adjacent text is one node, and empty text none: one text node per run in the page. Each
+ * item's marker), and a `<br>` a break when they are a table `cell`'s. Adjacent text is one node, and empty text none: one text node per run in the page. Each
  * element (emphasis, a link) holds frames: under html: 'allow' an opening tag starts one that its closing
  * tag ends, and one left open is shown as written.
  */
-function inlines(tokens: readonly Token[], cx: Context, skip = 0): Inline[] {
+function inlines(tokens: readonly Token[], cx: Context, skip = 0, cell = false): Inline[] {
   type Frame = { tag: Element | null; raw: string; out: Inline[] };
   const out: Inline[] = [], stack: Frame[][] = [[{ tag: null, raw: '', out }]];
   let frames = stack[0]!, cur = out;
@@ -234,6 +236,7 @@ function inlines(tokens: readonly Token[], cx: Context, skip = 0): Inline[] {
       }
       case 'html_inline': {
         const value = t.content;
+        if (cell && BREAK.test(value)) { cur.push({ type: 'break' }); break; }
         if (cx.o.html === 'drop') break;
         if (cx.o.html === 'allow') {
           const o = OPEN.exec(value);
