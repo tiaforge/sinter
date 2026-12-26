@@ -140,15 +140,16 @@ const hasWeight = (prop: string, weight: number) => {
 /**
  * The URL of a face's Latin file in a stylesheet (Google Fonts' or the app's own, e.g. Fontsource):
  * the `@font-face` with that family, a weight that is or spans the face's, and its style, that the
- * stylesheet marks `/* latin *\/` (Google's subsets), else the one whose `unicode-range` covers the
- * Latin letters, else the only one. Its woff2 source when it has several. Null when the stylesheet has none.
+ * stylesheet marks `/* latin *\/` (Google's subsets), else the last one whose `unicode-range` covers the
+ * Latin letters (browsers take the last of several, and Fontsource 6's math and symbols files have them too),
+ * else the only one. Its woff2 source when it has several. Null when the stylesheet has none.
  */
 export function fontFaceUrl(css: string, face: FontFaceRef): string | null {
   const blocks = [...css.matchAll(/(?:\/\*\s*([\w-]+)\s*\*\/\s*)?@font-face\s*\{([^}]*)\}/g)].map((m) => ({ subset: m[1] ?? '', body: m[2]! }));
   const prop = (body: string, name: string) => new RegExp(`(?:^|[;{\\s])${name}\\s*:\\s*([^;]+)`, 'i').exec(body)?.[1]?.trim() ?? '';
   const matching = blocks.filter((b) => unquote(prop(b.body, 'font-family')).toLowerCase() == face.family.toLowerCase()
     && hasWeight(prop(b.body, 'font-weight'), face.weight) && (prop(b.body, 'font-style') || 'normal') == face.style);
-  const pick = matching.find((b) => b.subset == 'latin') ?? matching.find((b) => coversLatin(prop(b.body, 'unicode-range'))) ?? (matching.length == 1 ? matching[0] : undefined);
+  const pick = matching.find((b) => b.subset == 'latin') ?? matching.findLast((b) => coversLatin(prop(b.body, 'unicode-range'))) ?? (matching.length == 1 ? matching[0] : undefined);
   if (!pick) return null;
   const urls = [...pick.body.matchAll(/url\(\s*['"]?([^'")\s]+)['"]?\s*\)\s*(?:format\(\s*['"]?([\w-]+))?/g)].map((m) => ({ url: m[1]!, format: m[2] ?? '' }))
     .filter((u) => !u.url.startsWith('data:'));
