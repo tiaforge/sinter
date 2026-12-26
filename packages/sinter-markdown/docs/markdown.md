@@ -111,7 +111,7 @@ what reads the tree (a table of contents) agrees with what is shown:
 | --- | --- | --- |
 | `headings` | `'keep'` (default), `'strong'` | `'strong'`: every heading becomes a paragraph of strong text |
 | `images` | `'keep'` (default), `'link'` | `'link'`: every image becomes a link to it, with the alt text as its text |
-| `html` | `'text'` (default), `'drop'`, `'allow'` | raw HTML is never markup. `'text'` shows it as written, `'drop'` removes it, `'allow'` keeps `<kbd>`, `<sub>`, `<sup>`, `<mark>` and `<details>` with `<summary>`, with only `open` of their attributes, and shows the rest as written |
+| `html` | `'text'` (default), `'drop'`, `'allow'` | raw HTML is never markup. `'text'` shows it as written, `'drop'` removes it, `'allow'` keeps `<kbd>`, `<sub>`, `<sup>`, `<mark>` and `<details>` with `<summary>`, with only `open` of their attributes, and shows the rest as written. A `<br>` in a table cell is a line break with each of them: a cell has no other way to say one |
 | `base` | a folder from the project root, `'/content/posts/'` | relative image and link URLs become root paths under it, so the image pipeline finds an image next to the markdown file. Links to other `.md` files, `#fragments`, `?queries` and absolute URLs stay as written |
 
 For readers' content (comments, reviews):

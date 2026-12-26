@@ -15,6 +15,12 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Changed
+
+- `md.parse` makes a `<br>` in a table cell a line break (a `break` node), whatever `html` says: a cell has no other way to
+  write one. It was shown as the letters `<br>`. Outside a table nothing changed
+  ([markdown](packages/sinter-markdown/docs/markdown.md)).
+
 ### Fixed
 
 - The dev server reloads the browser when a page other than `index.html` is saved. `visit.html`, open at `/visit/`, or a page
