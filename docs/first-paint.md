@@ -554,7 +554,7 @@ Vite bundles the font files as hashed assets, so `font-src 'self'` is enough.
 
 `preload` works for these too: a face no Google Fonts stylesheet has is looked up in the
 `@font-face` rules of the page's own bundled CSS, and the page preloads its Latin file (the one
-whose `unicode-range` covers Latin letters). Use the family name the package declares:
+whose `unicode-range` covers Latin letters; the last of several, as browsers do). Use the family name the package declares:
 `sinter({ fonts: { preload: ['Figtree Variable'] } })`. A variable face covers every weight in
 its range with one file, so one preload covers them all. In dev, local faces are not preloaded.
 

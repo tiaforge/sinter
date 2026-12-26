@@ -13,6 +13,14 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - Implementation details and benchmark figures go in the commit or the pull request. A speed-up or a size
   change is a Performance bullet with its headline number.
 
+## Unreleased
+
+### Fixed
+
+- `sinter({ fonts: { preload } })` preloads the file a page's text is in with version 6 of the Fontsource packages, too. For
+  some fonts (Lora, Roboto) it was the file of math symbols, which has the Latin letters as well
+  ([self-hosted fonts](docs/first-paint.md#self-hosted-fonts)).
+
 ## 0.26.2 (2026-12-26)
 
 ### Changed

@@ -32,6 +32,12 @@ test('the Latin file of the face, by family (any case), weight and style', () =>
   expect(fontFaceUrl(GOOGLE.replace(/\/\* [\w-]+ \*\/\n/g, ''), faceOf('Source Sans Pro'))).toBe('https://fonts.gstatic.com/s/ssp-400.woff2');
 });
 
+test('of several faces with the Latin letters, the last one, as in browsers (Fontsource 6: math and symbols have them too)', () => {
+  const css = ([['math', 'U+20-7E,U+A0'], ['symbols', 'U+20,U+41-5A,U+61-7A'], ['latin', 'U+20-7E,U+A0-FF'], ['extra', 'U+2010-2012']] as const)
+    .map(([file, range]) => `@font-face{font-family:'Lora Variable';font-style:normal;font-weight:400 700;src:url(./files/${file}.woff2) format('woff2-variations');unicode-range:${range}}`).join('');
+  expect(fontFaceUrl(css, faceOf('Lora Variable'))).toBe('./files/latin.woff2');
+});
+
 test('the preload tag is a CORS font preload, typed by the file', () => {
   expect(fontPreloadTag('https://f/a.woff2')).toBe('<link rel="preload" as="font" type="font/woff2" href="https://f/a.woff2" crossorigin>');
   expect(fontPreloadTag('/a.woff?v=2')).toBe('<link rel="preload" as="font" type="font/woff" href="/a.woff?v=2" crossorigin>');
