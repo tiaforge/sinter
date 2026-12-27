@@ -135,7 +135,7 @@ language's own globals, `URL`, `URLSearchParams`, `structuredClone`, `TextEncode
 Node, Bun and Deno.
 
 ```ts
-export function compute(fn: number, data: unknown[]): string | null
+export function compute(fn: number, data: unknown[], kept?: boolean): string | null
 ```
 
 - `data[i]` is the parsed JSON of resource `needs[i]`, as the server received it (the module applies the resource's
@@ -144,6 +144,8 @@ export function compute(fn: number, data: unknown[]): string | null
   exactly what its JSON parses back to: `null`, booleans, finite numbers other than `-0`, strings, arrays without
   holes, and plain objects of these. Anything else (`undefined` in an object included) is `null`.
 - A helper that throws makes `compute` throw.
+- `kept`: the layer keeps the results itself, each by the value its job reads (`reads`). The module then does not keep
+  the result of the job's first `memo()` call, such as the one in `md.parse`.
 
 ### `sinter-compute-worker.mjs`
 
@@ -156,6 +158,8 @@ response  u32 n, then n bytes: u32 id, u8 status, then
             status 0: the placeholder's JSON text
             status 1: why there is none, as text
 ```
+
+With `--kept` after the file's name, the worker calls `compute` with `kept`. Pass it only when that holds for every job.
 
 The worker answers its requests in order, one at a time, and ends when its input ends. Its standard output carries
 frames only (a helper's `console.log` goes to standard error). Build the request's JSON by joining the resources'

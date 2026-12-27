@@ -4,6 +4,7 @@
 //   response  u32le n, then n bytes: u32le id, u8 status, then the placeholder's JSON text (status 0),
 //             or why there is none, as text (status 1)
 // Requests are answered in order, one at a time. It ends when its input ends. Nothing else is written to its output.
+// With `--kept` after its name, the server keeps the results: the module does not keep them as well.
 import process from 'node:process';
 import { Buffer } from 'node:buffer';
 import { Console } from 'node:console';
@@ -34,6 +35,8 @@ const answer = (id, status, text) => {
   process.stdout.write(out);
 };
 
+const kept = process.argv.includes('--kept');
+
 // one request's n bytes: its answer
 const run = (req) => {
   // shorter than its header: no id to answer (the layers never send one); skipped, the next frame is in sync
@@ -42,7 +45,7 @@ const run = (req) => {
   if (req.length < 8) return answer(id, 1, `a request of ${req.length} bytes, shorter than its header`);
   let status = 1, text;
   try {
-    const out = compute(req.readUInt32LE(4), JSON.parse(req.toString('utf8', 8)));
+    const out = compute(req.readUInt32LE(4), JSON.parse(req.toString('utf8', 8)), kept);
     if (typeof out === 'string') { status = 0; text = out; }
     else if (out != null && typeof out.then === 'function') { text = 'no result (the helper returned a promise)'; Promise.resolve(out).catch(() => {}); }
     else text = 'no result';

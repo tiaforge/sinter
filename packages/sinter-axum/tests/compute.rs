@@ -34,10 +34,13 @@ fn node() -> bool {
 }
 
 /// More jobs over the stand-in: 4 counts its calls, 5 answers the worker's process id, 6 takes 20 ms and answers it too,
-/// 7 counts its calls too, its first answer 10 `<` longer.
+/// 7 counts its calls too, its first answer 10 `<` longer, 8 takes 700 ms for the first call, 9 answers whether the server
+/// keeps the results.
 const MORE: &str = r#"import { compute as stand } from './stand-in.mjs';
 let n = 0;
-export function compute(fn, data) {
+export function compute(fn, data, kept) {
+  if (fn === 8) { const t = Date.now() + (n++ ? 0 : 700); while (Date.now() < t); return '{"k":"8","v":0}'; }
+  if (fn === 9) return JSON.stringify({ k: 'k', v: !!kept });
   if (fn === 4) return JSON.stringify({ k: 'c', v: ++n });
   if (fn === 7) { ++n; return JSON.stringify({ k: 'c', v: (n === 1 ? '<'.repeat(10) : '') + n }); }
   if (fn === 5) return JSON.stringify({ k: 'p', v: globalThis.process.pid });
@@ -343,6 +346,14 @@ async fn a_repeated_input_asks_no_worker_and_the_cache_evicts_the_least_recent()
     for (x, want) in [("1", 1), ("1%22,%22n%22:%221", 1), ("1%22,%22n%22:%222", 1), ("2", 2)] {
         assert_eq!(v(page(&a, &format!("/?x={x}")).await.1), format!(r#"{{"k":"c","v":{want}}}"#), "x={x}");
     }
+    // the worker need not keep what this layer keeps by the value it reads
+    let told = site("told", &["a"], &[("/", &[(9, &["a"])])], true);
+    let kept = async |e: Compute| v(page(&app(embed(&told).compute(e).build().unwrap()), "/").await.1);
+    assert_eq!(kept(slow_ok()).await, r#"{"k":"k","v":false}"#);
+    let file = told.join("sinter-embed.json");
+    std::fs::write(&file, std::fs::read_to_string(&file).unwrap().replace(r#""fn": 9,"#, r#""fn": 9, "reads": ["title"],"#)).unwrap();
+    assert_eq!(kept(slow_ok()).await, r#"{"k":"k","v":true}"#);
+    assert_eq!(kept(slow_ok().cache_bytes(0)).await, r#"{"k":"k","v":false}"#);
     // no cache
     let a = app(embed(&dir).compute(slow_ok().cache_bytes(0)).build().unwrap());
     for want in 1..=3 {
@@ -366,18 +377,19 @@ async fn many_jobs_at_once_go_to_the_worker_with_the_fewest_waiting() {
     .await;
     let pids: std::collections::HashSet<_> = pages.iter().map(|(s, h)| (*s == StatusCode::OK).then(|| pid(h)).flatten().unwrap()).collect();
     assert_eq!(pids.len(), 2, "{pids:?}");
-    // one worker: 32 wait, the rest have no result at once
+    // one worker: 1,024 wait, the rest have no result at once
+    let dir = site("full", &["a"], &[("/", &[(8, &["a"])])], true);
     let (e, seen) = hook(embed(&dir).compute(slow_ok().cache_bytes(0)));
     let a = app(e.build().unwrap());
-    let pages = futures_util::future::join_all((0..40).map(|i| {
+    let pages = futures_util::future::join_all((0..1100).map(|i| {
         let a = a.clone();
         async move { page(&a, &format!("/?x={i}")).await.1 }
     }))
     .await;
-    let filled = pages.iter().filter(|h| pid(h).is_some()).count();
-    let full = seen.lock().unwrap().iter().filter(|s| s.2 == "32 requests are waiting on every worker").count();
+    let filled = pages.iter().filter(|h| !slot(h, 1).is_empty()).count();
+    let full = seen.lock().unwrap().iter().filter(|s| s.2 == "1024 requests are waiting on every worker").count();
     // reported once a second at most, not for each of them
-    assert!(full == 1 && (32..40).contains(&filled), "{filled} filled, {full} reported: {:?}", seen.lock().unwrap());
+    assert!(full == 1 && (1024..1100).contains(&filled), "{filled} filled, {full} reported: {:?}", seen.lock().unwrap());
 }
 
 #[cfg(target_os = "linux")]

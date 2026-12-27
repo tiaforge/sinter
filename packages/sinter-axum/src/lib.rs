@@ -401,7 +401,9 @@ impl Embed {
         #[cfg(feature = "compute")]
         let compute = match (self.compute, files) {
             (Some(c), Some(f)) if pages.iter().any(|p| !p.jobs.is_empty()) => {
-                let pool = compute::Pool::new(c, &self.dir, &f.module, &f.worker, self.on_compute_error, self.max_bytes).map_err(Error)?;
+                let reads = pages.iter().flat_map(|p| &p.jobs).all(|j| j.reads.is_some());
+                let pool =
+                    compute::Pool::new(c, &self.dir, &f.module, &f.worker, self.on_compute_error, self.max_bytes, reads).map_err(Error)?;
                 if tokio::runtime::Handle::try_current().is_ok() {
                     pool.start();
                 }

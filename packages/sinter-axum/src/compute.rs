@@ -34,7 +34,7 @@ use tokio::{
 };
 
 /// requests waiting on one worker, beyond which a job has no result at once
-const MAX_WAITING: usize = 32;
+const MAX_WAITING: usize = 1024;
 /// a worker that has not answered a request for this long is killed and started again
 const STUCK: Duration = Duration::from_secs(1);
 /// the same before its first answer: a cold runtime's start and the module's import on a slow host are no hang
@@ -59,12 +59,12 @@ pub struct Compute {
 
 impl Default for Compute {
     fn default() -> Self {
-        Self { command: vec!["node".into()], workers: 1, timeout: Duration::from_millis(50), cache_bytes: 8 << 20 }
+        Self { command: vec!["node".into()], workers: 1, timeout: Duration::from_secs(5), cache_bytes: 8 << 20 }
     }
 }
 
 impl Compute {
-    /// One `node` worker, 50 ms per job, an 8 MiB result cache.
+    /// One `node` worker, 5 s per job, an 8 MiB result cache.
     pub fn new() -> Self {
         Self::default()
     }
@@ -86,8 +86,8 @@ impl Compute {
         self
     }
 
-    /// How long a page waits for one job once its data is in (default 50 ms), and never past the page's own
-    /// [`timeout`](crate::Embed::timeout). After it, the placeholder is left empty.
+    /// How long a page waits for one job once its data is in (default 5 s; the page's own
+    /// [`timeout`](crate::Embed::timeout) is for its data). A worker that hangs is ended after 1 s. After it, the placeholder is left empty.
     pub fn timeout(mut self, t: Duration) -> Self {
         self.timeout = t;
         self
@@ -111,8 +111,8 @@ pub struct ComputeError {
     pub page: Option<String>,
     /// the job's index in the build's module (`fn` in the manifest); None for a worker's own failure
     pub job: Option<u32>,
-    /// why: the helper's error, `no result`, `over 2097152 bytes`, `time limit (50 ms)`, `no worker is running`
-    /// and `32 requests are waiting on every worker` (these two once a second at most), or the worker's (`cannot start \`node\`: …`, `exited (…)`, `killed: no answer for 1 s`, or `for 10 s` in the 10 s after its start, before its first answer)
+    /// why: the helper's error, `no result`, `over 2097152 bytes`, `time limit (5000 ms)`, `no worker is running`
+    /// and `1024 requests are waiting on every worker` (these two once a second at most), or the worker's (`cannot start \`node\`: …`, `exited (…)`, `killed: no answer for 1 s`, or `for 10 s` in the 10 s after its start, before its first answer)
     pub reason: String,
 }
 
@@ -278,6 +278,8 @@ struct Cfg {
     worker: PathBuf,
     on_error: OnComputeError,
     cache: Option<Mutex<Cache>>,
+    /// every job's result is kept by the one value it reads: the worker need not keep it too
+    kept: bool,
     /// the largest result a page takes ([`Embed::max_bytes`](crate::Embed::max_bytes))
     max_bytes: usize,
     /// some slot has no supervisor: not started yet, or its task ended (one atomic load per page otherwise)
@@ -309,7 +311,15 @@ pub(crate) struct Pool {
 
 impl Pool {
     /// A build's workers, not started; an error when the build's files are missing.
-    pub fn new(c: Compute, dir: &Path, module: &str, worker: &str, on_error: OnComputeError, max_bytes: usize) -> Result<Self, String> {
+    pub fn new(
+        c: Compute,
+        dir: &Path,
+        module: &str,
+        worker: &str,
+        on_error: OnComputeError,
+        max_bytes: usize,
+        reads: bool,
+    ) -> Result<Self, String> {
         if c.command.is_empty() {
             return Err("compute: the command is empty (Compute::new().command([\"node\"]))".into());
         }
@@ -331,6 +341,7 @@ impl Pool {
                 dir,
                 on_error,
                 max_bytes,
+                kept: reads && c.cache_bytes > 0,
                 cache: (c.cache_bytes > 0).then(|| Mutex::new(Cache::new(c.cache_bytes))),
                 unsupervised: AtomicBool::new(true),
             }),
@@ -376,9 +387,9 @@ impl Pool {
             return within(hit, max_bytes).or_else(|| fail(format!("over {max_bytes} bytes")));
         }
         let now = Instant::now();
-        let until = deadline.min(now + self.timeout);
+        let until = now + self.timeout;
         // the page is out of time already, for reasons of its own: no request, and no failure of this job
-        if until <= now {
+        if deadline <= now {
             return None;
         }
         let frame = frame(self.next_id.fetch_add(1, Ordering::Relaxed), job.job, &inputs);
@@ -464,6 +475,7 @@ fn launch(cfg: &Cfg, slot: &Slot) -> Result<Launched, String> {
     let mut cmd = Command::new(&cfg.command[0]);
     cmd.args(&cfg.command[1..])
         .arg(&cfg.worker)
+        .args(cfg.kept.then_some("--kept"))
         .current_dir(&cfg.dir)
         .env_clear()
         .stdin(Stdio::piped())

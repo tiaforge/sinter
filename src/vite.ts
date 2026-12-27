@@ -581,7 +581,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     try { return realpathSync(a) === realpathSync(b); } catch { return false; }
   };
   /** the key module (src/compute-key.ts) as the compute module's build imports it: this file's sibling, built or source */
-  const COMPUTE_KEY = (() => { for (const f of ['./compute-key.js', './compute-key.ts']) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; })();
+  const sibling = (name: string) => { for (const f of [`./${name}.js`, `./${name}.ts`]) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; };
+  const COMPUTE_KEY = sibling('compute-key'), MEMO = sibling('memo'), COMPUTE_MEMO = sibling('compute-memo');
   /**
    * `sinter-compute.mjs`: the build's jobs (`fn`: the index), each a helper, its arguments over the job's data and how it
    * reads each resource off its JSON, bundled into one ES module with no imports left, for a server: as a server build
@@ -594,16 +595,22 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     const imports = new Map<string, string>();
     const local = (c: ComputeCall) => { const k = JSON.stringify([c.module, c.export]); if (!imports.has(k)) imports.set(k, `h${imports.size}`); return imports.get(k)!; };
     const rows = jobs.map((c) => `  [${local(c)}, ${c.args}, ${JSON.stringify(c.needs.map((x) => [x.select, x.ls ? 1 : 0]))}],\n`).join('');
-    const code = `import { runJob } from ${JSON.stringify(COMPUTE_KEY)};\n`
+    const code = `import { runJob } from ${JSON.stringify(COMPUTE_KEY)};\nimport { once } from ${JSON.stringify(COMPUTE_MEMO)};\n`
       + [...imports].map(([k, l]) => { const [m, e] = JSON.parse(k) as [string, string]; return `import { ${e === l ? l : `${JSON.stringify(e)} as ${l}`} } from ${JSON.stringify(m)};\n`; }).join('')
       + `const jobs = [\n${rows}];\n`
-      + 'export function compute(fn, data) {\n  const j = jobs[fn];\n  if (!j) throw new RangeError(\'sinter-compute: no job \' + fn);\n  return runJob(j[0], j[1], j[2], data);\n}\n';
+      + 'export function compute(fn, data, kept) {\n  const j = jobs[fn];\n  if (!j) throw new RangeError(\'sinter-compute: no job \' + fn);\n  once.next = !!kept;\n  return runJob(j[0], j[1], j[2], data);\n}\n';
     const out = await vite.build({
       configFile: false, root, base: r.base, mode: r.mode, logLevel: 'silent', publicDir: false,
       define: { ...r.define, 'process.env.NODE_ENV': JSON.stringify('production') },
       resolve: { alias: r.resolve.alias, dedupe: r.resolve.dedupe, preserveSymlinks: r.resolve.preserveSymlinks },
       ssr: { noExternal: true },
-      plugins: [{ name: 'sinter:compute-entry', enforce: 'pre', resolveId: (id) => (id === ENTRY ? ENTRY : null), load: (id) => (id === ENTRY ? code : null) }],
+      plugins: [{ name: 'sinter:compute-entry', enforce: 'pre', async resolveId(id, importer, o) {
+        if (id === ENTRY) return ENTRY;
+        // the helpers' memo(): the compute module's (src/compute-memo.ts)
+        if (importer === COMPUTE_MEMO || !/memo|sinter/.test(id)) return null;
+        const at = await this.resolve(id, importer, { ...o, skipSelf: true });
+        return at?.id === MEMO ? COMPUTE_MEMO : at;
+      }, load: (id) => (id === ENTRY ? code : null) }],
       build: {
         ssr: ENTRY, write: false, minify: false, sourcemap: false, copyPublicDir: false, reportCompressedSize: false, emptyOutDir: false,
         // (Rolldown's `// <module path>` comment before each module's code is a path from the directory the build runs in:

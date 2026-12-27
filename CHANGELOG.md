@@ -23,6 +23,11 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   An article's Markdown is in it with `compute: ['md.parse']` and a layer that runs it. It may change in any release
   ([finished HTML for chosen pages](docs/server.md#finished-html-for-chosen-pages)).
 
+### Changed
+
+- sinter-axum: a page waits up to 5 seconds, not 50 ms, for a helper the server runs, so a busy server still sends the result.
+  `Compute::new().timeout(…)` sets another limit ([helpers the server runs](packages/sinter-axum/README.md#helpers-the-server-runs)).
+
 ### Fixed
 
 - `sinter({ fonts: { preload } })` preloads the file a page's text is in with version 6 of the Fontsource packages, too. For
@@ -32,7 +37,7 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 ### Performance
 
 - sinter-axum keeps the result of a helper the server runs over one value (`md.parse(article.body)`) while that value is the
-  same: an article whose like count changed is not parsed again ([helpers the server runs](docs/compute.md)).
+  same: an article whose like count changed is not parsed again, and the worker keeps no second copy ([helpers the server runs](docs/compute.md)).
 
 ## 0.26.2 (2026-12-26)
 

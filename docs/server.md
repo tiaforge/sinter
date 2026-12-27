@@ -206,8 +206,8 @@ these pages like the rest. Things to know:
 
 - **Markdown** is written when the server runs the parser: `lazy: ['@tiaforge-ui/sinter-markdown'], compute: ['md.parse']`
   and `.compute(Compute::new())` on the layer ([helpers the server runs](compute.md)). It runs in a Node, Bun or Deno
-  process beside the server, once per text: the result is kept until the text changes. Without `.compute(…)`, or when a
-  text takes longer than its time limit (50 ms), the browser does it, and the page's HTML lacks the text.
+  process beside the server, once per text: the result is kept until the text changes. A busy server's page waits
+  for it, 5 s at most. Without `.compute(…)`, or after that, the browser does it, and the page's HTML lacks the text.
 - **Dates, times and numbers** (`date()`, `number()`) are written as `Intl` writes them, from tables the build makes.
 - **What the server can't write is left to the browser**, and the build prints each such place with the reason: helpers
   that use more than plain expressions, `const`, `if` and `return` (regular expressions, loops, packages not in
