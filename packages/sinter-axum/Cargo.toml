@@ -27,7 +27,7 @@ compute = ["tokio/process", "tokio/io-util", "tokio/sync", "tokio/rt"]
 html = ["dep:minijinja", "dep:jiff"]
 
 [dependencies]
-minijinja = { version = "2", default-features = false, features = ["builtins", "serde", "deserialization", "urlencode"], optional = true }
+minijinja = { version = "2", default-features = false, features = ["builtins", "serde", "deserialization"], optional = true }
 jiff = { version = "0.2", features = ["tzdb-bundle-always"], optional = true }
 axum = { version = "0.8", default-features = false }
 bytes = "1"

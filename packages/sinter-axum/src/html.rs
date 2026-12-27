@@ -1,11 +1,11 @@
 //! `sinter({ embed: { html } })`, experimental: a listed page is a Jinja template (src/server-template.ts), which
 //! MiniJinja fills with the page's data. Here is only what that library lacks: dates, checked attributes, and the
 //! app's own helpers.
-use std::{collections::HashMap, fmt::Write, sync::Arc};
+use std::{borrow::Cow, collections::HashMap, fmt::Write, sync::Arc};
 
 use bytes::Bytes;
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
-use minijinja::{AutoEscape, Environment, Output, UndefinedBehavior, Value, value::Rest};
+use minijinja::{AutoEscape, Environment, Error, Output, UndefinedBehavior, Value, value::Rest};
 use serde::Deserialize;
 
 /// A page's template, as `sinter-embed.json` has it.
@@ -29,26 +29,32 @@ pub(crate) struct Pages(Environment<'static>);
 fn none(v: &Value) -> bool {
     v.is_none() || v.is_undefined()
 }
-fn text(v: &Value) -> String {
+fn text(v: &Value) -> Cow<'_, str> {
+    if let Some(t) = v.as_str() {
+        return t.into();
+    }
     match f64::try_from(v.clone()) {
-        _ if none(v) => String::new(),
+        _ if none(v) => "".into(),
         // a number as JavaScript writes it
-        Ok(n) if v.is_number() && n.fract() == 0.0 && n.abs() < 1e15 => (n as i64).to_string(),
-        _ => v.to_string(),
+        Ok(n) if v.is_number() && n.fract() == 0.0 && n.abs() < 1e15 => (n as i64).to_string().into(),
+        _ => v.to_string().into(),
     }
 }
-fn escape(t: &str) -> String {
-    let mut out = String::with_capacity(t.len() + 8);
-    for c in t.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            c => out.push(c),
-        }
+fn escape(out: &mut impl Write, t: &str) -> std::fmt::Result {
+    let mut from = 0;
+    for (i, b) in t.bytes().enumerate() {
+        let e = match b {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' => "&quot;",
+            _ => continue,
+        };
+        out.write_str(&t[from..i])?;
+        out.write_str(e)?;
+        from = i + 1;
     }
-    out
+    out.write_str(&t[from..])
 }
 /// sinter's rule for addresses (runtime/security.ts).
 fn allowed(url: &str) -> bool {
@@ -91,7 +97,8 @@ impl Pages {
         env.set_auto_escape_callback(|_| AutoEscape::Html);
         env.set_undefined_behavior(UndefinedBehavior::Chainable);
         env.set_formatter(|out: &mut Output, _, v| {
-            out.write_str(&if v.is_safe() { v.to_string() } else { escape(&text(v)) }).map_err(Into::into)
+            let t = text(v);
+            if v.is_safe() { out.write_str(&t) } else { escape(out, &t) }.map_err(Into::into)
         });
         // the zone's offsets this winter and summer: a visitor with others gets their own times from the browser
         let year = Timestamp::now().to_zoned(zone.clone()).year();
@@ -105,24 +112,51 @@ impl Pages {
             l.try_iter().ok().and_then(|mut l| l.find(|x| x.get_attr(&key).is_ok_and(|x| x == v))).unwrap_or_default()
         });
         env.add_filter("run", |v: Value, more: bool| {
-            let t = if v.is_safe() { v.to_string() } else { escape(&text(&v)) };
-            Value::from_safe_string(if t.is_empty() {
-                "<!---->".into()
+            let (t, mut out) = (text(&v), String::new());
+            if v.is_safe() { out.write_str(&t) } else { escape(&mut out, &t) }?;
+            out += if t.is_empty() {
+                "<!---->"
             } else if more {
-                t + "<!--.-->"
+                "<!--.-->"
             } else {
-                t
-            })
+                ""
+            };
+            Ok::<_, Error>(Value::from_safe_string(out))
         });
         env.add_filter("attr", |v: Value, name: String, url: bool| {
-            let t = if v.is_true() && v.kind() == minijinja::value::ValueKind::Bool { String::new() } else { text(&v) };
+            let t = if v.is_true() && v.kind() == minijinja::value::ValueKind::Bool { "".into() } else { text(&v) };
             let no = none(&v) || (v.kind() == minijinja::value::ValueKind::Bool && !v.is_true()) || (url && !allowed(&t));
-            Value::from_safe_string(if no { String::new() } else { format!(" {name}=\"{}\"", escape(&t)) })
+            let mut out = String::new();
+            if !no {
+                write!(out, " {name}=\"")?;
+                escape(&mut out, &t)?;
+                out.push('"');
+            }
+            Ok::<_, Error>(Value::from_safe_string(out))
         });
         env.add_filter("css", |v: Value, name: String| {
             let t = text(&v);
             let no = none(&v) || t.contains([';', '{', '}', '\\']) || t.to_ascii_lowercase().contains("url(");
-            Value::from_safe_string(if no { String::new() } else { format!("{name}:{};", escape(&t)) })
+            let mut out = String::new();
+            if !no {
+                write!(out, "{name}:")?;
+                escape(&mut out, &t)?;
+                out.push(';');
+            }
+            Ok::<_, Error>(Value::from_safe_string(out))
+        });
+        // `encodeURIComponent`; what the browser refuses in a path (runtime/url.ts `$hv`) is left out
+        env.add_filter("uri", |v: Value| {
+            let mut out = String::new();
+            for b in Some(text(&v)).filter(|t| t != "." && t != "..").iter().flat_map(|t| t.bytes()) {
+                match b {
+                    b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => {
+                        out.push(b as char)
+                    }
+                    b => write!(out, "%{b:02X}")?,
+                }
+            }
+            Ok::<_, Error>(out)
         });
         let mut dates = HashMap::new();
         for (path, t) in pages {

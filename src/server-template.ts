@@ -73,7 +73,7 @@ function expressions(early: EarlyParts, lang: string | undefined, calls: Map<str
     if (f.type === 'ArrowFunctionExpression') return f.body.type === 'BlockStatement' ? left('a function') : ex(f.body, { ...env, ...Object.fromEntries(f.params.flatMap((p: N, i: number) => (p.name === '$' ? [] : [[p.name, x(a[i])]]))) });
     if (c.name === '$so') return 'none';
     if (c.name === '$k') return x(a[0]);
-    if (c.name === '$hv') return `(${x(a[0])}|urlencode|replace("/", "%2F"))`;
+    if (c.name === '$hv') return `(${x(a[0])}|uri)`;
     if (c.name === '$cw') return x(a[0].body);
     if (c.name === '$cq') return helper(calls.get(a[1].value) ?? left(`\`${a[1].value}()\``), a[2].body.elements.map(x));
     if (c.name === 'date') {
@@ -102,7 +102,7 @@ const LEFT = '\0left\0';
 export function serverTemplate(html: string, early: EarlyParts, slots: Array<{ id: number }>, calls: Map<string, string>): { template: Template; filled: number; left: string[] } | null {
   const { ir } = early, E = expressions(early, early.server?.lang ?? early.lang, calls), why = new Set<string>(), leftRoots = new Set<number>();
   const contents = new Map<number, N>(), roots = new Map(ir.roots.map((r) => [r.id!, r])), open = new Set<number>();
-  let filled = 0, some = false;
+  let filled = 0, some = false, sets = 0;
   const attempt = (b: Binding, on: string, f: () => string): string => {
     try {
       const r = f();
@@ -127,7 +127,13 @@ export function serverTemplate(html: string, early: EarlyParts, slots: Array<{ i
     try { return nodes(top.childNodes, (n) => defs.get(n), env, true); } finally { open.delete(id); }
   };
   const anchor = (b: Binding, env: Env): string => {
-    if (b.k === 'if') return `{% if ${E.of(b.f!, env)} %}${body(b.x!, env)}${b.z != null ? `{% else %}<!--2-->${body(b.z, env)}` : ''}{% endif %}`;
+    if (b.k === 'if') {
+      const test = E.of(b.f!, env), out = `{% if ${test} %}${body(b.x!, env)}${b.z != null ? `{% else %}<!--2-->${body(b.z, env)}` : ''}{% endif %}`;
+      // a helper the condition starts with, called again in the branch (`tags(x).length`, then its list): called once
+      const [call] = /^(?=[(]*(helper[(](?:"[^"]*"|[\w., ])*[)]))/.exec(test)?.slice(1) ?? [], n = `h_${sets++}`;
+      const names = call?.match(/\bv_\w+/g) ?? [];
+      return call && out.split(call).length > 2 && !names.some((v) => out.includes(`{% for ${v} in`)) ? `{% set ${n} = ${call} %}${out.replaceAll(call, n)}` : out;
+    }
     const t = ir.templates[b.k === 'for' ? b.x! : b.c![0]!]!, name = (t.item ?? 'item');
     if (b.k === 'for') {
       const v = `v_${name.replace(/\W/g, '_')}`;
