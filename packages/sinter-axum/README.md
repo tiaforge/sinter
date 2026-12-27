@@ -142,6 +142,8 @@ Pages are sent with `Cache-Control: private, no-cache`, so a shared cache never 
 | `.error_redirect(url)`: where the browser goes then (a `meta` refresh and `location.replace`); serve that page with an error status | none |
 | `.cache_control(value)`: the pages' `Cache-Control` header | `private, no-cache` |
 | `.on_error(f)`: called with a `FillError` (page, resource, URL and reason) for each placeholder whose data could not be fetched | a warning on stderr |
+| `.helper(name, f)`: experimental, a helper of the pages written as finished HTML (the `html` feature, [below](#finished-html-for-chosen-pages-experimental)) | none |
+| `.time_zone(name)`: experimental, the zone of the dates in those pages | `UTC` |
 | `.dir(path)`: where the pages are at run time | the path given to `embed!` |
 | `.compute(Compute::new())`: run the build's helper jobs in worker processes (the `compute` feature, [below](#helpers-the-server-runs)) | off |
 | `.on_compute_error(f)`: called with a `ComputeError` (page, job and reason) for each job left without a result, and for a worker that could not start or ended | a warning on stderr |
@@ -186,6 +188,10 @@ let layer = embed.api(api).compute(Compute::new()).build()?;   // `node`; `Compu
 - A build without jobs, or without `compute` in its manifest, is served as without the feature; so is a build with jobs by a layer without `.compute(…)` (their placeholders stay empty). The layer answers 404 for `sinter-compute.mjs` and `sinter-compute-worker.mjs`, in any folder.
 
 What makes a call computable, the placeholder's format and the worker's protocol: [Helpers the server runs](https://github.com/tiaforge/sinter/blob/main/docs/first-paint.md#helpers-the-server-runs) and [docs/compute.md](https://github.com/tiaforge/sinter/blob/main/docs/compute.md).
+
+## Finished HTML for chosen pages (experimental)
+
+With `sinter({ embed: { html: ['/article/:slug'] } })` and the `html` feature, those pages arrive with their content in the HTML, not only their data, for readers that run no script. The build writes them as Jinja templates, which the layer fills with [MiniJinja](https://docs.rs/minijinja); helpers they call are yours, added with `.helper("tags", |args| …)`. See [the docs](https://github.com/tiaforge/sinter/blob/main/docs/server.md#finished-html-for-chosen-pages).
 
 ## Compression
 

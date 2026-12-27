@@ -40,6 +40,8 @@ export const SHARED = true;
 export const SIGNEDOUT = true;
 /** `closePopover()` in a handler (`IR.po`) */
 export const POPOVER = true;
+/** Not a part of the core: `sinter({ embed: { html } })`. The page module takes over what the server wrote (src/runtime/served.ts). */
+export const SERVED = true;
 /**
  * Not a part of the core: `sinter({ swap: true })`. A stream whose URL the next page declares stays open across a
  * swap (src/sse-handover.ts, docs/proposals/stream-handover.md). A build decides it from its `swap` option, so an

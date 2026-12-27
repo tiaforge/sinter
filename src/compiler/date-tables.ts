@@ -20,7 +20,7 @@ const DAY = 86_400_000;
  * The dates a table is checked with: every day of a leap year and of a common year (each month with each of its days,
  * each weekday), the turns of years, decades and centuries, and two days of every 97th year the table serves
  */
-const samples = (() => {
+export const samples = (() => {
   let kept: number[] | null = null;
   return () => {
     if (kept) return kept;

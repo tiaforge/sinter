@@ -46,12 +46,17 @@
 #[cfg(feature = "compute")]
 mod compute;
 mod gzip;
+#[cfg(feature = "html")]
+mod html;
 mod manifest;
 mod url;
 
 #[cfg(feature = "compute")]
 pub use compute::{Compute, ComputeError};
 pub use manifest::{Error, Part};
+/// A value of a page's data or of a [`Embed::helper`]'s result.
+#[cfg(feature = "html")]
+pub use minijinja::Value;
 pub use url::{Param, expand, to_page, url_params, with_params};
 
 /// Checks a build's placeholders against your resolvers when your crate compiles.
@@ -152,6 +157,10 @@ pub struct Embed {
     compute: Option<Compute>,
     #[cfg(feature = "compute")]
     on_compute_error: compute::OnComputeError,
+    #[cfg(feature = "html")]
+    helpers: std::collections::HashMap<String, html::Helper>,
+    #[cfg(feature = "html")]
+    time_zone: Option<String>,
 }
 
 impl Embed {
@@ -182,6 +191,10 @@ impl Embed {
             compute: None,
             #[cfg(feature = "compute")]
             on_compute_error: compute::default_hook(),
+            #[cfg(feature = "html")]
+            helpers: Default::default(),
+            #[cfg(feature = "html")]
+            time_zone: None,
         }
     }
 
@@ -330,6 +343,22 @@ impl Embed {
         self
     }
 
+    /// Experimental: a helper or a component of the pages the build lists in `sinter({ embed: { html, helpers } })`, under the
+    /// name it has there. A component's gets its props. HTML that is safe to send as it is: [`Value::from_safe_string`].
+    #[cfg(feature = "html")]
+    pub fn helper(mut self, name: &str, f: impl Fn(&[Value]) -> Value + Send + Sync + 'static) -> Self {
+        self.helpers.insert(name.to_owned(), Arc::new(f));
+        self
+    }
+
+    /// Experimental: the time zone (`Europe/Berlin`) of the dates in those pages (default: UTC). Visitors in another one
+    /// see their own.
+    #[cfg(feature = "html")]
+    pub fn time_zone(mut self, name: impl Into<String>) -> Self {
+        self.time_zone = Some(name.into());
+        self
+    }
+
     /// Reads the build and checks that every placeholder has a source: a resolver, a skip, or a
     /// request the build describes and this configuration can make (a same-origin path needs
     /// [`Embed::api`] or `Embed::upstream`, an absolute URL its origin allowed). Every problem
@@ -390,7 +419,16 @@ impl Embed {
             }
             _ => None,
         };
+        #[cfg(feature = "html")]
+        let html = html::Pages::new(
+            pages.iter().filter_map(|p| Some((p.file.as_str(), p.html.as_ref()?))),
+            self.helpers,
+            self.time_zone.as_deref().unwrap_or("UTC"),
+        )
+        .map_err(Error)?;
         Ok(EmbedLayer(Arc::new(Inner {
+            #[cfg(feature = "html")]
+            html,
             #[cfg(feature = "compute")]
             compute,
             hidden,
@@ -456,6 +494,8 @@ impl Embed {
 }
 
 struct Inner {
+    #[cfg(feature = "html")]
+    html: html::Pages,
     /// [`Embed::compute`]: the workers, for a build with jobs
     #[cfg(feature = "compute")]
     compute: Option<compute::Pool>,
@@ -741,6 +781,24 @@ async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bo
             .boxed()
         })
         .collect();
+    // a page with a template, once its data is there: a failure is its status; without all of it, the page as any other
+    #[cfg(feature = "html")]
+    let data = if page.html.is_some() {
+        let data = futures_util::future::join_all(data).await;
+        if let Some(status) = data.iter().find_map(|f| if let Fill::Failed(s) = f { Some(*s) } else { None }) {
+            let doc = format!("<!DOCTYPE html><html><head><meta charset=\"utf-8\">{}", error_tail(&embed.0));
+            return res.status(status).body(Body::from(doc)).unwrap();
+        }
+        if let Some(html) = write_html(&embed, page, &params, &data) {
+            if gz {
+                res = res.header(header::CONTENT_ENCODING, "gzip");
+            }
+            return res.body(Body::from(if gz { gzip::whole(html.as_bytes()) } else { html.into() })).unwrap();
+        }
+        data.into_iter().map(|f| std::future::ready(f).boxed()).collect()
+    } else {
+        data
+    };
     let fills = slots(&embed, i, data, deadline);
     let n = fills.len().max(1);
     if gz {
@@ -909,6 +967,24 @@ async fn render_gzip(
     out.extend_from_slice(&w.take());
     out.extend_from_slice(&w.finish());
     res.header(header::CONTENT_ENCODING, "gzip").status(StatusCode::OK).body(Body::from(out)).unwrap()
+}
+
+/// A page with its content in it (`html` in the manifest); None when some of its data is not there.
+#[cfg(feature = "html")]
+fn write_html(embed: &EmbedLayer, page: &Page, params: &HashMap<String, Param>, data: &[Fill]) -> Option<String> {
+    let data =
+        page.placeholders.iter().zip(data).map(|(p, f)| if let Fill::Data(j) = f { Some((p.id, p.resource.as_str(), j)) } else { None });
+    let url = params.iter().map(|(k, v)| {
+        (
+            k.clone(),
+            match v {
+                Param::One(s) => Value::from(s.as_str()),
+                Param::List(l) => Value::from(l.clone()),
+            },
+        )
+    });
+    let made = embed.0.html.write(&page.file, Value::from_iter(url), &data.collect::<Option<Vec<_>>>()?);
+    made.inspect_err(|e| eprintln!("sinter-axum: {}: {e}", page.file)).ok()
 }
 
 /// The end of a page whose data failed, from inside its head: a redirect to the error page if there

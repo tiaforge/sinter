@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Own</title></head>
+<body data-sn-state="{ big: false }">
+<sn-resource name="shows" src="/api/shows" select="items" key="id" type="Show[]"></sn-resource>
+<div class="view" data-sn-state="{ view: 'list' }" data-sn-persist="view"><p data-sn-text="'As a ' + view"></p></div>
+<ol data-sn-class="{ big: big }"><template data-sn-for="s in shows"><li><b data-sn-text="s.title"></b> <i data-sn-text="cents(s)"></i></li></template></ol>
+<ul><template data-sn-for="s in shows"><li><b data-sn-text="s.title"></b> <i data-sn-text="age(s.start)"></i></li></template></ul>
+<button type="button" data-sn-on-click="big = !big" data-sn-text="big ? 'Small' : 'Big'"></button>
+</body>
+</html>

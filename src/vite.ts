@@ -33,6 +33,7 @@ import type { Switches } from './compiler/proc.js';
 import { moduleEffect } from './prerender-build.js';
 import { hasCspMeta, movesToDirectory, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
 import { pageFiles, type SwapPage, swapModule } from './swap-build.js';
+import { serverTemplate, type Template } from './server-template.js';
 import { mergeSheets } from './merge-sheets.js';
 import { filesNamed, pageRoutes, rebaseHtml, redirectHtml, redirectsFile, relocateHtml, type OtherPoint, type PageEntry, type Route } from './page-urls.js';
 import { chain, chooserHtml, hreflangTags, manifestLocales, prefixPaths, segmentOf, type Locales } from './locales.js';
@@ -46,7 +47,7 @@ import { inlineScriptHtml } from './compiler/components.js';
 import { LIBRARY_LAYER } from './compiler/components.js';
 import { librariesOf, libraryOf, ownLibrary, type Library } from './libraries.js';
 import { LAYERS_SHEET } from './compiler/markup-names.js';
-import { type FoldArg } from './compiler/types.js';
+import type { EarlyParts, FoldArg } from './compiler/types.js';
 import { didYouMean, docsUrl } from './compiler/diagnostics.js';
 import { crossCheck, crossMessage, hashOf, type FoldCall } from './fold-cross.js';
 import { crossWorkers, type CrossWorker } from './fold-late.js';
@@ -199,8 +200,13 @@ export interface SinterOptions extends ProjectOptions {
    * nor requests it early, since the data comes with the page. Not `call`, `each`, `early="off"`, or an
    * operation of an API with a `token` (the server has no visitor's token). `sinter-embed.json` lists them.
    * `vite dev` is unaffected: there is no server there to fill them.
+   *
+   * `{ html: ['/', '/article/:slug'] }`, experimental: these pages' content too, as finished HTML for readers that run no
+   * script. Paths as `sinter-embed.json` lists them. `helpers`: the helpers and components the server has under the same name
+   * (`.helper("tags", …)`). sinter-axum fills them (its feature `html`); the other servers send these pages as they send the rest
+   * (docs/server.md#finished-html-for-chosen-pages).
    */
-  embed?: boolean;
+  embed?: boolean | { html: string[]; helpers?: string[] };
   /**
    * With `embed`: helpers the server runs (docs/compute.md), as markup names them (`'md.parse'`, `'initials'`): each a
    * helper of a module that reaches a package of `lazy`, and pure (it could run at build time). A waiting let's call of
@@ -256,8 +262,8 @@ export interface SinterOptions extends ProjectOptions {
  */
 type SinterApi = { options: SinterOptions; source(file: string): string; pageOptions?: PluginApi['pageOptions'] };
 /** the plugins' names (an HTML hook of any other plugin keeps every page in Vite's HTML step) */
-const SINTER_PLUGINS = new Set(['sinter', 'sinter:early', 'sinter:css-images', 'sinter:fonts', 'sinter:font-check', 'sinter:pages', 'sinter:compile-hints', 'sinter:html-in', 'sinter:html-out']);
-type SinterPlugins = [Plugin & { api: SinterApi }, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin];
+const SINTER_PLUGINS = new Set(['sinter', 'sinter:early', 'sinter:css-images', 'sinter:fonts', 'sinter:font-check', 'sinter:pages', 'sinter:compile-hints', 'sinter:html-in', 'sinter:html-out', 'sinter:server-html']);
+type SinterPlugins = [Plugin & { api: SinterApi }, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin, Plugin];
 
 /** dev: the pages under the root (not in node_modules, the output, `public/`, hidden folders, or the components' and layouts' folders) */
 function htmlPages(root: string, config: ResolvedConfig | null): string[] {
@@ -454,7 +460,7 @@ function checkCompiler(c: PageCompiler) {
 
 export default function sinter(options: SinterOptions = {}): SinterPlugins {
   // the Vite server sinter starts to load the helpers module in Node (helpers-node.ts): nothing of sinter runs in it
-  if (loadingHelpers()) return [{ name: 'sinter', api: { options, source: (f: string) => f } }, { name: 'sinter:post' }, { name: 'sinter:css-images' }, { name: 'sinter:fonts' }, { name: 'sinter:font-check' }, { name: 'sinter:pages' }, { name: 'sinter:compile-hints' }, { name: 'sinter' }, { name: 'sinter:html-in' }, { name: 'sinter:html-out' }];
+  if (loadingHelpers()) return [{ name: 'sinter', api: { options, source: (f: string) => f } }, { name: 'sinter:post' }, { name: 'sinter:css-images' }, { name: 'sinter:fonts' }, { name: 'sinter:font-check' }, { name: 'sinter:pages' }, { name: 'sinter:compile-hints' }, { name: 'sinter' }, { name: 'sinter:html-in' }, { name: 'sinter:html-out' }, { name: 'sinter:server-html' }];
   // options renamed (docs/proposals/vocabulary.md): what to write instead
   const was = options as { speculation?: unknown; earlyBudget?: unknown; fonts?: { inline?: unknown; preload?: unknown } };
   if (was.speculation !== undefined) throw new Error(`sinter({ speculation }) is renamed to \`prefetch: { html: ${htmlOf(was.speculation)} }\`, beside the next page's data (\`prefetch: { data }\`)`);
@@ -482,6 +488,15 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   if (unknown) throw new Error(`sinter({ ${unknown} }) is not an option.${didYouMean(unknown, OPTIONS)}`);
   if (options.fonts !== undefined && options.fonts !== false && (typeof options.fonts !== 'object' || options.fonts === null)) {
     throw new Error(`sinter({ fonts }): takes \`false\` or \`{ bundle, preload }\`, not ${JSON.stringify(options.fonts)}`);
+  }
+  const htmlPaths = typeof options.embed === 'object' && options.embed ? options.embed.html : null;
+  /** the helpers and components the server has too, by the names the pages' functions call them (`md.parse`: `parse`, `md$parse`) */
+  const serverHelpers = new Map(typeof options.embed === 'object' ? (options.embed.helpers ?? []).flatMap((n) => [[n.split('.').at(-1)!, n], [n.replaceAll('.', '$'), n]] as const) : []);
+  if (typeof options.embed === 'object') {
+    if (!Array.isArray(htmlPaths) || htmlPaths.some((p) => typeof p !== 'string' || !p.startsWith('/'))) throw new Error("sinter({ embed: { html } }): takes a list of paths, `['/', '/article/:slug']`");
+    if (options.embed.helpers !== undefined && (!Array.isArray(options.embed.helpers) || options.embed.helpers.some((h) => typeof h !== 'string'))) throw new Error("sinter({ embed: { helpers } }): takes a list of names, `['tags', 'md.parse']`");
+    if (options.firstPaint === false) throw new Error('sinter({ embed: { html } }) needs `firstPaint`: the script in the head draws over what the server wrote');
+    if (options.incremental) throw new Error('sinter({ embed: { html } }) does not work with `incremental` yet');
   }
   if (options.compiler !== undefined) checkCompiler(options.compiler);
   /** builds of many pages: the threads they compile in (none: this one) */
@@ -611,7 +626,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    */
   const EARLY_FLAGS = (() => { for (const f of ['./runtime/early-flags.js', './runtime/early-flags.ts']) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; })();
   const earlyUsed = new Map<string, string[]>();
-  const earlyFlags = (draw: boolean, waits: boolean) => { const on = new Set([...earlyPages.keys()].flatMap((rel) => earlyUsed.get(rel) ?? EARLY_PARTS)); return EARLY_PARTS.map((p) => `export const ${p} = ${on.has(p)};`).join('\n') + `\nexport const CONFIG = ${!!appEarly};\nexport const OBSERVING = ${!draw};\nexport const DRAWING = ${draw};\nexport const WAITING = ${waits};\n`; };
+  const earlyFlags = (draw: boolean, waits: boolean) => { const on = new Set([...earlyPages.keys()].flatMap((rel) => earlyUsed.get(rel) ?? EARLY_PARTS)); return EARLY_PARTS.map((p) => `export const ${p} = ${on.has(p)};`).join('\n') + `\nexport const SERVED = ${!!htmlPaths};\nexport const CONFIG = ${!!appEarly};\nexport const OBSERVING = ${!draw};\nexport const DRAWING = ${draw};\nexport const WAITING = ${waits};\n`; };
   /**
    * `texts`: builds, the page's entries of the built-in messages in its language, as its dictionary holds them (packed):
    * the early script's modules get the texts in place of the calls (`inlineTexts`); `refs`: a message referenced
@@ -872,6 +887,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const fontPages = new Set<string>();
   /** build: the text families of each bundled stylesheet's faces without `font-display` (`textFamilies`), by its file */
   const textOf = new Map<string, Promise<Set<string>>>();
+  /** build: the early parts of the pages of `embed: { html }`, by file */
+  const htmlParts = new Map<string, EarlyParts>();
   /** build: each page's embedded-data placeholders and the paths it answers at, by file */
   const embedPages = new Map<string, { file: string; paths: string[]; arrays?: string[]; data: EmbedSlot[]; compute?: ComputeCall[] }>();
   /** origins of resources that could have been requested early, not listed in `origins` (reported once per build) */
@@ -2244,7 +2261,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       ...(firstPaint ? { observe: true } : {}),
       ...(drawOff(p) ? { draw: false } : drawPkgs.on ? { drawPackages: true } : {}),
       ...(dev ? {} : { headMark }),
-      ...(options.embed && !dev ? { embed: true } : {}),
+      ...(options.embed && !dev ? { embed: true, ...(htmlPaths ? { earlyParts: true, idle: (early: string) => serverHelpers.has(/([\w-]+)(?:\.early)?\.\w+$/.exec(early)![1]!) } : {}) } : {}),
       ...(options.embed && options.compute?.length && !dev ? { compute: options.compute } : {}),
       componentCss: (name) => `${COMPONENT_CSS}${name}.css`,
       ...(p.swap ? { swapList: swapId(group) } : {}),
@@ -2308,6 +2325,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     if (out.early) setModule(`${EARLY}${rel}.js`, out.early, out.earlyMap);
     if (!dev && out.embed.length) embedPages.set(rel, { file: pageFile(rel, resolved?.base ?? '/', out.path), paths: pagePaths(rel, resolved?.base ?? '/', out.path), ...(out.urlArrays ? { arrays: out.urlArrays } : {}), data: out.embed, ...(out.compute ? { compute: out.compute } : {}) });
     else embedPages.delete(rel);
+    if (out.earlyParts && embedPages.has(rel)) htmlParts.set(rel, out.earlyParts); else htmlParts.delete(rel);
     if (out.module.includes(`/transition';`)) holdPages.add(rel); else holdPages.delete(rel);
     if (out.contentNs) pageNs.set(rel, out.contentNs);
     return { out, p };
@@ -3144,7 +3162,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // an API with a token: the core's calls into the token module (src/token.ts); any API: the request layer's lookup of
         // its settings (`APIS`); a page with a draw: the page module's take of the data the draw read (`DRAW`);
         // one whose early file sends requests: its take of their responses (`EARLY_REQ`), or a swap hands over requests
-        return flagsModule(coreUsed, share, !!options.swap, !!proj().apis?.list.some((a) => a.token), !!proj().apis?.list.length, drawPages.size > 0, !!options.swap || askPages.size > 0 || drawPages.size > 0 || [...earlyPages.values()].some((code) => runtimeNames(code).includes('requests')), tapPages.size > 0);
+        return flagsModule(coreUsed, share, !!options.swap, !!proj().apis?.list.some((a) => a.token), !!proj().apis?.list.length, drawPages.size > 0, !!options.swap || askPages.size > 0 || drawPages.size > 0 || [...earlyPages.values()].some((code) => runtimeNames(code).includes('requests')), tapPages.size > 0, !!htmlPaths);
       }
       // a helper module the early files share: the stub, which takes their instance (shared-build.ts)
       if (!dev && helperFiles.size && !id.startsWith('\0') && !/[?#]/.test(id) && isAbsolute(id)) {
@@ -4527,16 +4545,43 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
       htmlCount.kept = htmlCount.through = 0;
     },
   };
+  // `embed: { html }`: the listed pages as templates, made from the pages as Vite wrote them
+  const serverPages: Plugin = {
+    name: 'sinter:server-html',
+    enforce: 'post',
+    generateBundle: {
+      order: 'post',
+      async handler(_, bundle) {
+        // called without a list as well under `--watch`, which keeps every hook
+        if (!htmlPaths) return;
+        const manifest = bundle[EMBED_FILE], text = (x: (typeof bundle)[string] | undefined) => (x?.type === 'asset' ? (typeof x.source === 'string' ? x.source : Buffer.from(x.source).toString()) : null);
+        const m = JSON.parse(text(manifest) ?? '{ "pages": [] }') as { pages: Array<{ file: string; paths: string[]; html?: Template }> };
+        for (const path of htmlPaths) {
+          const page = m.pages.find((x) => x.paths.includes(path));
+          if (!page) this.error(`sinter({ embed: { html } }): \`${path}\` is no page with embedded data. Pages with some: ${m.pages.map((x) => `\`${x.paths[0]}\``).join(', ') || 'none'}`);
+          if (page.html) continue;
+          const [rel, slots] = [...embedPages].find(([, x]) => x.file === page.file)!, early = htmlParts.get(rel), html = text(bundle[page.file]) ?? text(bundle[rel]);
+          if (early?.ir.si && early.ir.si.f == null) this.error(`sinter({ embed: { html } }): \`${path}\` needs a session (\`data-sn-signed-in\`), which the server cannot see`);
+          const made = early && html !== null ? serverTemplate(html, early, [...slots.data, ...(slots.compute ?? [])], serverHelpers) : null;
+          if (!made) { this.warn(`${path}: nothing of it can be written on the server; it is served as without \`html\``); continue; }
+          page.html = made.template;
+          resolved?.logger.info(`sinter: ${path}: finished HTML for ${made.filled} bindings${made.left.length ? `, left to the browser:\n  ${made.left.join('\n  ')}` : ''}`);
+        }
+        if (manifest?.type === 'asset') manifest.source = JSON.stringify(m, null, 2) + '\n';
+      },
+    },
+  };
   // hooks a build has no use for: the bundler calls one for each chunk (`renderChunk`, `augmentChunkHash`), and hands its
   // whole bundle over for the others, which takes longer the more pages there are
   const optional: Array<[Plugin, 'renderChunk' | 'augmentChunkHash' | 'generateBundle' | 'writeBundle', () => boolean]> = [
     [main, 'renderChunk', () => !!content?.namespaces.size], [main, 'augmentChunkHash', () => !!content?.namespaces.size],
     [fontCheck, 'generateBundle', () => preloads.length > 0], [compileHints, 'generateBundle', () => !!options.compileHints || !!content?.namespaces.size],
     [crossLate, 'generateBundle', () => !!proj().helpersFile], [crossLate, 'writeBundle', () => !!store],
+    [serverPages, 'generateBundle', () => !!htmlPaths],
   ];
   const hooks = optional.map(([plugin, name]) => plugin[name]);
   unusedHooks = () => optional.forEach(([plugin, name, used], i) => { (plugin as unknown as Record<string, unknown>)[name] = dev || resolved?.build.watch || used() ? hooks[i] : undefined; });
-  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, crossLate];
+  return [main, htmlOut, post, cssImages, fonts, htmlIn, fontCheck, pages, compileHints, serverPages, crossLate];
 }
 
 /**

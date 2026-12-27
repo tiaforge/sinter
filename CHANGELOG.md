@@ -15,6 +15,13 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Added
+
+- Experimental: `sinter({ embed: { html: ['/article/:slug'], helpers: ['tags'] } })` makes a template of each listed page, which
+  sinter-axum fills with the page's data (its feature `html`), for crawlers and link previews that run no script. The browser
+  keeps that HTML. Helpers named in `helpers` are your server's (`.helper("tags", …)`); what the server can't write is drawn by
+  the browser. It may change in any release ([finished HTML for chosen pages](docs/server.md#finished-html-for-chosen-pages)).
+
 ### Fixed
 
 - `sinter({ fonts: { preload } })` preloads the file a page's text is in with version 6 of the Fontsource packages, too. For

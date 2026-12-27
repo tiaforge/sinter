@@ -114,6 +114,10 @@ pub(crate) struct PageDesc {
     #[serde(default)]
     pub arrays: Vec<String>,
     pub data: Vec<PlaceholderDesc>,
+    /// experimental, `sinter({ embed: { html } })`: the page as a template
+    #[cfg(feature = "html")]
+    #[serde(default)]
+    pub html: Option<crate::html::Template>,
     /// the page's jobs: helper calls the server runs over its data
     #[cfg(feature = "compute")]
     #[serde(default)]
@@ -260,6 +264,8 @@ pub(crate) struct Page {
     pub paths: Vec<String>,
     pub arrays: Vec<String>,
     pub parts: Vec<Bytes>,
+    #[cfg(feature = "html")]
+    pub html: Option<crate::html::Template>,
     pub placeholders: Vec<PlaceholderDesc>,
     #[cfg_attr(not(feature = "compute"), allow(dead_code))]
     pub slots: Vec<Slot>,
@@ -335,7 +341,13 @@ pub(crate) fn load(dir: &Path, compiled: Option<&str>) -> Result<Build, Error> {
             #[cfg(not(feature = "compute"))]
             let jobs = Vec::new();
             split(&html, p.paths, p.data, jobs)
-                .map(|pg| Page { file: p.file.clone(), arrays: p.arrays.clone(), ..pg })
+                .map(|pg| Page {
+                    file: p.file.clone(),
+                    arrays: p.arrays.clone(),
+                    #[cfg(feature = "html")]
+                    html: p.html.clone(),
+                    ..pg
+                })
                 .map_err(|e| Error(format!("{}: {}", file.display(), e.0)))
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -431,6 +443,8 @@ pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<Placeh
         paths,
         arrays: Vec::new(),
         parts,
+        #[cfg(feature = "html")]
+        html: None,
         placeholders: out,
         slots,
         #[cfg(feature = "compute")]
