@@ -28,23 +28,24 @@ const make = (options: Parameters<typeof sinter>[0], outDir = join(out, 'other')
 };
 const read = (f: string) => readFileSync(join(out, 'dist', f), 'utf8');
 const data = JSON.parse(readFileSync(join(app, 'data.json'), 'utf8')) as Record<string, unknown>;
-interface Manifest { pages: Array<{ data: Array<{ id: number; resource: string }>; html?: { text: string; helpers: string[] } }> }
-let manifest: Manifest, plain: string, reading: string, own: string;
+interface Manifest { pages: Array<{ data: Array<{ id: number; resource: string }>; html?: { head: string; text: string; helpers: string[] } }> }
+let manifest: Manifest, plain: string, reading: string, own: string, values: string;
 
 beforeAll(async () => {
-  await make({ embed: { html: ['/', '/read/', '/own/'], helpers: ['tags', 'stars'] } }, join(out, 'dist'));
+  await make({ embed: { html: ['/', '/read/', '/own/', '/values/'], helpers: ['tags', 'stars'] } }, join(out, 'dist'));
   manifest = JSON.parse(read('sinter-embed.json')) as Manifest;
   plain = read('index.html');
   reading = read('read/index.html');
   own = read('own/index.html');
+  values = read('values/index.html');
 });
 
 /** without the names' hashes, which change with the runtime */
 const unhashed = (s: string) => s.replace(/(\/assets\/[\w.-]+?)-[\w-]{8}\.(js|css)/g, '$1.$2');
 
 test('the build the server test fills is this one', () => {
-  const files = { 'index.html': unhashed(plain), 'read/index.html': unhashed(reading), 'own/index.html': unhashed(own), 'sinter-embed.json': unhashed(JSON.stringify(manifest, null, 1)) + '\n', 'data.json': readFileSync(join(app, 'data.json'), 'utf8') };
-  if (process.env.UPDATE) { for (const d of ['read', 'own']) mkdirSync(join(kept, d), { recursive: true }); for (const [f, s] of Object.entries(files)) writeFileSync(join(kept, f), s); }
+  const files = { 'index.html': unhashed(plain), 'read/index.html': unhashed(reading), 'own/index.html': unhashed(own), 'values/index.html': unhashed(values), 'sinter-embed.json': unhashed(JSON.stringify(manifest, null, 1)) + '\n', 'data.json': readFileSync(join(app, 'data.json'), 'utf8') };
+  if (process.env.UPDATE) { for (const d of ['read', 'own', 'values']) mkdirSync(join(kept, d), { recursive: true }); for (const [f, s] of Object.entries(files)) writeFileSync(join(kept, f), s); }
   for (const [f, s] of Object.entries(files)) expect(readFileSync(join(kept, f), 'utf8')).toBe(s);
 });
 
@@ -57,13 +58,13 @@ test('what stays with the browser is said, with the reason', () => {
 });
 
 /** its place in the manifest */
-const READ = 2;
+const READ = 2, VALUES = 3;
 /** the page of data alone, as a server without `html` sends it */
-const withData = (page = 0) => manifest.pages[page]!.data.reduce((h, d) => h.replace(`data-sn="${d.id}"></script>`, () => `data-sn="${d.id}">${JSON.stringify(data[d.resource]).replace(/</g, '\\u003c')}</script>`), [plain, own, reading][page]!);
+const withData = (page = 0) => manifest.pages[page]!.data.reduce((h, d) => h.replace(`data-sn="${d.id}"></script>`, () => `data-sn="${d.id}">${JSON.stringify(data[d.resource]).replace(/</g, '\\u003c')}</script>`), [plain, own, reading, values][page]!);
 const finished = (page = 'finished') => readFileSync(join(kept, `${page}.html`), 'utf8');
 /** a page's module as one script: the pages share a chunk, which jsdom loads none of */
 async function bundled(html: string): Promise<string> {
-  const name = /src="\/assets\/(index|read|own)[\w-]*\.js" async/.exec(html)![1]!, file = [...(plain + reading + own).matchAll(/src="\/(assets\/[\w-]+\.js)" async/g)].map((m) => m[1]!).find((f) => f.startsWith(`assets/${name}`))!;
+  const name = /src="\/assets\/(index|read|own|values)[\w-]*\.js" async/.exec(html)![1]!, file = [...(plain + reading + own + values).matchAll(/src="\/(assets\/[\w-]+\.js)" async/g)].map((m) => m[1]!).find((f) => f.startsWith(`assets/${name}`))!;
   const { output } = await rolldown({ input: join(out, 'dist', file) }).then((b) => b.generate({ codeSplitting: false }));
   return output[0]!.code;
 }
@@ -73,7 +74,7 @@ async function bundled(html: string): Promise<string> {
  */
 async function drawn(html: string, run?: 'early' | 'mounted', then?: (w: Window) => void, answers = data): Promise<{ shown: string; gone: number; asked: string[] }> {
   const page = html.replace(/<script src="(\/assets\/[\w.-]+)"><\/script>/g, (_, s: string) => {
-    const file = /-head/.exec(s) && [...(plain + reading + own).matchAll(/src="\/(assets\/[^"]+-head-[^"]+)"/g)].map((m) => m[1]!).find((f) => unhashed('/' + f) === unhashed(s));
+    const file = /-head/.exec(s) && [...(plain + reading + own + values).matchAll(/src="\/(assets\/[^"]+-head-[^"]+)"/g)].map((m) => m[1]!).find((f) => unhashed('/' + f) === unhashed(s));
     return run && file ? `<script>${read(file).replace(/<\/script/gi, '<\\/script')}</script>` : '';
   });
   let gone = 0;
@@ -113,9 +114,26 @@ test('the finished page shows what the browser draws from the data', async () =>
   expect((await drawn(finished(), 'early')).shown).toBe(browser);
 });
 
+test('values are what they are in JavaScript, where Jinja differs', async () => {
+  const browser = (await drawn(withData(VALUES), 'early')).shown;
+  expect(browser).toContain('is true, null');
+  expect(browser).toContain('1e+21');
+  expect((await drawn(finished('finished-values'))).shown).toBe(browser);
+});
+
+test('the head has the scripts and styles, and nothing of the data', () => {
+  for (const p of manifest.pages) {
+    expect(p.html!.head).toMatch(/^<!DOCTYPE html><html lang="en"><head>[\s\S]*<script/);
+    expect(p.html!.head).not.toMatch(/\{[{%]|application\/json/);
+  }
+  // the title that shows data comes after it
+  expect(manifest.pages[READ]!.html!.head).not.toContain('<title');
+  expect(manifest.pages[VALUES]!.html!.head).toContain('<title>Values</title>');
+});
+
 test('the browser keeps the page and does not draw it again, except for the places with something of its own', async () => {
   // (the list with the helper only the browser has)
-  expect(finished()).toContain('<html data-sn-left="5 8" data-sn-zone="60,');
+  expect(finished()).toContain('<meta data-sn-left="5 8" data-sn-zone="60,');
   const mine = finished().replace('data-sn-left="5 8"', 'data-sn-left="8"'), mounted = await drawn(withData(), 'mounted');
   expect(await drawn(finished(), 'mounted')).toEqual({ ...mounted, gone: 3 });
   // the page module writes what is not there yet (the helper's text) into the rows as they are
@@ -152,7 +170,7 @@ test('data the page only shows stays out of it, and is loaded when a change need
 });
 
 test('a path that is no page with embedded data, and options it does not work with, are errors', async () => {
-  await expect(make({ embed: { html: ['/nowhere'] } })).rejects.toThrow('`/nowhere` is no page with embedded data. Pages with some: `/`, `/own/`, `/read/`');
+  await expect(make({ embed: { html: ['/nowhere'] } })).rejects.toThrow('`/nowhere` is no page with embedded data. Pages with some: `/`, `/own/`, `/read/`, `/values/`');
   expect(() => sinter({ embed: { html: 'x' as never } })).toThrow('takes a list of paths');
   expect(() => sinter({ embed: { html: ['/'] }, firstPaint: false })).toThrow('needs `firstPaint`');
 });

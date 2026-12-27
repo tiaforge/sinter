@@ -210,8 +210,10 @@ something needs it.
 
 Things to know:
 
-- The layer waits for all of a page's data before it sends it. If a request fails, the answer has its error status (`502`, `504`).
-  A page with data the server leaves to the browser (`skip`, a resolver's `None`) is sent like any other.
+- The layer sends the page's head at once, with its styles and scripts, and the rest when all of its data is there. A title or
+  another tag that shows data comes with the rest. If a request fails, the page ends in the error text; with `.stream(false)`
+  the layer waits for the data first, and a failure is a real `502` or `504`, which crawlers understand better.
+- Without all of its data (`skip`, a resolver's `None`), or when a helper fails, the page is sent for the browser to draw.
 - HTML from a helper is escaped, unless it returns `Value::from_safe_string(…)`: only for HTML that is safe to show.
 - No finished page is kept. To send the same page again without filling it, put a CDN or a caching middleware in front, with a
   `cache_control` that allows it, for pages that are the same for everyone.

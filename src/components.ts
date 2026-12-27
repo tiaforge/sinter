@@ -65,7 +65,7 @@ const feature: Feature = {
       if (!keys) return void (refs(a)[b] = el);
       const i = live.get(el);
       // filled by a server (served.ts), as by its early renderer
-      if (F.SERVED && !i && el.firstChild && el.ownerDocument.documentElement.hasAttribute('data-sn-left')) (el as any)[EARLY_CMP] = true;
+      if (F.SERVED && !i && el.firstChild && el.ownerDocument.querySelector('[data-sn-left]')) (el as any)[EARLY_CMP] = true;
       if (i) {
         // after the render: `propsChanged()` once, when a prop is another value
         if (i.c && Object.keys(b).some((k) => !Object.is(b[k], i.p[k]))) i.c = 2;

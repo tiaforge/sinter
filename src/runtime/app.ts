@@ -969,7 +969,7 @@ export function mount(root: Document | Element, o: MountOptions): App {
   const absent: Map<string, () => void> = F.SERVED ? new Map() : (undefined as never);
   const bad = new Set<number>();
   // what a server wrote into the page stays, and its rows, branches and texts are taken over (served.ts)
-  const served = F.SERVED && !!doc.documentElement?.hasAttribute('data-sn-left'), seams: Comment[] = F.SERVED ? [] : (undefined as never);
+  const marks = F.SERVED ? doc.querySelector?.('[data-sn-left]') : null, served = !!marks, seams: Comment[] = F.SERVED ? [] : (undefined as never);
   const tw = doc.createTreeWalker(root, 129 /* SHOW_ELEMENT | SHOW_COMMENT */);
   for (let n = tw.nextNode(); n; n = tw.nextNode()) {
     // a comment: `<!--sn 4-->` is root 4 (`<!--sn-->`, an anchor in a row, is none)
@@ -1051,7 +1051,7 @@ export function mount(root: Document | Element, o: MountOptions): App {
   flushing = true;
   try { walk(rootRbs, 2); syncSelects(); for (const h of app.afterFlush) h([]); } finally { flushing = false; }
   // (a page swapped in is not that server's)
-  if (served) doc.documentElement.removeAttribute('data-sn-left');
+  marks?.removeAttribute('data-sn-left');
   if (dirty.length) { scheduled = true; env.queueMicrotask(app.flush); }
   // what the visitor did before now, once what mounted is rendered: no event of theirs comes in between
   if (F.TAPS && F.EVENTS) env.queueMicrotask(retake);
@@ -2015,7 +2015,7 @@ export function mount(root: Document | Element, o: MountOptions): App {
             let asked = false;
             absent.set(def.name, () => { if (!asked && !c) { asked = true; void l.load(undefined, true); } });
             // (times of another zone)
-            if (otherTimes(doc.documentElement.getAttribute('data-sn-zone')?.replace('* ', ''))) absent.get(def.name)!();
+            if (otherTimes(marks!.getAttribute('data-sn-zone')?.replace('* ', ''))) absent.get(def.name)!();
             return l.settle(true);
           }
         }

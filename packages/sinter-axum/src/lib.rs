@@ -429,6 +429,8 @@ impl Embed {
         Ok(EmbedLayer(Arc::new(Inner {
             #[cfg(feature = "html")]
             html,
+            #[cfg(feature = "html")]
+            heads: pages.iter().map(|p| gzip::Page::new(&[p.html.as_ref().map(|h| h.head.clone()).unwrap_or_default().into()])).collect(),
             #[cfg(feature = "compute")]
             compute,
             hidden,
@@ -496,6 +498,9 @@ impl Embed {
 struct Inner {
     #[cfg(feature = "html")]
     html: html::Pages,
+    /// the first part of each page with a template, compressed too
+    #[cfg(feature = "html")]
+    heads: Vec<gzip::Page>,
     /// [`Embed::compute`]: the workers, for a build with jobs
     #[cfg(feature = "compute")]
     compute: Option<compute::Pool>,
@@ -781,24 +786,10 @@ async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bo
             .boxed()
         })
         .collect();
-    // a page with a template, once its data is there: a failure is its status; without all of it, the page as any other
     #[cfg(feature = "html")]
-    let data = if page.html.is_some() {
-        let data = futures_util::future::join_all(data).await;
-        if let Some(status) = data.iter().find_map(|f| if let Fill::Failed(s) = f { Some(*s) } else { None }) {
-            let doc = format!("<!DOCTYPE html><html><head><meta charset=\"utf-8\">{}", error_tail(&embed.0));
-            return res.status(status).body(Body::from(doc)).unwrap();
-        }
-        if let Some(html) = write_html(&embed, page, &params, &data) {
-            if gz {
-                res = res.header(header::CONTENT_ENCODING, "gzip");
-            }
-            return res.body(Body::from(if gz { gzip::whole(html.as_bytes()) } else { html.into() })).unwrap();
-        }
-        data.into_iter().map(|f| std::future::ready(f).boxed()).collect()
-    } else {
-        data
-    };
+    if page.html.is_some() {
+        return render_html(embed, i, params, data, gz, res).await;
+    }
     let fills = slots(&embed, i, data, deadline);
     let n = fills.len().max(1);
     if gz {
@@ -969,22 +960,55 @@ async fn render_gzip(
     res.header(header::CONTENT_ENCODING, "gzip").status(StatusCode::OK).body(Body::from(out)).unwrap()
 }
 
-/// A page with its content in it (`html` in the manifest); None when some of its data is not there.
+/// A page with its content in it (`html` in the manifest): its head at once, the rest when all of its data is there.
 #[cfg(feature = "html")]
-fn write_html(embed: &EmbedLayer, page: &Page, params: &HashMap<String, Param>, data: &[Fill]) -> Option<String> {
-    let data =
-        page.placeholders.iter().zip(data).map(|(p, f)| if let Fill::Data(j) = f { Some((p.id, p.resource.as_str(), j)) } else { None });
-    let url = params.iter().map(|(k, v)| {
-        (
-            k.clone(),
-            match v {
-                Param::One(s) => Value::from(s.as_str()),
-                Param::List(l) => Value::from(l.clone()),
-            },
-        )
-    });
-    let made = embed.0.html.write(&page.file, Value::from_iter(url), &data.collect::<Option<Vec<_>>>()?);
-    made.inspect_err(|e| eprintln!("sinter-axum: {}: {e}", page.file)).ok()
+async fn render_html(
+    embed: EmbedLayer,
+    i: usize,
+    params: Arc<HashMap<String, Param>>,
+    data: Vec<BoxFuture<'static, Fill>>,
+    gz: bool,
+    mut res: http::response::Builder,
+) -> Response<Body> {
+    if gz {
+        res = res.header(header::CONTENT_ENCODING, "gzip");
+    }
+    let (e, stream) = (embed.clone(), embed.0.stream);
+    let head = &embed.0.heads[i];
+    let rest = async move {
+        let page = &e.0.pages[i];
+        let data = futures_util::future::join_all(data).await;
+        let failed = data.iter().find_map(|f| if let Fill::Failed(s) = f { Some(*s) } else { None });
+        let html = if failed.is_some() {
+            error_tail(&e.0)
+        } else {
+            let url = params.iter().map(|(k, v)| {
+                let v = match v {
+                    Param::One(s) => Value::from(s.as_str()),
+                    Param::List(l) => Value::from(l.clone()),
+                };
+                (k.clone(), v)
+            });
+            let data = page.placeholders.iter().zip(&data);
+            let data: Vec<_> = data.map(|(p, f)| (p.id, p.resource.as_str(), if let Fill::Data(j) = f { Some(j) } else { None })).collect();
+            e.0.html.write(&page.file, Value::from_iter(url), &data)
+        };
+        let body: Bytes = if gz {
+            let mut w = gzip::Writer::new(&e.0.heads[i]);
+            w.data(html.as_bytes());
+            w.finish()
+        } else {
+            html.into()
+        };
+        (failed, body)
+    };
+    let first = if gz { head.first.clone() } else { head.raw() };
+    if stream {
+        let rest = stream::once(async move { Ok(rest.await.1) });
+        return res.body(Body::from_stream(stream::iter([Ok::<_, Infallible>(first)]).chain(rest))).unwrap();
+    }
+    let (failed, body) = rest.await;
+    res.status(failed.unwrap_or(StatusCode::OK)).body(Body::from([first, body].concat())).unwrap()
 }
 
 /// The end of a page whose data failed, from inside its head: a redirect to the error page if there

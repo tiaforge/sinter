@@ -208,11 +208,7 @@ function lazyScripts(parts: CompiledParts, options: CompileOptions): string {
 }
 
 function setEarly(out: CompileResult, early: EarlyParts | null, options: CompileOptions, pageFns?: readonly string[]) {
-  if (options.earlyParts && early) {
-    const lines = new MappedLines(), lang = options.locale?.name ?? early.lang;
-    importLines(lines, { ...early, renderers: {} }, options, lang, early.fns);
-    out.earlyParts = { ...early, server: { ...(lang ? { lang } : {}), imports: lines.text() } };
-  } else delete out.earlyParts;
+  if (options.earlyParts && early) out.earlyParts = { ...early, lang: options.locale?.name ?? early.lang }; else delete out.earlyParts;
   const ask = askLines(early, options), alone = !!early?.alone;
   if (ask && !alone) out.earlyAsk = `import { ${ask.uses.join(', ')} } from '${RUNTIME}/early';\n\n${ask.code}`; else delete out.earlyAsk;
   const lines = alone ? null : earlyLines(ask ? withoutRequests(early!) : early, options, pageFns);

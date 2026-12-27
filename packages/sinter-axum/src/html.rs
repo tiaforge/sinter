@@ -5,12 +5,17 @@ use std::{borrow::Cow, collections::HashMap, fmt::Write, sync::Arc};
 
 use bytes::Bytes;
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
-use minijinja::{AutoEscape, Environment, Error, Output, UndefinedBehavior, Value, value::Rest};
+use minijinja::{
+    AutoEscape, Environment, Error, Output, UndefinedBehavior, Value,
+    value::{Rest, ValueKind},
+};
 use serde::Deserialize;
 
 /// A page's template, as `sinter-embed.json` has it.
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct Template {
+    /// the page up to its first content, sent while the data is fetched
+    pub head: String,
     text: String,
     dates: HashMap<String, Table>,
     helpers: Vec<String>,
@@ -33,11 +38,40 @@ fn text(v: &Value) -> Cow<'_, str> {
     if let Some(t) = v.as_str() {
         return t.into();
     }
-    match f64::try_from(v.clone()) {
-        _ if none(v) => "".into(),
-        // a number as JavaScript writes it
-        Ok(n) if v.is_number() && n.fract() == 0.0 && n.abs() < 1e15 => (n as i64).to_string().into(),
-        _ => v.to_string().into(),
+    match v.kind() {
+        ValueKind::Undefined | ValueKind::None => "".into(),
+        ValueKind::Bool => if v.is_true() { "true" } else { "false" }.into(),
+        ValueKind::Number => number(v).map_or_else(|| "NaN".into(), written).into(),
+        ValueKind::Seq | ValueKind::Iterable => {
+            v.try_iter().map(|l| l.map(|x| text(&x).into_owned()).collect::<Vec<_>>().join(",")).unwrap_or_default().into()
+        }
+        _ => "[object Object]".into(),
+    }
+}
+/// A value in a text put together, where nothing is a word.
+fn part(v: &Value) -> Cow<'_, str> {
+    match v.kind() {
+        ValueKind::None => "null".into(),
+        ValueKind::Undefined => "undefined".into(),
+        _ => text(v),
+    }
+}
+/// A number as JavaScript writes it.
+fn written(n: f64) -> String {
+    if n != 0.0 && !(1e-6..1e21).contains(&n.abs()) {
+        format!("{n:e}").replace('e', "e+").replace("+-", "-")
+    } else {
+        format!("{}", n + 0.0)
+    }
+}
+/// A value as a number; None: `NaN`.
+fn number(v: &Value) -> Option<f64> {
+    match v.kind() {
+        ValueKind::None => Some(0.0),
+        ValueKind::Bool => Some(v.is_true() as u8 as f64),
+        ValueKind::Number => v.to_string().parse().ok().filter(|n: &f64| !n.is_nan()),
+        ValueKind::String => Some(v.as_str()?.trim()).map(|t| if t.is_empty() { Some(0.0) } else { t.parse().ok() })?,
+        _ => None,
     }
 }
 fn escape(out: &mut impl Write, t: &str) -> std::fmt::Result {
@@ -106,6 +140,28 @@ impl Pages {
             |m| Date::new(year, m, 1).ok()?.to_zoned(zone.clone()).ok().map(|z| (z.offset().seconds() / 60, z.timestamp().as_second()));
         let said: Vec<String> = [at(1), at(7)].into_iter().flatten().map(|(o, s)| format!("{o},{s},{s}")).collect();
         env.add_global("zone", said.join(" "));
+        // where JavaScript differs from Jinja: conditions, texts put together, comparisons, sums
+        env.add_filter("on", |v: Value| matches!(v.kind(), ValueKind::Seq | ValueKind::Map | ValueKind::Iterable) || v.is_true());
+        env.add_filter("str", |v: Value| part(&v).into_owned());
+        env.add_filter("less", |a: Value, b: Value, same: bool| {
+            let by = match (a.as_str(), b.as_str()) {
+                (Some(a), Some(b)) => Some(a.cmp(b)),
+                _ => number(&a).zip(number(&b)).and_then(|(a, b)| a.partial_cmp(&b)),
+            };
+            by.is_some_and(|by| by.is_lt() || (same && by.is_eq()))
+        });
+        env.add_filter("calc", |a: Value, op: &str, b: Value| {
+            if op == "+" && (a.as_str().is_some() || b.as_str().is_some()) {
+                return Value::from(part(&a) + part(&b));
+            }
+            Value::from(number(&a).zip(number(&b)).map_or(f64::NAN, |(a, b)| match op {
+                "+" => a + b,
+                "-" => a - b,
+                "*" => a * b,
+                "/" => a / b,
+                _ => a % b,
+            }))
+        });
         env.add_filter("value", |v: Value, or: Value| if none(&v) { or } else { v });
         env.add_filter("len", |v: Value| v.as_str().map_or(v.len().unwrap_or(0), |s| s.encode_utf16().count()));
         env.add_filter("by", |l: Value, key: String, v: Value| {
@@ -148,7 +204,8 @@ impl Pages {
         // `encodeURIComponent`; what the browser refuses in a path (runtime/url.ts `$hv`) is left out
         env.add_filter("uri", |v: Value| {
             let mut out = String::new();
-            for b in Some(text(&v)).filter(|t| t != "." && t != "..").iter().flat_map(|t| t.bytes()) {
+            let t = text(&v);
+            for b in t.bytes().filter(|_| t != "." && t != "..") {
                 match b {
                     b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => {
                         out.push(b as char)
@@ -171,16 +228,26 @@ impl Pages {
         Ok(Pages(env))
     }
 
-    /// The page with its data: each resource by its placeholder's number and name.
-    pub fn write(&self, page: &str, url: Value, data: &[(u32, &str, &Bytes)]) -> Result<String, String> {
-        let mut r = Vec::with_capacity(data.len());
-        let mut all = Vec::with_capacity(data.len() + 2);
-        for (id, name, json) in data {
-            r.push((name.to_string(), serde_json::from_slice::<Value>(json).map_err(|e| e.to_string())?));
-            all.push((format!("json{id}"), Value::from_safe_string(String::from_utf8_lossy(json).into_owned())));
-        }
-        all.push(("r".into(), Value::from_iter(r)));
-        all.push(("url".into(), url));
-        self.0.get_template(page).and_then(|t| t.render(Value::from_iter(all))).map_err(|e| format!("{e:#}"))
+    /// The page after its `head`, with its data: each resource by its placeholder's number and name. Without all of it (`None`),
+    /// or when a helper fails, the page as any other, whose content the browser writes.
+    pub fn write(&self, page: &str, url: Value, data: &[(u32, &str, Option<&Bytes>)]) -> String {
+        let make = |all: bool| {
+            let mut r = Vec::with_capacity(data.len());
+            let mut vars = vec![("all".to_owned(), all.into()), ("url".into(), url.clone())];
+            for (id, name, json) in data.iter().filter_map(|(id, name, json)| Some((id, name, (*json)?))) {
+                if all {
+                    r.push((name.to_string(), serde_json::from_slice::<Value>(json).map_err(|e| e.to_string())?));
+                }
+                vars.push((format!("json{id}"), Value::from_safe_string(String::from_utf8_lossy(json).into_owned())));
+            }
+            vars.push(("r".into(), Value::from_iter(r)));
+            self.0.get_template(page).and_then(|t| t.render(Value::from_iter(vars))).map_err(|e| format!("{e:#}"))
+        };
+        let made = if data.iter().all(|d| d.2.is_some()) { make(true) } else { make(false) };
+        made.or_else(|e| {
+            eprintln!("sinter-axum: {page}: {e}");
+            make(false)
+        })
+        .unwrap_or_default()
     }
 }

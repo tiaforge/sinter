@@ -1,7 +1,8 @@
 // `sinter({ embed: { html } })`, experimental: a listed page as an ordinary Jinja template, which a server fills with a template
 // library it has already (sinter-axum: MiniJinja). Only plain things are translated: fields, comparisons, conditions, lists,
 // `date()`, `number()` without its format, and helpers the server has under the same name (`helpers`). Everything else is left
-// to the browser, as on a page without a template: the place it is in is in `<html data-sn-left>`, known at build time.
+// to the browser, as on a page without a template: the place it is in is named in `<meta data-sn-left>`, known at build time.
+// Where Jinja and JavaScript differ (an empty list is false there), a filter of the server's does as JavaScript: `on`, `str`, `less`, `calc`.
 // The comments between rows, branches and texts are for the page module, which takes them over (runtime/served.ts).
 import { parse, serialize, serializeOuter } from 'parse5';
 import { dateTable, type DateStyle } from './compiler/date-tables.js';
@@ -14,12 +15,13 @@ import { URL_ATTR } from './runtime/security.js';
 type N = any;
 /** a name of the page: what it is called in the template, or the expression it stands for */
 type Env = Record<string, string | { n: N; env: Env }>;
-/** `dates`: the tables `date` reads, by style; `helpers`: the server's functions it calls */
-export interface Template { text: string; dates: Record<string, unknown>; helpers: string[] }
+/** `head`: the page up to its first content, the same for every request; `text`: the template of the rest; `dates`: the tables `date` reads, by style; `helpers`: the server's functions it calls */
+export interface Template { head: string; text: string; dates: Record<string, unknown>; helpers: string[] }
 class Left extends Error {}
 const left = (why: string): never => { throw new Left(why); };
 const q = JSON.stringify, days = (t: string[] | null) => t && { days: t };
-const BINARY: Record<string, string> = { '===': '==', '!==': '!=', '==': '==', '!=': '!=', '<': '<', '<=': '<=', '>': '>', '>=': '>=', '+': '+', '-': '-', '*': '*', '/': '/', '%': '%' };
+/** a field of a value: `.name`, or `["$name"]` for a name Jinja does not take */
+const field = (name: string) => (/^[a-z_]\w*$/i.test(name) ? `.${name}` : `[${q(name)}]`), fields = (path: string) => path.split('.').map(field).join('');
 
 /** the page's functions as Jinja expressions; `calls`: the server's helpers, by the name the page's functions call them */
 function expressions(early: EarlyParts, lang: string | undefined, calls: Map<string, string>) {
@@ -36,16 +38,16 @@ function expressions(early: EarlyParts, lang: string | undefined, calls: Map<str
     return p && p.kind === 'init' ? known(p.value, o!.env) : { n, env };
   };
   const ex = (node: N, scope: Env): string => {
-    const { n, env } = known(node, scope), x = (m: N) => ex(m, env);
+    const { n, env } = known(node, scope), x = (m: N) => ex(m, env), on = (m: N) => test(m, env);
     switch (n.type) {
       case 'Literal': return n.value === null ? 'none' : /^(string|number|boolean)$/.test(typeof n.value) && !n.regex ? q(n.value) : left('a regular expression');
-      case 'Identifier': return n.name === 'undefined' ? 'none' : typeof env[n.name] === 'string' ? env[n.name] as string : left(`\`${n.name}\``);
+      case 'Identifier': return n.name === 'undefined' ? 'undefined' : typeof env[n.name] === 'string' ? env[n.name] as string : left(`\`${n.name}\``);
       case 'ChainExpression': case 'ParenthesizedExpression': case 'TSAsExpression': case 'TSNonNullExpression': return x(n.expression);
-      case 'TemplateLiteral': return `(${n.quasis.flatMap((s: N, i: number) => [q(s.value.cooked), ...(n.expressions[i] ? [x(n.expressions[i])] : [])]).join(' ~ ')})`;
-      case 'ConditionalExpression': return `(${x(n.consequent)} if ${x(n.test)} else ${x(n.alternate)})`;
-      case 'LogicalExpression': return n.operator === '??' ? `(${x(n.left)}|value(${x(n.right)}))` : `(${x(n.left)} ${n.operator === '&&' ? 'and' : 'or'} ${x(n.right)})`;
-      case 'UnaryExpression': return n.operator === '!' ? `(not ${x(n.argument)})` : left(`\`${n.operator}\``);
-      case 'BinaryExpression': { const text = n.operator === '+' && [n.left, n.right].some((m: N) => typeof m.value === 'string'); return `(${x(n.left)} ${text ? '~' : BINARY[n.operator] ?? left(`\`${n.operator}\``)} ${x(n.right)})`; }
+      case 'TemplateLiteral': return `(${n.quasis.flatMap((s: N, i: number) => [q(s.value.cooked), ...(n.expressions[i] ? [`${x(n.expressions[i])}|str`] : [])]).join(' ~ ')})`;
+      case 'ConditionalExpression': return `(${x(n.consequent)} if ${on(n.test)} else ${x(n.alternate)})`;
+      case 'LogicalExpression': return n.operator === '??' ? `(${x(n.left)}|value(${x(n.right)}))` : n.operator === '&&' ? `(${x(n.right)} if ${on(n.left)} else ${x(n.left)})` : `(${x(n.left)} if ${on(n.left)} else ${x(n.right)})`;
+      case 'UnaryExpression': return n.operator === '!' ? `(not ${on(n.argument)})` : left(`\`${n.operator}\``);
+      case 'BinaryExpression': return binary(n.operator, n.left, n.right, x);
       case 'SequenceExpression': return x(n.expressions.at(-1));
       case 'ArrayExpression': return `[${n.elements.map(x).join(', ')}]`;
       case 'ObjectExpression': return `{${n.properties.filter((p: N) => p.kind === 'init').map((p: N) => `${q(p.key.name ?? p.key.value)}: ${x(p.value)}`).join(', ')}}`;
@@ -56,15 +58,30 @@ function expressions(early: EarlyParts, lang: string | undefined, calls: Map<str
     }
     return left(`a \`${n.type}\``);
   };
+  /** a condition */
+  const test = (node: N, scope: Env): string => {
+    const { n, env } = known(node, scope), x = ex(n, env);
+    if (n.type === 'LogicalExpression' && n.operator !== '??') return `(${test(n.left, env)} ${n.operator === '&&' ? 'and' : 'or'} ${test(n.right, env)})`;
+    return n.type === 'BinaryExpression' && /^[=!<>]/.test(n.operator) || n.type === 'UnaryExpression' || /^(true|none|.*\|len\))$/.test(x) ? x : `(${x}|on)`;
+  };
+  const binary = (op: string, l: N, r: N, x: (m: N) => string): string => {
+    const [a, b] = [x(l), x(r)];
+    if (op === '===' || op === '!==') return `(${a} ${op.slice(0, 2)} ${b})`;
+    // (`x == null`: undefined, too)
+    if (op === '==' || op === '!=') return `(${a === 'none' ? a : `${a}|value(none)`} ${op} ${b === 'none' ? b : `${b}|value(none)`})`;
+    if (/^[<>]=?$/.test(op)) return op[0] === '<' ? `(${a}|less(${b}, ${op === '<='}))` : `(${b}|less(${a}, ${op === '>='}))`;
+    if (op === '+' && [l, r].some((m) => typeof m.value === 'string')) return `(${[[l, a], [r, b]].map(([m, t]) => (typeof m.value === 'string' ? t : `${t}|str`)).join(' ~ ')})`;
+    return /^[-+*/%]$/.test(op) ? `(${a}|calc(${q(op)}, ${b}))` : left(`\`${op}\``);
+  };
   const member = (n: N, env: Env, x: (m: N) => string): string => {
     if (n.computed) return `${x(n.object)}[${x(n.property)}]`;
     const name: string = n.property.name, on = n.object;
     if (on.name === '$') return name === '$url' ? 'url' : name === '$locale' && lang ? q(lang) : typeof env[name] === 'string' ? env[name] as string : left(`\`${name}\``);
-    if (on.type === 'MemberExpression' && on.object.name === '$' && on.property.name === '$r') return `r.${name}${emb[name]?.select ? `.${emb[name].select}` : ''}`;
+    if (on.type === 'MemberExpression' && on.object.name === '$' && on.property.name === '$r') return `r${field(name)}${emb[name]?.select ? fields(emb[name].select) : ''}`;
     // its data is there: a page without it has no content of the server's
     if (on.type === 'MemberExpression' && on.property.name === '$meta') return 'none';
     if (on.type === 'MemberExpression' && on.object.type === 'MemberExpression' && on.object.property.name === '$meta') return name === 'loadedAt' ? 'true' : /^(loading|error)$/.test(name) ? 'none' : left(`\`$meta.${on.property.name}.${name}\``);
-    return name === 'length' ? `(${x(on)}|len)` : `${x(on)}.${name}`;
+    return name === 'length' ? `(${x(on)}|len)` : `${x(on)}${field(name)}`;
   };
   const call = (n: N, env: Env, x: (m: N) => string): string => {
     const c = n.callee, a: N[] = n.arguments;
@@ -88,7 +105,7 @@ function expressions(early: EarlyParts, lang: string | undefined, calls: Map<str
     if (p?.type === 'MemberExpression' && p.object.name === a[0].params[0]?.name) return `(${x(c.object)}|by(${q(p.property.name)}, ${x(v)}))`;
     return calls.has(c.name) ? helper(calls.get(c.name)!, a.map(x)) : left(`\`${c.name ?? c.property?.name ?? '…'}()\``);
   };
-  return { dates, helpers, plain, body: (i: number) => { const f = fn(i); return f.type === 'ArrowFunctionExpression' && f.body.type !== 'BlockStatement' ? f.body : left('a function'); }, ex, of(i: number, env: Env) { return ex(this.body(i), env); } };
+  return { dates, helpers, plain, test, body: (i: number) => { const f = fn(i); return f.type === 'ArrowFunctionExpression' && f.body.type !== 'BlockStatement' ? f.body : left('a function'); }, ex, of(i: number, env: Env) { return ex(this.body(i), env); }, on(i: number, env: Env) { return test(this.body(i), env); } };
 }
 
 const VOID = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
@@ -96,11 +113,12 @@ const VOID = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$
 const raw = (s: string) => s.replace(/\{(?=[{%#])/g, '{{ "{" }}');
 const attrs = (n: N): Record<string, string> => Object.fromEntries((n.attrs ?? []).map((a: N) => [(a.prefix ? a.prefix + ':' : '') + a.name, a.value]));
 const attr = (k: string, v: string) => raw(` ${k}="${v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`);
-const LEFT = '\0left\0';
+/** in the page while it is made: where its content starts, and the comment for it */
+const CUT = '\0cut\0', MARK = `<!--${CUT}-->`;
 
 /** The template of a built page (`html`), and what of it is left to the browser; null when there is nothing for a server to write. */
 export function serverTemplate(html: string, early: EarlyParts, slots: Array<{ id: number }>, calls: Map<string, string>): { template: Template; filled: number; left: string[] } | null {
-  const { ir } = early, E = expressions(early, early.server?.lang ?? early.lang, calls), why = new Set<string>(), leftRoots = new Set<number>();
+  const { ir } = early, E = expressions(early, early.lang, calls), why = new Set<string>(), leftRoots = new Set<number>();
   const contents = new Map<number, N>(), roots = new Map(ir.roots.map((r) => [r.id!, r])), open = new Set<number>();
   let filled = 0, some = false, sets = 0;
   const attempt = (b: Binding, on: string, f: () => string): string => {
@@ -128,9 +146,9 @@ export function serverTemplate(html: string, early: EarlyParts, slots: Array<{ i
   };
   const anchor = (b: Binding, env: Env): string => {
     if (b.k === 'if') {
-      const test = E.of(b.f!, env), out = `{% if ${test} %}${body(b.x!, env)}${b.z != null ? `{% else %}<!--2-->${body(b.z, env)}` : ''}{% endif %}`;
+      const test = E.on(b.f!, env), out = `{% if ${test} %}${body(b.x!, env)}${b.z != null ? `{% else %}<!--2-->${body(b.z, env)}` : ''}{% endif %}`;
       // a helper the condition starts with, called again in the branch (`tags(x).length`, then its list): called once
-      const [call] = /^(?=[(]*(helper[(](?:"[^"]*"|[\w., ])*[)]))/.exec(test)?.slice(1) ?? [], n = `h_${sets++}`;
+      const [call] = /^(?=(?:[(]|not )*(helper[(](?:"[^"]*"|[\w., ])*[)]))/.exec(test)?.slice(1) ?? [], n = `h_${sets++}`;
       const names = call?.match(/\bv_\w+/g) ?? [];
       return call && out.split(call).length > 2 && !names.some((v) => out.includes(`{% for ${v} in`)) ? `{% set ${n} = ${call} %}${out.replaceAll(call, n)}` : out;
     }
@@ -172,8 +190,8 @@ export function serverTemplate(html: string, early: EarlyParts, slots: Array<{ i
       const e = E.of.bind(E, x.f!, env), name = x.n ?? '';
       if (x.k === 'text') text = `{{ ${e()} }}`;
       else if (x.k === 'attr') { dyn += `{{ ${e()}|attr(${q(name)}, ${URL_ATTR.test(name) || name.endsWith('srcset')}) }}`; delete a[name]; }
-      else if (x.k === 'show') { dyn += `{% if not ${e()} %} hidden=""{% endif %}`; delete a.hidden; }
-      else if (x.k === 'class' && name && !` ${a.class ?? ''} `.includes(` ${name} `)) cls += `{% if ${e()} %} ${name}{% endif %}`;
+      else if (x.k === 'show') { dyn += `{% if not ${E.on(x.f!, env)} %} hidden=""{% endif %}`; delete a.hidden; }
+      else if (x.k === 'class' && name && !` ${a.class ?? ''} `.includes(` ${name} `)) cls += `{% if ${E.on(x.f!, env)} %} ${name}{% endif %}`;
       else if (x.k === 'style') style += `{{ ${e()}|css(${q(name)}) }}`;
       else if (x.k === 'cmp') { const use = E.body(x.f!), module = early.renderers?.[x.n!]; text = module && use.type !== 'Identifier' ? component(module, use, env) : left('its content is made in the browser'); }
       // (a control that starts empty is as the page has it)
@@ -183,7 +201,7 @@ export function serverTemplate(html: string, early: EarlyParts, slots: Array<{ i
     if (cls) { dyn += ` class="${raw(a.class ?? '')}${cls}"`; delete a.class; }
     if (style) { dyn += ` style="${raw(a.style ? `${a.style};` : '')}${style}"`; delete a.style; }
     const content = VOID.test(n.tagName) ? '' : (text ?? (n.nodeName === 'template' ? raw(serialize(n)) : nodes(n.childNodes, defOf, env, inside))) + `</${n.tagName}>`;
-    return `<${n.tagName}${n.tagName === 'html' ? LEFT : ''}${Object.entries(a).map(([k, v]) => attr(k, v)).join('')}${dyn}>${content}`;
+    return `<${n.tagName}${Object.entries(a).map(([k, v]) => attr(k, v)).join('')}${dyn}>${content}`;
   };
   /** what a component's script shows: the server's helper of the component's name, over its props */
   const component = (module: string, props: N, env: Env): string => {
@@ -195,19 +213,27 @@ export function serverTemplate(html: string, early: EarlyParts, slots: Array<{ i
   const doc = parse(html) as N;
   const visit = (n: N) => { const id = n.nodeName === 'template' ? /^sn-t-(\d+)$/.exec(attrs(n).id ?? '') : null; if (id) contents.set(+id[1]!, n.content); (n.childNodes ?? []).forEach(visit); };
   visit(doc);
+  const rootOf = (n: N) => { const id = n.nodeName === '#comment' ? /^sn (\d+)$/.exec(n.data)?.[1] : attrs(n)['data-sn']; return id === undefined || n.nodeName === 'script' ? undefined : roots.get(+id); };
+  // the head's own content (the title) goes behind its styles and scripts, which the server sends while it waits for the data
+  const head = doc.childNodes.find((n: N) => n.tagName === 'html').childNodes.find((n: N) => n.tagName === 'head'), kids: N[] = head.childNodes;
+  const end = kids.findIndex((n) => (n.nodeName === '#comment' && rootOf(n)) || (n.tagName === 'script' && slots.some((s) => s.id === +(attrs(n)['data-sn'] ?? -1)))), fixed = kids.slice(0, end);
+  head.childNodes = [...fixed.filter((n) => !rootOf(n)), { nodeName: '#comment', data: CUT }, ...fixed.filter(rootOf), ...kids.slice(end)];
   const moved = new Set<number>();
   let text = '';
   for (let before = -1; before !== moved.size;) {
     before = moved.size; filled = 0; why.clear(); leftRoots.clear();
-    text = nodes(doc.childNodes, (n) => { const id = n.nodeName === '#comment' ? /^sn (\d+)$/.exec(n.data)?.[1] : attrs(n)['data-sn']; return id === undefined || n.nodeName === 'script' ? undefined : roots.get(+id); }, {}, false);
+    text = nodes(doc.childNodes, rootOf, {}, false);
     for (const id of misplaced(text)) moved.add(id);
   }
   if (!filled) return null;
   // data the page only shows, all of it written here, is not in the page a second time (compiler/shown.ts)
   const out = early.shown && !early.shown.roots.some((r) => leftRoots.has(r)) ? early.shown.ids : [];
-  text = text.replace(LEFT, ` data-sn-left="${[...leftRoots].join(' ')}"${Object.keys(E.dates).length ? ` data-sn-zone="${out.length ? '* ' : ''}{{ zone }}"` : ''}`)
-    .replace(/\0(\d+)\0/g, (_, id: string) => (out.includes(+id) ? '-' : `{{ json${id} }}`));
-  return { template: { text, dates: E.dates, helpers: [...E.helpers] }, filled, left: [...why] };
+  const marks = `<meta data-sn-left="${[...leftRoots].join(' ')}"${Object.keys(E.dates).length ? ` data-sn-zone="${out.length ? '* ' : ''}{{ zone }}"` : ''}>`;
+  // without all of its data: the page as any other, with what there is
+  const [first, rest] = text.split(MARK), [plainFirst, plain] = nodes(doc.childNodes, () => undefined, {}, false).split(MARK), json = (t: string, no: number[]) => t.replace(/\0(\d+)\0/g, (_, id: string) => (no.includes(+id) ? '-' : `{{ json${id} }}`));
+  const same = first === plainFirst, start = (t: string) => (same ? '' : t);
+  text = `{% if all %}${start(first!)}${marks}${json(rest!, out)}{% else %}${start(plainFirst!)}${json(plain!, [])}{% endif %}`;
+  return { template: { head: same ? first!.replaceAll('{{ "{" }}', '{') : '', text, dates: E.dates, helpers: [...E.helpers] }, filled, left: [...why] };
 }
 
 /** The page's anchors that the HTML parser takes apart, with one row and every branch written at each. */

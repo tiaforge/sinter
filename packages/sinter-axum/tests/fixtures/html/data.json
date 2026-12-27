@@ -4,5 +4,9 @@
     { "id": "b", "slug": "b", "title": "Plain", "by": null, "site": "javascript:alert(1)", "start": "2026-02-03", "venue": "gone", "tags": "", "left": 3.5, "price": "12" },
     { "id": "c", "slug": "", "title": "", "tags": "é" }
   ] },
-  "venues": [{ "id": "v1", "name": "Hall 1" }, { "id": "v2", "name": "Säal" }]
+  "venues": [{ "id": "v1", "name": "Hall 1" }, { "id": "v2", "name": "Säal" }],
+  "odd": [
+    { "id": "1", "list": [], "obj": {}, "empty": "", "yes": true, "no": false, "n": 3, "f": 0.1, "neg": -4, "big": 1e21, "small": 1e-7, "nul": null, "txt": "a", "$x": "dollar", "a-b": "dash" },
+    { "id": "2", "list": ["a", "b"], "empty": "full", "yes": true, "no": false, "n": 12, "f": 0.2, "neg": 4, "big": 123456789012, "small": -0.5, "nul": "x", "gone": "here", "txt": "B", "$x": "", "a-b": "" }
+  ]
 }

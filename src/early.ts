@@ -166,7 +166,7 @@ export function observe(page: EarlyPage | null, req: EarlyRequests | null = null
   /** every root seen, by id: `data-sn` elements and anchors' start comments; `fresh`: any since the last pass */
   const roots = new Map<number, Node>(), done: boolean[] = [];
   let fresh = false, held = 0;
-  const left = SERVED ? leftOf(doc, page!().ir.emb) : null;
+  let left: Set<string> | null = null;
   // the anchors: every comment once, in document order. The iterator stops where the document ends so far and goes on
   // from there in the next pass (it follows a removal of the node it stands on), so no pass looks at a comment twice,
   // nor at the rows and branches a pass inserted, which hold no root and are before it. The elements: the few with
@@ -183,6 +183,8 @@ export function observe(page: EarlyPage | null, req: EarlyRequests | null = null
     // when roots were added or a content binding is still waiting
     if (!all && !fresh && !held) return;
     fresh = false;
+    // (it is in the head before every root of the page's content)
+    if (SERVED) left ??= leftOf(doc, page!().ir.emb);
     const cur = (live = { pick: roots, all, done, i: 0, held: 0, left });
     try { prep.render(doc); } catch (e) { fail(e); }
     live = null;
@@ -222,8 +224,8 @@ let live: { pick: Map<number, Node>; all: boolean; done: boolean[]; i: number; h
  * (`*`: it has no data to draw them from, and they stay until the page module has it)
  */
 const leftOf = (doc: Document, emb: EarlyIR['emb']): Set<string> | null => {
-  const h = doc.documentElement, ids = h.getAttribute('data-sn-left'), zone = h.getAttribute('data-sn-zone');
-  if (ids == null) return null;
+  const h = doc.querySelector('[data-sn-left]'), ids = h?.getAttribute('data-sn-left'), zone = h?.getAttribute('data-sn-zone');
+  if (!h || ids == null) return null;
   if ((zone?.[0] != '*' && otherTimes(zone)) || Object.values(emb ?? {}).some((e) => e.t && token(e.t) != null)) { h.removeAttribute('data-sn-left'); return null; }
   return new Set(ids.split(' '));
 };
@@ -659,7 +661,7 @@ export function w(el: Node | null, f: Fn, s: any, wr: (el: any, v: any, n: strin
   // (the draw writes again what it or the head script wrote: not over what the visitor is typing)
   if (DRAWING && drawing && 'value' in el && (el as Node) == document.activeElement) return;
   // (nor over what a server wrote, which the page module takes over)
-  if (SERVED && DRAWING && drawing && isStart(el) && !(el as any)[EARLY] && !(el as any)[EARLY_ROWS] && document.documentElement.hasAttribute('data-sn-left') && el.nextSibling != endOf(el)) return;
+  if (SERVED && DRAWING && drawing && isStart(el) && !(el as any)[EARLY] && !(el as any)[EARLY_ROWS] && document.querySelector('[data-sn-left]') && el.nextSibling != endOf(el)) return;
   if (l) {
     if (SERVED && l.left && !l.left.has('' + idOf(el))) { l.done[i] = true; return; }
     if (!l.all && content(el, wr) && !ready(el)) { l.held++; return; }

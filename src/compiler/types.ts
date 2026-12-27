@@ -495,12 +495,8 @@ export interface EarlyParts {
   formatters?: string[];
   /** the early renderers of the components whose uses render early (their `cmp` bindings): by local name, the module */
   renderers?: Record<string, string>;
-  /** the calls the server runs (`ir.cp`), as the page's functions have them */
-  jobs?: Array<{ id: number; code: string }>;
   /** an app without languages: the page's literal `<html lang>`, the locale of the formatters and `$locale` (`$lang`) */
   lang?: string;
-  /** with `CompileOptions.earlyParts`: the page's language, and the imports its functions need on a server (src/server-template.ts) */
-  server?: { lang?: string; imports: string };
   /** with `CompileOptions.earlyParts`: the placeholders of data the page only shows, and the places that show it (shown.ts) */
   shown?: { ids: number[]; roots: number[] };
   /**

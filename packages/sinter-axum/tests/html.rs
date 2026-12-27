@@ -25,7 +25,7 @@ fn embed(data: &Arc<Mutex<serde_json::Value>>) -> Embed {
         let data = data.clone();
         get(move || async move { axum::Json(data.lock().unwrap()[name].clone()).into_response() })
     };
-    let api = Router::new().route("/api/shows", of("shows")).route("/api/venues", of("venues"));
+    let api = Router::new().route("/api/shows", of("shows")).route("/api/venues", of("venues")).route("/api/odd", of("odd"));
     served(api)
 }
 
@@ -45,21 +45,15 @@ fn tags(args: &[Value]) -> Value {
     Value::from_serialize(out)
 }
 
-fn kept_own(html: &str) {
-    let file = format!("{DIR}/finished-own.html");
-    if std::env::var_os("UPDATE").is_some() {
-        std::fs::write(&file, html).unwrap();
-    }
-    assert_eq!(html, std::fs::read_to_string(&file).unwrap());
-}
-
-/// The page as the fixture keeps it: with one year's offsets of the time zone.
+/// Compares a page with the fixture's, which has one year's offsets of the time zone.
 fn kept(name: &str, html: &str) {
-    let (a, rest) = html.split_once("data-sn-zone=\"").unwrap();
-    let (zone, b) = rest.split_once('"').unwrap();
-    assert!(zone.trim_start_matches("* ").starts_with("60,") && zone.contains(" 120,"), "winter and summer: {zone}");
-    let star = if zone.starts_with('*') { "* " } else { "" };
-    let html = format!("{a}data-sn-zone=\"{star}60,1767222000,1767222000 120,1782856800,1782856800\"{b}");
+    let mut html = html.to_owned();
+    if let Some((a, rest)) = html.split_once("data-sn-zone=\"") {
+        let (zone, b) = rest.split_once('"').unwrap();
+        assert!(zone.trim_start_matches("* ").starts_with("60,") && zone.contains(" 120,"), "winter and summer: {zone}");
+        let star = if zone.starts_with('*') { "* " } else { "" };
+        html = format!("{a}data-sn-zone=\"{star}60,1767222000,1767222000 120,1782856800,1782856800\"{b}");
+    }
     let file = format!("{DIR}/{name}.html");
     if std::env::var_os("UPDATE").is_some() {
         std::fs::write(&file, &html).unwrap();
@@ -119,7 +113,9 @@ async fn numbers_are_plain_and_what_the_browser_formats_is_said() {
     assert!(html.contains("<data>1234.5</data>"), "{html}");
     let own = page(&app(embed(&data()).build().unwrap()), "/own/").await;
     assert!(own.contains("<i></i>") && !own.contains("data-sn-left=\"\""));
-    kept_own(&own);
+    kept("finished-own", &own);
+    let values = page(&app(embed(&data()).build().unwrap()), "/values/").await;
+    kept("finished-values", &values);
 }
 
 #[test]
@@ -130,9 +126,13 @@ fn a_helper_the_build_names_has_to_be_there() {
 
 #[tokio::test]
 async fn a_failure_is_a_status_and_gzip_is_whole() {
-    let layer = served(Router::new()).on_error(|_| {}).build().unwrap();
+    let layer = served(Router::new()).on_error(|_| {}).stream(false).build().unwrap();
     let res = app(layer).oneshot(Request::get("/").body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(res.status(), StatusCode::BAD_GATEWAY);
+    // its head is sent before that is known
+    let layer = served(Router::new()).on_error(|_| {}).build().unwrap();
+    let html = page(&app(layer), "/").await;
+    assert!(html.contains("/assets/sinter-head.js") && html.contains("<body data-sn-failed>"), "{html}");
 
     let app = app(embed(&data()).gzip(true).build().unwrap());
     let plain = page(&app, "/").await;
@@ -147,4 +147,21 @@ async fn a_failure_is_a_status_and_gzip_is_whole() {
 #[test]
 fn an_unknown_time_zone_is_an_error() {
     assert!(embed(&data()).time_zone("Mars/Base").build().err().unwrap().to_string().contains("Mars/Base"));
+}
+
+#[tokio::test]
+async fn the_head_is_sent_while_the_data_is_fetched() {
+    let api = Router::new().fallback(std::future::pending::<StatusCode>);
+    let app = app(served(api).build().unwrap());
+    let mut body = app.oneshot(Request::get("/").body(Body::empty()).unwrap()).await.unwrap().into_body();
+    let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
+    let first = std::str::from_utf8(&first).unwrap();
+    assert!(first.contains("/assets/sinter-head.js") && !first.contains("<body"), "{first}");
+}
+
+#[tokio::test]
+async fn when_a_helper_fails_the_browser_writes_the_page() {
+    // (`stars` gives a number, which is no list)
+    let html = page(&app(embed(&data()).helper("stars", |_| 1.into()).build().unwrap()), "/").await;
+    assert!(!html.contains("data-sn-left") && html.contains("\"Hall 1\"") && html.ends_with("</html>"), "{html}");
 }
