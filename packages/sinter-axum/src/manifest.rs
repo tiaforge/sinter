@@ -118,35 +118,32 @@ pub(crate) struct PageDesc {
     #[serde(default)]
     pub html: Option<serde_json::Value>,
     /// the page's jobs: helper calls the server runs over its data
-    #[cfg(feature = "jobs")]
+    #[cfg(feature = "compute")]
     #[serde(default)]
     pub compute: Vec<JobDesc>,
 }
 
 /// One job: `<script type="application/json" data-sn="{id}"></script>`, filled with the result of the module's job `fn`
 /// over the page's resources `needs`, in that order.
-#[cfg(feature = "jobs")]
+#[cfg(feature = "compute")]
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct JobDesc {
     pub id: u32,
     #[serde(rename = "fn")]
     pub job: u32,
     pub needs: Vec<String>,
-    /// `md.parse(article.body)`: the path to its text in the answer of the one resource it needs
+    /// `md.parse(article.body)`: the path to the one value it reads, in the answer of the one resource it needs
     #[serde(default)]
-    #[cfg(feature = "markdown")]
-    pub markdown: Option<Vec<String>>,
+    pub reads: Option<Vec<String>>,
 }
 
 /// A job as a page runs it: its resources as indices into the page's placeholders.
-#[cfg(feature = "jobs")]
+#[cfg(feature = "compute")]
 #[derive(Debug, Clone)]
 pub(crate) struct Job {
-    #[cfg_attr(not(feature = "compute"), allow(dead_code))]
     pub job: u32,
     pub needs: Vec<usize>,
-    #[cfg(feature = "markdown")]
-    pub markdown: Option<Vec<String>>,
+    pub reads: Option<Vec<String>>,
 }
 
 /// One placeholder: `<script type="application/json" data-sn="{id}"></script>` in the page's head.
@@ -255,10 +252,10 @@ pub enum Part {
 
 /// What fills one cut of a page: a placeholder's data, or a job's result (by index into the page's `placeholders`, `jobs`).
 #[derive(Debug, Clone, Copy)]
-#[cfg_attr(not(feature = "jobs"), allow(dead_code))]
+#[cfg_attr(not(feature = "compute"), allow(dead_code))]
 pub(crate) enum Slot {
     Data(usize),
-    #[cfg(feature = "jobs")]
+    #[cfg(feature = "compute")]
     Job(usize),
 }
 
@@ -276,9 +273,9 @@ pub(crate) struct Page {
     #[cfg(feature = "html")]
     pub html: Option<crate::html::Template>,
     pub placeholders: Vec<PlaceholderDesc>,
-    #[cfg_attr(not(feature = "jobs"), allow(dead_code))]
+    #[cfg_attr(not(feature = "compute"), allow(dead_code))]
     pub slots: Vec<Slot>,
-    #[cfg(feature = "jobs")]
+    #[cfg(feature = "compute")]
     pub jobs: Vec<Job>,
 }
 
@@ -352,9 +349,9 @@ pub(crate) fn load(dir: &Path, compiled: Option<&str>) -> Result<Build, Error> {
                 return Err(Error(format!("{}: the build lists it in `embed: {{ html }}`: turn on this crate's `html` feature", p.file)));
             }
             let html = std::fs::read_to_string(&file).map_err(|e| Error(format!("{}: {e}", file.display())))?;
-            #[cfg(feature = "jobs")]
+            #[cfg(feature = "compute")]
             let jobs = p.compute;
-            #[cfg(not(feature = "jobs"))]
+            #[cfg(not(feature = "compute"))]
             let jobs = Vec::new();
             split(&html, p.paths, p.data, jobs)
                 .map(|pg| Page {
@@ -377,14 +374,14 @@ pub(crate) fn load(dir: &Path, compiled: Option<&str>) -> Result<Build, Error> {
     })
 }
 
-/// A job's placeholder; without the `jobs` feature there are none (a build's job placeholders stay in the
+/// A job's placeholder; without the `compute` feature there are none (a build's job placeholders stay in the
 /// page's parts, empty, as the browser reads no result).
-#[cfg(feature = "jobs")]
+#[cfg(feature = "compute")]
 pub(crate) type JobDescs = Vec<JobDesc>;
-#[cfg(not(feature = "jobs"))]
+#[cfg(not(feature = "compute"))]
 pub(crate) type JobDescs = Vec<std::convert::Infallible>;
 
-/// Cuts the page at each placeholder (data, then with the `jobs` feature, jobs), in document order; a
+/// Cuts the page at each placeholder (data, then with the `compute` feature, jobs), in document order; a
 /// placeholder that is missing or already has content means the HTML and the manifest are from different builds.
 pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<PlaceholderDesc>, jobs: JobDescs) -> Result<Page, Error> {
     let find = |id: u32, what: &dyn Fn() -> String| -> Result<(usize, usize), Error> {
@@ -402,7 +399,7 @@ pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<Placeh
     #[allow(clippy::large_enum_variant)]
     enum At {
         Data(PlaceholderDesc),
-        #[cfg(feature = "jobs")]
+        #[cfg(feature = "compute")]
         Job(JobDesc),
     }
     let mut at: Vec<(usize, usize, At)> = Vec::new();
@@ -410,12 +407,12 @@ pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<Placeh
         let (i, j) = find(s.id, &|| format!("`{}`", s.resource))?;
         at.push((i, j, At::Data(s)));
     }
-    #[cfg(feature = "jobs")]
+    #[cfg(feature = "compute")]
     for x in jobs {
         let (i, j) = find(x.id, &|| format!("job {}", x.job))?;
         at.push((i, j, At::Job(x)));
     }
-    #[cfg(not(feature = "jobs"))]
+    #[cfg(not(feature = "compute"))]
     let _ = jobs;
     at.sort_by_key(|x| x.0);
     #[cfg(feature = "html")]
@@ -423,12 +420,12 @@ pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<Placeh
         .iter()
         .map(|(_, _, s)| match s {
             At::Data(s) => s.id,
-            #[cfg(feature = "jobs")]
+            #[cfg(feature = "compute")]
             At::Job(j) => j.id,
         })
         .collect();
     let (mut parts, mut out, mut slots, mut from) = (Vec::new(), Vec::new(), Vec::new(), 0);
-    #[cfg(feature = "jobs")]
+    #[cfg(feature = "compute")]
     let mut descs = Vec::new();
     for (_, j, s) in at {
         parts.push(Bytes::copy_from_slice(&html.as_bytes()[from..j]));
@@ -438,7 +435,7 @@ pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<Placeh
                 slots.push(Slot::Data(out.len()));
                 out.push(s);
             }
-            #[cfg(feature = "jobs")]
+            #[cfg(feature = "compute")]
             At::Job(x) => {
                 slots.push(Slot::Job(descs.len()));
                 descs.push(x);
@@ -447,7 +444,7 @@ pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<Placeh
     }
     parts.push(Bytes::copy_from_slice(&html.as_bytes()[from..]));
     // a job's resources, by their place among the page's placeholders
-    #[cfg(feature = "jobs")]
+    #[cfg(feature = "compute")]
     let jobs = descs
         .into_iter()
         .map(|x| {
@@ -460,12 +457,7 @@ pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<Placeh
                     })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok(Job {
-                job: x.job,
-                needs,
-                #[cfg(feature = "markdown")]
-                markdown: x.markdown,
-            })
+            Ok(Job { job: x.job, needs, reads: x.reads })
         })
         .collect::<Result<Vec<_>, Error>>()?;
     Ok(Page {
@@ -479,7 +471,7 @@ pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<Placeh
         html: None,
         placeholders: out,
         slots,
-        #[cfg(feature = "jobs")]
+        #[cfg(feature = "compute")]
         jobs,
     })
 }

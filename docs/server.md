@@ -205,9 +205,9 @@ with times keeps its data. The other servers ignore the list and send
 these pages like the rest. Things to know:
 
 - **Markdown** is written when the server runs the parser: `lazy: ['@tiaforge-ui/sinter-markdown'], compute: ['md.parse']`
-  ([helpers the server runs](compute.md)). sinter-axum parses `md.parse(article.body)` itself, in Rust, so it needs no
-  other process. A call with options (`md.parse(article.body, { html: 'allow' })`) needs the crate's `compute` feature and
-  its workers; without them, the browser does it.
+  and `.compute(Compute::new())` on the layer ([helpers the server runs](compute.md)). It runs in a Node, Bun or Deno
+  process beside the server, once per text: the result is kept until the text changes. Without `.compute(…)`, or when a
+  text takes longer than its time limit (50 ms), the browser does it, and the page's HTML lacks the text.
 - **Dates, times and numbers** (`date()`, `number()`) are written as `Intl` writes them, from tables the build makes.
 - **What the server can't write is left to the browser**, and the build prints each such place with the reason: helpers
   that use more than plain expressions, `const`, `if` and `return` (regular expressions, loops, packages not in

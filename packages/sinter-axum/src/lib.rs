@@ -43,16 +43,12 @@
 //! server, in worker processes of a JavaScript runtime (Node or Bun): [`Embed::compute`]. A job's result goes
 //! into its placeholder like data; a job without one leaves it empty, and the browser runs the helper itself.
 
-#[cfg(feature = "jobs")]
-mod cache;
 #[cfg(feature = "compute")]
 mod compute;
 mod gzip;
 #[cfg(feature = "html")]
 mod html;
 mod manifest;
-#[cfg(feature = "markdown")]
-mod markdown;
 mod url;
 
 #[cfg(feature = "compute")]
@@ -84,7 +80,7 @@ use bytes::Bytes;
 use futures_util::{FutureExt, StreamExt, future::BoxFuture, stream};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode, header};
 use http_body_util::{BodyExt, Limited};
-#[cfg(feature = "jobs")]
+#[cfg(feature = "compute")]
 use manifest::Slot;
 use manifest::{Page, PlaceholderDesc, When};
 use std::{
@@ -404,7 +400,7 @@ impl Embed {
         // the build's helpers: only when it has jobs and they are asked for; their files missing is an error
         #[cfg(feature = "compute")]
         let compute = match (self.compute, files) {
-            (Some(c), Some(f)) if pages.iter().flat_map(|p| &p.jobs).any(worker_runs) => {
+            (Some(c), Some(f)) if pages.iter().any(|p| !p.jobs.is_empty()) => {
                 let pool = compute::Pool::new(c, &self.dir, &f.module, &f.worker, self.on_compute_error, self.max_bytes).map_err(Error)?;
                 if tokio::runtime::Handle::try_current().is_ok() {
                     pool.start();
@@ -421,8 +417,6 @@ impl Embed {
             time_zone,
             #[cfg(feature = "html")]
             finished: Default::default(),
-            #[cfg(feature = "markdown")]
-            parsed: std::sync::Mutex::new(cache::Cache::new(PARSED)),
             gzip,
             pages,
             routes,
@@ -495,9 +489,6 @@ struct Inner {
     /// finished pages, by address, to send again while their data is the same
     #[cfg(feature = "html")]
     finished: std::sync::Mutex<(HashMap<String, Finished>, usize)>,
-    /// parsed Markdown, by its text
-    #[cfg(feature = "markdown")]
-    parsed: std::sync::Mutex<cache::Cache>,
     /// [`Embed::gzip`]: each page's parts, compressed (by the page's index)
     gzip: Option<Vec<gzip::Page>>,
     pages: Vec<Page>,
@@ -853,15 +844,14 @@ fn is_file(path: &str, name: &str) -> bool {
 }
 
 /// Each cut of the page's future: its data's, or its job's, which waits for the data it reads.
-#[cfg(not(feature = "jobs"))]
+#[cfg(not(feature = "compute"))]
 fn slots(_: &EmbedLayer, _: usize, data: Vec<BoxFuture<'static, Fill>>, _: Instant) -> Vec<BoxFuture<'static, Fill>> {
     // without jobs, the cuts are the data placeholders, in order
     data
 }
 
 /// Each cut of the page's future: its data's, or its job's, which waits for the data it reads.
-#[cfg(feature = "jobs")]
-#[cfg_attr(not(feature = "compute"), allow(unused_variables))]
+#[cfg(feature = "compute")]
 fn slots(embed: &EmbedLayer, i: usize, data: Vec<BoxFuture<'static, Fill>>, deadline: Instant) -> Vec<BoxFuture<'static, Fill>> {
     let page = &embed.0.pages[i];
     if page.jobs.is_empty() {
@@ -876,8 +866,6 @@ fn slots(embed: &EmbedLayer, i: usize, data: Vec<BoxFuture<'static, Fill>>, dead
                 let job = &page.jobs[j];
                 let needs: Vec<_> = job.needs.iter().map(|&k| shared[k].clone()).collect();
                 let e = embed.clone();
-                #[cfg(feature = "compute")]
-                let n = job.job;
                 async move {
                     // a job runs when each resource it reads was filled; else (left to the browser, or failed) it does
                     // not, and that is no error
@@ -888,50 +876,13 @@ fn slots(embed: &EmbedLayer, i: usize, data: Vec<BoxFuture<'static, Fill>>, dead
                             _ => return Fill::Browser,
                         }
                     }
-                    #[cfg(feature = "markdown")]
-                    if let (Some(path), [answer]) = (&e.0.pages[i].jobs[j].markdown, &inputs[..]) {
-                        // (no text there: the browser's)
-                        let Some(source) = markdown::source(answer, path) else { return Fill::Browser };
-                        let t = parsed(&e.0.parsed, source.into());
-                        return if t.len() <= e.0.max_bytes { Fill::Data(t) } else { Fill::Browser };
-                    }
-                    #[cfg(feature = "compute")]
-                    if let Some(pool) = &e.0.compute {
-                        let page = &e.0.pages[i];
-                        return pool.run(&page.file, n, inputs, deadline, e.0.max_bytes).await.map_or(Fill::Browser, Fill::Data);
-                    }
-                    Fill::Browser
+                    let (Some(pool), page) = (&e.0.compute, &e.0.pages[i]) else { return Fill::Browser };
+                    pool.run(&page.file, &page.jobs[j], inputs, deadline, e.0.max_bytes).await.map_or(Fill::Browser, Fill::Data)
                 }
                 .boxed()
             }
         })
         .collect()
-}
-
-/// The most bytes of Markdown texts and their parsed results kept, as [`Compute::cache_bytes`]' default.
-#[cfg(feature = "markdown")]
-const PARSED: usize = 8 << 20;
-
-/// A Markdown text's placeholder: the one made before, when the text was parsed already.
-#[cfg(feature = "markdown")]
-fn parsed(kept: &std::sync::Mutex<cache::Cache>, source: Bytes) -> Bytes {
-    let key = cache::Key { job: 0, inputs: vec![source] };
-    if let Some(t) = cache::lock(kept).get(&key) {
-        return t;
-    }
-    let t = Bytes::from(markdown::job(std::str::from_utf8(&key.inputs[0]).expect("a text")));
-    cache::lock(kept).put(Arc::new(key), t.clone());
-    t
-}
-
-/// Whether a job needs a worker (not `md.parse` with the `markdown` feature).
-#[cfg(feature = "compute")]
-fn worker_runs(j: &manifest::Job) -> bool {
-    #[cfg(feature = "markdown")]
-    let own = j.markdown.is_some();
-    #[cfg(not(feature = "markdown"))]
-    let own = j.job == u32::MAX;
-    !own
 }
 
 /// [`render`] with the page's own gzip ([`Embed::gzip`]): the same page, compressed, streamed or not as configured.

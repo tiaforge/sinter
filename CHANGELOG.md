@@ -20,16 +20,19 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - Experimental: `sinter({ embed: { html: ['/article/:slug'] } })` with sinter-axum's new `html` feature sends the listed pages as
   finished HTML, for crawlers and link previews that run no script. The browser keeps that HTML and does not draw it again,
   and data the page only shows is not in it a second time.
-  An article's Markdown is in it with `compute: ['md.parse']`. It may change in any release
+  An article's Markdown is in it with `compute: ['md.parse']` and a layer that runs it. It may change in any release
   ([finished HTML for chosen pages](docs/server.md#finished-html-for-chosen-pages)).
-- sinter-axum's new `markdown` feature runs `sinter({ compute: ['md.parse'] })` in its own process, in Rust, each text
-  once (8 MiB of results are kept): no worker, no Node ([the contract for a server layer](docs/compute.md#the-contract-for-a-server-layer)).
 
 ### Fixed
 
 - `sinter({ fonts: { preload } })` preloads the file a page's text is in with version 6 of the Fontsource packages, too. For
   some fonts (Lora, Roboto) it was the file of math symbols, which has the Latin letters as well
   ([self-hosted fonts](docs/first-paint.md#self-hosted-fonts)).
+
+### Performance
+
+- sinter-axum keeps the result of a helper the server runs over one value (`md.parse(article.body)`) while that value is the
+  same: an article whose like count changed is not parsed again ([helpers the server runs](docs/compute.md)).
 
 ## 0.26.2 (2026-12-26)
 

@@ -2856,14 +2856,15 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           if (n === undefined) jobs.set(k, (n = jobList.push(c) - 1));
           return n;
         };
-        // `md.parse(article.body)`, sinter-markdown's with its default options: a layer may run it without JavaScript
-        // (sinter-axum's `markdown` feature), from the path to its text in the answer
-        const markdownOf = (c: ComputeCall): { markdown?: string[] } => {
-          const path = c.export === 'parse' && c.needs.length === 1 && /(^|\/)sinter-markdown(\/|$)/.test(c.module) ? /^\(d\) => \[\(*d\[0\]((?:\??\.[\w$]+)*)\)*\]$/.exec(c.args)?.[1] : undefined;
-          return path === undefined ? {} : { markdown: [...c.needs[0]!.select?.split('.') ?? [], ...path.split(/\??\./).slice(1)] };
+        // `md.parse(article.body)`: a call over one value of one resource says where it is, so that a layer can keep its
+        // result while the rest of the answer changes
+        const readsOf = (c: ComputeCall): { reads?: string[] } => {
+          const path = c.needs.length === 1 ? /^\(d\) => \[\(*d\[0\]((?:\??\.[\w$]+)*)\)*\]$/.exec(c.args)?.[1] : undefined;
+          const reads = path === undefined ? [] : [...c.needs[0]!.select?.split('.') ?? [], ...path.split(/\??\./).slice(1)];
+          return reads.length ? { reads } : {};
         };
         const pages = [...embedPages].sort(([a], [b]) => a.localeCompare(b)).map(([rel, p]) => ({ file: p.file, paths: under(rel, p.paths), ...(p.arrays ? { arrays: p.arrays } : {}), data: p.data,
-          ...(p.compute?.length ? { compute: p.compute.map((c) => ({ id: c.id, fn: fnOf(c), needs: c.needs.map((x) => x.resource), ...markdownOf(c) })) } : {}) }));
+          ...(p.compute?.length ? { compute: p.compute.map((c) => ({ id: c.id, fn: fnOf(c), needs: c.needs.map((x) => x.resource), ...readsOf(c) })) } : {}) }));
         if (jobList.length) {
           for (const [rel, p] of [...embedPages].sort(([a], [b]) => a.localeCompare(b))) if (p.compute?.length) r.logger.info(`sinter: ${rel}: the server runs ${p.compute.map((c) => `${c.text} (data-sn="${c.id}")`).join(', ')} (docs/compute.md)`);
           this.emitFile({ type: 'asset', fileName: COMPUTE_FILE, source: await computeModule(jobList) });

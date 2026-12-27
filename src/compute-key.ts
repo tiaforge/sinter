@@ -59,7 +59,7 @@ export function callKey(args: readonly unknown[], last?: LastStrings): string | 
  * without holes or other properties, and plain objects of such values (own enumerable data properties, string keys).
  * Anything else (an `undefined` property, a Date, a Map, a function, a cycle) would come back as something else.
  */
-export function plainJson(v: unknown, open = new Set<object>()): boolean {
+export function plainJson(v: unknown): boolean {
   switch (typeof v) {
     case 'string': case 'boolean': return true;
     case 'number': return Number.isFinite(v) && !Object.is(v, -0);
@@ -67,26 +67,22 @@ export function plainJson(v: unknown, open = new Set<object>()): boolean {
     default: return false;
   }
   if (v === null) return true;
-  if (open.has(v)) return false;
-  open.add(v);
   try {
     const proto = Object.getPrototypeOf(v), keys = Reflect.ownKeys(v);
     if (Array.isArray(v)) {
       if (proto !== Array.prototype || keys.length !== v.length + 1) return false;
-      for (let i = 0; i < v.length; i++) if (!Object.hasOwn(v, i) || !plainJson(v[i], open)) return false;
+      for (let i = 0; i < v.length; i++) if (!Object.hasOwn(v, i) || !plainJson(v[i])) return false;
       return true;
     }
     if (proto !== Object.prototype) return false;
     for (const k of keys) {
       const d = typeof k == 'string' ? Object.getOwnPropertyDescriptor(v, k) : undefined;
-      if (!d || !d.enumerable || !('value' in d) || !plainJson(d.value, open)) return false;
+      if (!d || !d.enumerable || !('value' in d) || !plainJson(d.value)) return false;
     }
     return true;
   } catch {
-    // (deeper than the stack: not checked, so not used)
+    // (deeper than the stack, or a cycle: not used)
     return false;
-  } finally {
-    open.delete(v);
   }
 }
 

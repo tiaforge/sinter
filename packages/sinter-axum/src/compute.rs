@@ -9,17 +9,19 @@
 //!
 //! A job never fails a page: no result, an error, the time limit or no worker leave its placeholder empty (the
 //! browser runs the helper itself) and call the hook.
-use crate::cache::{Cache, Key, lock};
+use crate::manifest::Job;
 use bytes::{BufMut, Bytes, BytesMut};
 use futures_util::future::{Either, select};
+use serde_json::value::RawValue;
 use std::{
-    collections::VecDeque,
+    borrow::Cow,
+    collections::{BTreeMap, HashMap, VecDeque},
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     pin::pin,
     process::Stdio,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::Duration,
@@ -121,6 +123,95 @@ pub(crate) fn default_hook() -> OnComputeError {
         (Some(p), Some(j)) => eprintln!("sinter: {p}: compute job {j}: {}; its placeholder is left empty", e.reason),
         _ => eprintln!("sinter: compute worker: {}", e.reason),
     })
+}
+
+/// A job's exact input: the one value it reads, when the build says so (`reads`), else each resource.
+#[derive(PartialEq, Eq, Hash)]
+pub(crate) struct Key {
+    job: u32,
+    inputs: Vec<Bytes>,
+}
+
+impl Key {
+    fn of(job: &Job, inputs: &[Bytes]) -> Self {
+        let inputs = match (&job.reads, inputs) {
+            // (one more, empty, tells an answer without the value from a value of the same text)
+            (Some(path), [answer]) => value_at(answer, path).map_or_else(|| vec![answer.clone(), Bytes::new()], |v| vec![v]),
+            _ => inputs.to_vec(),
+        };
+        Self { job: job.job, inputs }
+    }
+}
+
+/// The JSON text at a path of objects, copied: a key does not keep the rest of the answer in memory.
+fn value_at(answer: &[u8], path: &[String]) -> Option<Bytes> {
+    let mut at: &RawValue = serde_json::from_slice(answer).ok()?;
+    for k in path {
+        // (of a repeated name the last counts, as in JavaScript)
+        at = *serde_json::from_str::<HashMap<Cow<str>, &RawValue>>(at.get()).ok()?.get(k.as_str())?;
+    }
+    Some(Bytes::copy_from_slice(at.get().as_bytes()))
+}
+
+/// an entry's own memory beyond its bytes (the key's and result's headers, the map's and order's nodes), an estimate:
+/// without it, many tiny entries would take several times the cache's size
+const ENTRY: usize = 128;
+
+impl Key {
+    fn size(&self) -> usize {
+        ENTRY + 4 + self.inputs.iter().map(Bytes::len).sum::<usize>()
+    }
+}
+
+/// A lock whose holder panicked: none of these guards an invariant a panic could break halfway
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Results by exact input, the least recently used evicted beyond `cap` bytes (inputs and results).
+struct Cache {
+    cap: usize,
+    used: usize,
+    tick: u64,
+    map: HashMap<Arc<Key>, (Bytes, u64)>,
+    order: BTreeMap<u64, Arc<Key>>,
+}
+
+impl Cache {
+    fn new(cap: usize) -> Self {
+        Self { cap, used: 0, tick: 0, map: HashMap::new(), order: BTreeMap::new() }
+    }
+
+    fn get(&mut self, k: &Key) -> Option<Bytes> {
+        self.tick += 1;
+        let tick = self.tick;
+        let (v, t) = self.map.get_mut(k)?;
+        let key = self.order.remove(t).expect("in order");
+        *t = tick;
+        self.order.insert(tick, key);
+        Some(v.clone())
+    }
+
+    fn put(&mut self, k: Arc<Key>, v: Bytes) {
+        let size = k.size() + v.len();
+        if size > self.cap {
+            return;
+        }
+        if let Some((old, t)) = self.map.remove(&k) {
+            self.order.remove(&t);
+            self.used -= k.size() + old.len();
+        }
+        self.tick += 1;
+        self.order.insert(self.tick, k.clone());
+        self.map.insert(k, (v, self.tick));
+        self.used += size;
+        while self.used > self.cap {
+            let Some((_, old)) = self.order.pop_first() else { break };
+            if let Some((v, _)) = self.map.remove(&old) {
+                self.used -= old.size() + v.len();
+            }
+        }
+    }
 }
 
 type Answer = Result<Bytes, String>;
@@ -273,12 +364,12 @@ impl Pool {
 
     /// A job's result for a page, `<` escaped, within `max_bytes`; None (and the hook called) when there is none.
     /// A job no worker could take (none running, all full) calls the hook once a second at most.
-    pub async fn run(&self, page: &str, job: u32, inputs: Vec<Bytes>, deadline: Instant, max_bytes: usize) -> Option<Bytes> {
+    pub async fn run(&self, page: &str, job: &Job, inputs: Vec<Bytes>, deadline: Instant, max_bytes: usize) -> Option<Bytes> {
         let fail = |reason: String| {
-            self.cfg.report(Some(page), Some(job), reason);
+            self.cfg.report(Some(page), Some(job.job), reason);
             None
         };
-        let key = Key { job, inputs };
+        let key = Key::of(job, &inputs);
         // the hit taken out first: the hook is never called with the cache locked
         let hit = self.cfg.cache.as_ref().and_then(|c| lock(c).get(&key));
         if let Some(hit) = hit {
@@ -290,7 +381,7 @@ impl Pool {
         if until <= now {
             return None;
         }
-        let frame = frame(self.next_id.fetch_add(1, Ordering::Relaxed), job, &key.inputs);
+        let frame = frame(self.next_id.fetch_add(1, Ordering::Relaxed), job.job, &inputs);
         let key = self.cfg.cache.is_some().then(|| Arc::new(key));
         let rx = match self.submit(frame, key) {
             Ok(rx) => rx,
@@ -521,6 +612,39 @@ async fn serve(l: Launched, slot: &Slot, cfg: &Cfg, stop: &mut watch::Receiver<(
 mod tests {
     use super::*;
 
+    fn key(job: u32, s: &str) -> Arc<Key> {
+        Arc::new(Key { job, inputs: vec![Bytes::from(s.to_string())] })
+    }
+
+    #[test]
+    fn the_cache_evicts_the_least_recently_used() {
+        // each entry: 128 of its own, 4 + 10 bytes of key, 10 of value
+        let mut c = Cache::new(152 * 3);
+        for k in ["aaaaaaaaaa", "bbbbbbbbbb", "cccccccccc"] {
+            c.put(key(0, k), Bytes::from_static(b"0123456789"));
+        }
+        assert_eq!(c.used, 456);
+        // `a` used: `b` is the least recent
+        assert!(c.get(&key(0, "aaaaaaaaaa")).is_some());
+        c.put(key(0, "dddddddddd"), Bytes::from_static(b"0123456789"));
+        assert!(c.get(&key(0, "bbbbbbbbbb")).is_none());
+        assert!(c.get(&key(0, "aaaaaaaaaa")).is_some() && c.get(&key(0, "cccccccccc")).is_some());
+        assert!(c.get(&key(1, "aaaaaaaaaa")).is_none());
+        assert_eq!(c.used, 456);
+        // larger than the whole cache: not kept, nothing evicted
+        c.put(key(0, "e"), Bytes::from(vec![b'x'; 400]));
+        assert_eq!((c.map.len(), c.used), (3, 456));
+        // the same key again: replaced
+        c.put(key(0, "aaaaaaaaaa"), Bytes::from_static(b"01234"));
+        assert_eq!((c.map.len(), c.used), (3, 451));
+        // tiny entries: their own memory counted
+        let mut c = Cache::new(1000);
+        for k in 0..100 {
+            c.put(key(0, &k.to_string()), Bytes::from_static(b"1"));
+        }
+        assert!(c.map.len() <= 1000 / ENTRY, "{}", c.map.len());
+    }
+
     #[test]
     fn a_worker_has_its_first_ten_seconds_to_start_and_one_second_for_an_answer_after() {
         let t = Instant::now();
@@ -539,6 +663,36 @@ mod tests {
         assert_eq!(q(s(0), s(9), false).stuck_at(), (t + s(10), STUCK));
         // once it has answered: 1 s, whenever
         assert_eq!(q(s(0), s(2), true).stuck_at(), (t + s(3), STUCK));
+    }
+
+    #[test]
+    fn a_lock_whose_holder_panicked_is_used_again() {
+        let m = Mutex::new(Cache::new(1000));
+        let _ = std::thread::scope(|s| {
+            s.spawn(|| {
+                let _g = m.lock().unwrap();
+                panic!("a panic with the lock held")
+            })
+            .join()
+        });
+        assert!(m.is_poisoned());
+        lock(&m).put(key(0, "a"), Bytes::from_static(b"1"));
+        assert!(lock(&m).get(&key(0, "a")).is_some());
+    }
+
+    #[test]
+    fn a_job_that_reads_one_value_is_kept_by_it() {
+        let job = Job { job: 0, needs: vec![0], reads: Some(vec!["article".into(), "body".into()]) };
+        let of = |s: &str| Key::of(&job, &[Bytes::from(s.to_string())]);
+        let a = of(r#"{"article":{"likes":1,"body":"a \u003cb>"}}"#);
+        assert!(a == of(r#"{"article":{"body":"old","likes":2, "body": "a \u003cb>"}}"#));
+        assert!(a != of(r#"{"article":{"likes":1,"body":"a"}}"#));
+        // no such value: the whole answer, never taken for a value of the same text
+        let none = of(r#"{"article":null}"#);
+        assert!(none == of(r#"{"article":null}"#) && none != of(r#"{"article":null,"n":1}"#));
+        assert!(none != of(r#"{"article":{"body":{"article":null}}}"#));
+        let whole = Job { reads: None, ..job };
+        assert_eq!(Key::of(&whole, &[Bytes::from_static(b"1")]).inputs, [Bytes::from_static(b"1")]);
     }
 
     #[test]

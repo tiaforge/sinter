@@ -2,8 +2,8 @@
 // - sinter/components/internal/md-view.server.json, <md-view>'s content as a template for the server, is made from the
 //   components (<md-tree>), which write the same elements (view.test.ts). `UPDATE=1 npx vitest run test/server.test.ts`
 //   writes it anew after a change to a component.
-// - sinter-axum's own `md.parse` and the HTML it writes, kept beside each document in its tests/fixtures/markdown: the
-//   same as this package's.
+// - The HTML sinter-axum writes with it, kept beside each document and its tree in its tests/fixtures/markdown: the same as
+//   this package's. `UPDATE=1` writes the trees.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
@@ -49,13 +49,13 @@ test('an article that is only shown needs neither its data nor its parsed docume
 const DOCS = join(SINTER, 'packages/sinter-axum/tests/fixtures/markdown');
 const docs = readdirSync(DOCS).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
 
-test.each(docs)('sinter-axum parses and writes %s as this package does', async (name) => {
-  const { computeText } = await import(join(SINTER, 'dist/compute-key.js'));
-  const read = (ext: string) => readFileSync(join(DOCS, `${name}.${ext}`), 'utf8'), made = JSON.parse(read('json'));
-  expect(made).toEqual(JSON.parse(computeText(parse, [read('md')])));
+test.each(docs)('sinter-axum writes %s as this package does', async (name) => {
+  const read = (ext: string) => readFileSync(join(DOCS, `${name}.${ext}`), 'utf8'), tree = parse(read('md'));
+  if (process.env.UPDATE) writeFileSync(join(DOCS, `${name}.json`), JSON.stringify(tree) + '\n');
+  expect(JSON.parse(read('json'))).toEqual(tree);
   const { document } = new JSDOM('', { url: 'https://example.org/' }).window, a = document.createElement('div'), b = document.createElement('div');
   (globalThis as { document?: Document }).document = document;
-  try { a.append(build(made.v)); } finally { delete (globalThis as { document?: Document }).document; }
+  try { a.append(build(tree)); } finally { delete (globalThis as { document?: Document }).document; }
   b.innerHTML = read('html');
   expect(b.innerHTML).toBe(a.innerHTML);
 });

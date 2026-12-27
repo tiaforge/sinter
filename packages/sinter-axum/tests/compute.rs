@@ -334,6 +334,15 @@ async fn a_repeated_input_asks_no_worker_and_the_cache_evicts_the_least_recent()
     for (x, want) in [(1, 1), (1, 1), (2, 2), (2, 2), (1, 3)] {
         assert_eq!(v(page(&a, &format!("/?x={x}")).await.1), format!(r#"{{"k":"c","v":{want}}}"#), "x={x}");
     }
+    // a job that reads one value: the rest of the answer may change (`n`)
+    let one = site("reads", &["a"], &[("/", &[(4, &["a"])])], true);
+    let file = one.join("sinter-embed.json");
+    let manifest = std::fs::read_to_string(&file).unwrap().replace(r#""fn": 4,"#, r#""fn": 4, "reads": ["title"],"#);
+    std::fs::write(&file, manifest).unwrap();
+    let a = app(embed(&one).compute(slow_ok()).build().unwrap());
+    for (x, want) in [("1", 1), ("1%22,%22n%22:%221", 1), ("1%22,%22n%22:%222", 1), ("2", 2)] {
+        assert_eq!(v(page(&a, &format!("/?x={x}")).await.1), format!(r#"{{"k":"c","v":{want}}}"#), "x={x}");
+    }
     // no cache
     let a = app(embed(&dir).compute(slow_ok().cache_bytes(0)).build().unwrap());
     for want in 1..=3 {

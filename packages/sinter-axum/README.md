@@ -182,16 +182,14 @@ let layer = embed.api(api).compute(Compute::new()).build()?;   // `node`; `Compu
 - **A job** runs once every resource it reads has its data; one whose data is left to the browser does not run (no error). It goes to the worker with the fewest requests waiting; when 32 wait on every worker, it has no result at once. Its result goes into its placeholder like data: `<` escaped, within `.max_bytes`.
 - **An empty placeholder is not a failure.** A helper that throws or has no result, the time limit, or no worker leave the placeholder empty and call `.on_compute_error` (for a job no worker could take, none running or all full, once a second at most); the page is served all the same, and the browser runs the helper itself, as without this layer.
 - **A worker** that cannot start or ends is started again after 1 s, then 2 s, 4 s, up to 30 s (1 s again once one has answered). One that has not answered a request for 1 s is killed and started again (before its first answer, not until 10 s after its start: the runtime has to start and import the module); its waiting jobs have no result.
-- **The cache** keeps results by exact input (the job and each resource's bytes), the least recently used evicted: a page whose data has not changed asks no worker.
+- **The cache** keeps results by exact input, the least recently used evicted: a page whose data has not changed asks no worker. For a call over one value of one resource (`md.parse(article.body)`), the input is that value; for any other, each resource's bytes.
 - A build without jobs, or without `compute` in its manifest, is served as without the feature; so is a build with jobs by a layer without `.compute(…)` (their placeholders stay empty). The layer answers 404 for `sinter-compute.mjs` and `sinter-compute-worker.mjs`, in any folder.
-
-**Markdown without a worker:** with the `markdown` feature, the layer runs `md.parse(article.body)` of sinter-markdown itself, in Rust. Nothing to configure, and no Node: a build whose only helper is `md.parse` without options needs no `.compute(…)`.
 
 What makes a call computable, the placeholder's format and the worker's protocol: [Helpers the server runs](https://github.com/tiaforge/sinter/blob/main/docs/first-paint.md#helpers-the-server-runs) and [docs/compute.md](https://github.com/tiaforge/sinter/blob/main/docs/compute.md).
 
 ## Finished HTML for chosen pages (experimental)
 
-With `sinter({ embed: { html: ['/article/:slug'] } })` and this crate's `html` feature, the layer writes the content of those pages into their HTML, not only their data, for readers that run no script. An article's Markdown is part of it with `compute: ['md.parse']`, parsed in Rust (this feature includes `markdown`). See [the docs](https://github.com/tiaforge/sinter/blob/main/docs/server.md#finished-html-for-chosen-pages). `.time_zone("Europe/Berlin")` sets the zone of the dates in it. The option, the feature and the manifest's `html` field may change in any release.
+With `sinter({ embed: { html: ['/article/:slug'] } })` and this crate's `html` feature, the layer writes the content of those pages into their HTML, not only their data, for readers that run no script. An article's Markdown is part of it with `compute: ['md.parse']` and `.compute(…)` (this feature includes `compute`). See [the docs](https://github.com/tiaforge/sinter/blob/main/docs/server.md#finished-html-for-chosen-pages). `.time_zone("Europe/Berlin")` sets the zone of the dates in it. The option, the feature and the manifest's `html` field may change in any release.
 
 ## Compression
 

@@ -2079,7 +2079,7 @@ mod tests {
     }
 
     /// sinter-markdown's documents (tests/fixtures/markdown) as HTML, through its template for servers. `UPDATE=1` writes them
-    /// anew; packages/sinter-markdown/test/server.test.ts holds them against what the browser makes.
+    /// anew; packages/sinter-markdown/test/server.test.ts makes the trees, and holds the HTML against what the browser makes.
     #[test]
     fn markdown_is_written() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/markdown");
@@ -2090,7 +2090,7 @@ mod tests {
         let html = serde_json::json!({ "resources": { "doc": {} }, "helpers": [], "parts": part["parts"], "body": [["cmp", ["$", "$r"], part["body"]]] });
         for f in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "json")) {
             let tree: Json = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
-            let (out, at) = (written(html.clone(), tree["v"].clone(), "doc"), f.with_extension("html"));
+            let (out, at) = (written(html.clone(), tree, "doc"), f.with_extension("html"));
             if std::env::var_os("UPDATE").is_some() {
                 std::fs::write(&at, &out).unwrap();
             }
