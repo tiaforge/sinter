@@ -44,21 +44,25 @@ let zoned = '';
 
 const RealDate = Date;
 /** `Date` while a page is written: which times it read, for visitors in other time zones; what reads the clock is the browser's */
-const SeenDate = new Proxy(RealDate, {
-  construct(D, a) {
-    if (!a.length) left = true;
-    const d = Reflect.construct(D, a) as Date, at = Math.floor(d.getTime() / 1000);
-    if (Number.isNaN(at) || (!calendar && typeof a[0] == 'string' && a[0].length == 10)) return d;
-    const offset = -d.getTimezoneOffset(), t = times.find((x) => x[0] === offset);
-    if (!t) times.push([offset, at, at]); else if (at < t[1]) t[1] = at; else if (at > t[2]) t[2] = at;
-    return d;
-  },
-  get(D, k) { if (k === 'now') left = true; return Reflect.get(D, k); },
-});
+const SeenDate = function (this: unknown, ...a: unknown[]): unknown {
+  if (!new.target || !a.length) left = true;
+  if (!new.target) return RealDate();
+  const d: Date = new.target === (SeenDate as unknown) ? new (RealDate as any)(...a) : Reflect.construct(RealDate, a, new.target);
+  const at = Math.floor(d.getTime() / 1000);
+  if (Number.isNaN(at) || (!calendar && typeof a[0] == 'string' && a[0].length == 10)) return d;
+  const offset = -d.getTimezoneOffset(), t = times.find((x) => x[0] === offset);
+  if (!t) times.push([offset, at, at]); else if (at < t[1]) t[1] = at; else if (at > t[2]) t[2] = at;
+  return d;
+} as unknown as DateConstructor;
+// (its statics are Date's, and any Date is an instance of it)
+Object.setPrototypeOf(SeenDate, RealDate);
+Object.defineProperty(SeenDate, 'prototype', { value: RealDate.prototype });
+SeenDate.now = () => { left = true; return RealDate.now(); };
 
-const throws = (e: () => unknown) => Object.create(new Proxy({}, { get(_, k) { if (typeof k == 'string') throw e(); } }));
+/** what throws for a name it doesn't have; one of each for all pages: objects with a prototype of their own never share a shape, and every read of theirs is slow */
+const asks = (e: () => unknown) => new Proxy({}, { get(_, k) { if (typeof k == 'string') throw e(); } });
 const unknown = () => Error('sinter: the browser\'s');
-const noData = () => NO_DATA;
+const ASKS = asks(unknown), WAITS = asks(() => NO_DATA);
 
 /** a binding's value; one that throws leaves its place as it is, for the browser to write (but where it waits for data no one has yet) */
 const known = (f: Fn, s: Scope): any => { if (around) left = true; try { return f(s); } catch (e) { if (e !== NO_DATA) left = true; return NONE; } };
@@ -80,7 +84,8 @@ export const set = (s: Scope, f: Fn, name: string, tag: string | 0, fixed: strin
   if (v === NONE) return fixed == null ? '' : attr(name, fixed);
   if (v == null || v === false) return '';
   const t = v === true ? '' : '' + v;
-  return tag && !urlAllowed({ localName: tag } as Element, name, t, 'https:', schemes) ? '' : attr(name, t);
+  // (a path has no scheme to check)
+  return tag && t[0] !== '/' && !urlAllowed({ localName: tag } as Element, name, t, 'https:', schemes) ? '' : attr(name, t);
 };
 const schemes = schemesOf([]);
 export const hidden = (s: Scope, f: Fn, fixed: string | null): string => set(s, ($) => !f($), 'hidden', 0, fixed);
@@ -155,7 +160,7 @@ export const part = (s: Scope, f: Fn, body: Body): string => {
   const v = known(f, s), before = marks;
   if (v === NONE) return '';
   marks = false;
-  try { const $ = throws(unknown); $.$r = v; return body($); } finally { marks = before; }
+  try { const $ = Object.create(ASKS); $.$r = v; return body($); } finally { marks = before; }
 };
 /** nothing: a value there is the browser's to write */
 export const empty = (s: Scope, f: Fn): string => { const v = known(f, s); if (v !== NONE && v) left = true; return ''; };
@@ -195,13 +200,13 @@ export function write(p: Page, data: readonly unknown[], fresh?: boolean): strin
   const about = data[p.data.length] as About, none = new Set(about.none);
   // (a runtime takes a `TZ` it doesn't know for UTC)
   if (about.zone && about.zone !== zoned) { new Intl.DateTimeFormat('en', { timeZone: about.zone }); zoned = about.zone; }
-  const base = throws(unknown), $r = throws(noData), $meta = throws(noData);
+  const base = Object.create(ASKS), $r = Object.create(WAITS), $meta = Object.create(WAITS);
   p.data.forEach(([, name, select, ls], i) => {
     if (none.has(i)) return;
     let v: any = data[i];
     for (const k of select ? select.split('.') : []) v = v?.[k];
     $r[name] = v ?? (ls ? [] : null);
-    $meta[name] = Object.assign(throws(noData), { loading: false, error: null, loadedAt: true });
+    $meta[name] = Object.assign(Object.create(WAITS), { loading: false, error: null, loadedAt: true });
   });
   Object.assign(base, { $r, $meta, $url: about.url ?? {}, ...(p.lang ? { $locale: p.lang } : {}) });
   left = around = false; marks = true; roots = []; results = []; times = []; calendar = !!p.timed;
