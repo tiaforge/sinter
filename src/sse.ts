@@ -97,6 +97,8 @@ export interface Connection {
   at?: number;
   listen(name: string): void;
   start(): void;
+  /** closed for good, the page still there: no `<sn-sync>` resolves to its URL any more */
+  end(): void;
   event(name: string, payload: unknown): void;
 }
 
@@ -116,25 +118,29 @@ export function connection(app: App, url: string, changed: () => void, heard: Se
     listen(name) { c.t?.listen?.(name); if (SWAP) c.names?.add(name); },
 
     start() {
-      const env = c.app.env;
-      c.app.addCleanup(env.listen('pagehide', () => { hidden = true; stop(); }));
-      c.app.addCleanup(env.listen('pageshow', () => {
+      const env = c.app.env, offs: Array<() => void> = [];
+      const listen = (type: string, fn: () => void) => { offs.push(env.listen(type, fn)); };
+      const off = () => { for (const f of offs.splice(0)) f(); };
+      let ended = false;
+      c.end = () => { ended = true; off(); hidden = false; c.closed = true; stop(); };
+      listen('pagehide', () => { hidden = true; stop(); });
+      listen('pageshow', () => {
         if (!hidden) return;
         hidden = false;
         c.closed = false;
         set('connecting');
         void probe();
-      }));
+      });
       // back in view: a connection that heard nothing for twice its heartbeat is dead (a phone woke up, a laptop
       // slept), however open it looks. Hidden, the check waits for this
-      c.app.addCleanup(env.listen('visibilitychange', () => {
+      listen('visibilitychange', () => {
         if (env.hidden?.()) return;
         if (silent()) lost(true);
         else if (idle == null) c.arm();
-      }));
+      });
       // online again: the connection may have died with the network without a word. An open one reconnects at
       // once (rate-limited as any drop), one waiting out its backoff tries now
-      c.app.addCleanup(env.listen('online', () => {
+      listen('online', () => {
         if (c.closed || hidden) return;
         if (c.state === 'open' && c.t) lost(true);
         else if (c.state === 'retrying' && timer != null) {
@@ -143,12 +149,15 @@ export function connection(app: App, url: string, changed: () => void, heard: Se
           backoff = MIN_BACKOFF;
           void probe();
         }
-      }));
-      c.app.addCleanup(() => { if (SWAP && park(c)) return; c.closed = true; stop(); });
+      });
+      c.app.addCleanup(() => { off(); if (ended || (SWAP && park(c))) return; c.closed = true; stop(); });
       // taken over from the page before (a swap): open already; its state shows on this page's resources
       if (SWAP && c.t) { c.changed(); c.arm(); }
       else open();
     },
+
+    // (not started yet: nothing to close)
+    end() { c.closed = true; },
 
     arm() {
       if (idle != null) { idleEnv!.clearTimeout(idle); idle = null; }
@@ -331,8 +340,7 @@ const sse: Feature = {
     app.onListen.push((name) => { heard.add(name); for (const c of conns?.values() ?? []) c.listen(name); });
     app.env.queueMicrotask(() => {
       if (!alive) return;
-      // one connection per resolved stream URL, however many <sn-sync> elements use it
-      conns = new Map<string, Connection>();
+      const defs = app.ir.syncs ?? [], bases = defs.map((d) => app.scopeOf(d.scope ?? -1));
       /** the connections feeding each resource: its `$meta.live` is the worst of their states */
       const feeders = new Map<string, Set<Connection>>();
       const publish = () => {
@@ -342,22 +350,41 @@ const sse: Feature = {
           if (r.meta.live !== live) { r.meta.live = live; r.onDirty?.('meta'); }
         }
       };
-      const cs = conns;
-      for (const def of app.ir.syncs ?? []) {
-        const base = app.scopeOf(def.scope ?? -1);
-        const url = app.url(def, base);
-        let c = cs.get(url);
-        // with swaps on, the connection the page before had open for the URL, if this page can take it over
-        if (!c) cs.set(url, c = (SWAP && claim(app, url, heard, publish)) || connection(app, url, publish, heard));
-        // one connection per URL: the largest heartbeat declared for it counts
-        if (def.heartbeat && def.heartbeat > c.hb) { c.hb = def.heartbeat; c.listen(HEARTBEAT); }
-        for (const e of def.events) {
-          c.subs.push([e, base]);
-          if (e.resource) (feeders.get(e.resource) ?? feeders.set(e.resource, new Set()).get(e.resource)!).add(c);
-        }
-      }
+      let urls: string[] = [], shown = false;
+      /** one connection per resolved stream URL, however many `<sn-sync>` elements use it: those `next` names */
+      const connect = (next: string[]) => {
+        const old = conns, cs = conns = new Map<string, Connection>(), fresh = new Set<Connection>();
+        const users = (list: string[], url: string) => list.flatMap((u, i) => (u === url ? [i] : [])).join();
+        // a connection stays while the same elements use it; one more may map names its transport cannot add
+        for (const [url, c] of old ?? []) if (users(urls, url) === users(next, url)) cs.set(url, c); else c.end();
+        urls = next;
+        feeders.clear();
+        defs.forEach((def, i) => {
+          const url = next[i]!;
+          let c = cs.get(url);
+          // with swaps on, the connection the page before had open for the URL, if this page can take it over
+          if (!c) { cs.set(url, c = (SWAP && !old && claim(app, url, heard, publish)) || connection(app, url, publish, heard)); fresh.add(c); }
+          // one connection per URL: the largest heartbeat declared for it counts
+          if (fresh.has(c) && def.heartbeat && def.heartbeat > c.hb) { c.hb = def.heartbeat; c.listen(HEARTBEAT); }
+          for (const e of def.events) {
+            if (fresh.has(c)) c.subs.push([e, bases[i]]);
+            if (e.resource) (feeders.get(e.resource) ?? feeders.set(e.resource, new Set()).get(e.resource)!).add(c);
+          }
+        });
+        if (shown) { publish(); for (const c of fresh) c.start(); }
+      };
+      const resolve = () => defs.map((def, i) => app.url(def, bases[i]));
+      connect(resolve());
+      // `src` reads state or `$url` that changed: the stream of the new URL in place of the old one's, once the
+      // resources that read it too have asked for theirs (the first open reloads those answered before it)
+      app.afterFlush.push(() => {
+        let next: string[];
+        // (what `src` reads is gone for now: the stream stays)
+        try { next = resolve(); } catch { return; }
+        if (next.some((u, i) => u !== urls[i])) connect(next);
+      });
       // a prerendered page connects once it is shown: no stream for a page nobody may ever see
-      app.shown(() => { if (alive) for (const c of cs.values()) c.start(); });
+      app.shown(() => { if (alive) { shown = true; for (const c of conns!.values()) c.start(); } });
     });
   },
 };

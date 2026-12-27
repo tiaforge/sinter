@@ -197,6 +197,10 @@ reads `'connecting'` until it is shown. A custom transport sets it through `onSt
 - **One connection per URL.** `<sn-sync>` elements whose `src` resolves to the same URL share one
   connection, and all their `<sn-event>` mappings apply, each in its own `<sn-sync>`'s scope. An
   event mapped twice applies twice; custom elements receive it once.
+- **The URL is followed.** When state or a `$url` parameter that `src` reads changes
+  (`src="/api/events?space={$url.space}"`), sinter closes the connection and opens the new URL's. What the
+  stream feeds is caught up as when a stream first opens. An `<sn-sync>` whose URL stays the same keeps its
+  connection.
 - **Reconnects go through the session probe.** `EventSource` can't see the HTTP status, so after an
   error sinter calls the `sessionProbe` URL from the config module through the request layer: 2xx
   reconnects, 401 follows the normal login redirect, a network error waits and probes again.
