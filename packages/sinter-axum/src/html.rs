@@ -456,6 +456,8 @@ struct Reads {
     resources: Vec<String>,
     /// the row's position is a part of it
     index: bool,
+    /// how many times in a row fewer than half of the rows were there from before
+    missed: AtomicUsize,
 }
 /// Rows by what they are made from, byte for byte: nobody gets a row of other data.
 #[derive(Default)]
@@ -481,6 +483,12 @@ impl Kept {
 const KEPT: usize = 4 << 20;
 
 impl Reads {
+    /// Whether to keep the rows this time. Where most of them are new every time, that costs more than it saves: then only
+    /// two pages of sixteen do, the second of which finds the first's rows when that has changed.
+    fn keep(&self) -> bool {
+        let n = self.missed.fetch_add(1, Ordering::Relaxed);
+        n < 16 || n % 16 < 2
+    }
     /// None when the rows are not to be kept: too small, or with parts told only as a whole (a document, a placeholder).
     fn of(list: &Ex, item: Sym, index: Option<Sym>, body: &[Node], n: &mut Names) -> Option<Reads> {
         if body.iter().filter(|x| !matches!(x, Node::Html(_))).count() < 3 {
@@ -494,7 +502,7 @@ impl Reads {
         let indexed = index.is_some_and(|i| f.names.contains(&i));
         f.names.retain(|x| Some(*x) != index);
         n.3 += 1;
-        Some(Reads { list: n.3, names: f.names, resources: f.resources, index: indexed || own })
+        Some(Reads { list: n.3, names: f.names, resources: f.resources, index: indexed || own, missed: AtomicUsize::new(0) })
     }
 }
 /// The variables an expression or a part of the page reads from around it; None for what is not told by its variables.
@@ -1086,6 +1094,18 @@ impl<'a> Run<'a> {
         if let V::List(all) = v {
             if let Map | Filter | Find | FindIndex | Some | Every | FlatMap = m {
                 let f = args.first().ok_or(Stop::Throw)?;
+                if let (Find, Option::Some((k, x))) = (m, by_member(f)) {
+                    // (the value is the same for every item)
+                    let Option::Some(first) = all.first() else { return Ok(V::Undef) };
+                    first.get(k)?;
+                    let x = self.eval(x, s)?;
+                    for v in all {
+                        if same(v.get(k)?, x) {
+                            return Ok(*v);
+                        }
+                    }
+                    return Ok(V::Undef);
+                }
                 let mut out = Many::with_capacity_in(if let Map | Filter = m { all.len() } else { 0 }, arena);
                 for (i, x) in all.iter().enumerate() {
                     let r = self.apply(f, s, &[*x, V::Num(i as f64)])?;
@@ -1164,7 +1184,12 @@ impl<'a> Run<'a> {
                 if by.is_empty() {
                     return Err(Stop::Throw);
                 }
-                self.list(Many::from_iter_in(t.split(by).map(V::Str), arena).into_bump_slice())
+                let mut out = Many::with_capacity_in(8, arena);
+                match by.as_bytes() {
+                    [b] => out.extend(t.split(*b as char).map(V::Str)),
+                    _ => out.extend(t.split(by).map(V::Str)),
+                }
+                self.list(out.into_bump_slice())
             }
             // positions count UTF-16 units, as in JavaScript
             Slice => {
@@ -1324,9 +1349,24 @@ impl<'a> Run<'a> {
         days(table, at.date(), &time, self.arena)
     }
 }
+/// `(v) => v.id === x` for an `x` that doesn't read `v`: the name and `x`. How a list is joined with another.
+fn by_member(f: &Ex) -> Option<(&str, &Ex)> {
+    let Ex::Fn(ps, body) = f else { return None };
+    let ([p], Ex::Bin(Op::Same, a, b)) = (&ps[..], &**body) else { return None };
+    let Ex::Member(o, k, false, _) = &**a else { return None };
+    // (a path from another variable)
+    let mut from = &**b;
+    while let Ex::Member(o, _, false, _) = from {
+        from = o;
+    }
+    match (&**o, from) {
+        (Ex::Name(v), Ex::Name(x)) if v == p && x != p => Some((k, b)),
+        _ => None,
+    }
+}
 /// A day by its month's pattern; None for a year the build did not check.
 fn days<'a>(table: &[String], day: jiff::civil::Date, time: &str, arena: &'a Bump) -> Option<&'a str> {
-    let mut out = Text::new_in(arena);
+    let mut out = Text::with_capacity_in(32, arena);
     for c in table.get(day.month() as usize - 1).filter(|_| day.year() >= 1600)?.chars() {
         match c {
             '\u{1}' => write!(out, "{}", day.day()).ok()?,
@@ -1461,21 +1501,25 @@ fn encode<'a>(t: &'a str, arena: &'a Bump) -> &'a str {
 // ---- writing -----------------------------------------------------------------------------------
 
 fn escape(t: &str, out: &mut String) {
-    let mut from = 0;
-    for (i, b) in t.bytes().enumerate() {
-        let x = match b {
+    let mut t = t;
+    while let Some(i) = t.bytes().position(|b| ESCAPED[b as usize]) {
+        out.push_str(&t[..i]);
+        out.push_str(match t.as_bytes()[i] {
             b'&' => "&amp;",
             b'<' => "&lt;",
             b'>' => "&gt;",
-            b'"' => "&quot;",
-            _ => continue,
-        };
-        out.push_str(&t[from..i]);
-        out.push_str(x);
-        from = i + 1;
+            _ => "&quot;",
+        });
+        t = &t[i + 1..];
     }
-    out.push_str(&t[from..]);
+    out.push_str(t);
 }
+/// The bytes [`escape`] writes in another way: one look in a table a byte.
+static ESCAPED: [bool; 256] = {
+    let mut t = [false; 256];
+    (t[b'&' as usize], t[b'<' as usize], t[b'>' as usize], t[b'"' as usize]) = (true, true, true, true);
+    t
+};
 /// The scheme rule of the browser's `urlAllowed`, for a page served over http(s).
 fn allowed(name: &str, url: &str) -> bool {
     if name.ends_with("srcset") {
@@ -1536,6 +1580,9 @@ impl<'a> Run<'a> {
             let kept = self.page.kept.lock().unwrap();
             keys.iter().map(|k| kept.rows.get(k).cloned()).collect()
         };
+        if had.iter().flatten().count() * 2 >= l.len() {
+            reads.missed.store(0, Ordering::Relaxed);
+        }
         let mut made: Vec<(Box<[u8]>, Row)> = Vec::new();
         self.in_row.set(true);
         for (i, (key, had)) in keys.into_iter().zip(had).enumerate() {
@@ -1726,7 +1773,7 @@ impl<'a> Run<'a> {
                         }
                     };
                     match reads {
-                        Some(reads) if !self.in_row.get() => self.rows(reads, l, s, row, out),
+                        Some(reads) if !self.in_row.get() && reads.keep() => self.rows(reads, l, s, row, out),
                         _ => (0..l.len()).for_each(|i| {
                             self.between(i, out);
                             row(i, out)
@@ -1970,6 +2017,52 @@ mod tests {
         }
         assert_eq!(kept.names.3, 5);
         assert!(!kept.kept.lock().unwrap().rows.is_empty());
+    }
+
+    /// Rows that are new every time are no longer kept each time, and are again once they stay the same.
+    #[test]
+    fn rows_new_every_time_are_seldom_kept() {
+        let t = |k: &str| serde_json::json!(["t", [".", ["$", "it"], k], ""]);
+        let html = serde_json::json!({ "resources": { "xs": {} }, "helpers": [], "body": [
+            ["for", [".", ["$", "$r"], "xs"], "it", null, [t("a"), t("b"), t("c")]],
+        ] });
+        let page = Template::read(&html).unwrap();
+        let make = |n: usize| {
+            let xs = serde_json::json!([{ "a": n, "b": 1, "c": 2 }]).to_string();
+            assert_eq!(page.render(&HashMap::from([("xs", &*xs)]), &|_| None, &HashMap::new(), None), format!("{n}12"));
+            page.kept.lock().unwrap().rows.len()
+        };
+        assert_eq!((0..160).map(make).last(), Some(16 + 9 * 2));
+        let same: Vec<usize> = (0..40).map(|_| make(1000)).collect();
+        assert_eq!(same[39], 16 + 9 * 2 + 1);
+        // (known from the second kept page on, so the next new one is kept at once)
+        assert_eq!(make(1001), same[39] + 1);
+    }
+
+    /// `find` by a member, which is quicker, finds what it finds written the other way round.
+    #[test]
+    fn finding_by_a_member_is_finding() {
+        use serde_json::json;
+        let (v, x) = (json!([".", ["$", "v"], "id"]), json!([".", ["$", "it"], "of"]));
+        let html = |a: &Json, b: &Json| {
+            let found = json!(["()", "find", [".", ["$", "$r"], "vs"], ["=>", ["v"], ["===", a, b]]]);
+            json!({ "resources": { "vs": {}, "xs": {} }, "helpers": [], "body": [
+                ["for", [".", ["$", "$r"], "xs"], "it", null, [["t", ["~", ["?.", found, "name"]], "?"], ";"]],
+            ] })
+        };
+        let xs = json!([{ "of": 1 }, { "of": "1" }, { "of": null }, {}, null, { "of": 2 }, { "of": 9 }]);
+        for vs in [
+            json!([]),
+            json!([{ "id": 1, "name": "a" }, { "id": "1", "name": "b" }, { "name": "none" }, { "id": null, "name": "null" }, { "id": 1, "name": "z" }]),
+            json!([{ "id": 1, "name": "a" }, null, { "id": 2, "name": "after" }]),
+            json!([null, { "id": 1, "name": "a" }]),
+            json!([[], "text", { "id": 1, "name": "a" }]),
+        ] {
+            let (vs, xs) = (vs.to_string(), xs.to_string());
+            let data = HashMap::from([("vs", &*vs), ("xs", &*xs)]);
+            let made = |a, b| Template::read(&html(a, b)).unwrap().render(&data, &|_| None, &HashMap::new(), None);
+            assert_eq!(made(&v, &x), made(&x, &v), "{vs}");
+        }
     }
 
     /// The last of a name given twice counts, in a small object and in a large one; a number's name comes first.
