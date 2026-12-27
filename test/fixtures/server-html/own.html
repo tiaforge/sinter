@@ -3,6 +3,8 @@
 <head><meta charset="utf-8"><title>Own</title></head>
 <body data-sn-state="{ big: false }">
 <sn-resource name="shows" src="/api/shows" select="items" key="id" type="Show[]"></sn-resource>
+<sn-resource name="user" src="/api/user"></sn-resource>
+<nav><template data-sn-if="user"><b data-sn-text="user.name"></b></template><template data-sn-if="$meta.user.loadedAt && !user"><a href="/sign-in">Sign in</a></template><template data-sn-if="!user && !$meta.user.loadedAt"><s>Checking</s></template></nav>
 <div class="view" data-sn-state="{ view: 'list' }" data-sn-persist="view"><p data-sn-text="'As a ' + view"></p></div>
 <ol data-sn-class="{ big: big }"><template data-sn-for="s in shows"><li><b data-sn-text="s.title"></b> <i data-sn-text="cents(s)"></i></li></template></ol>
 <ul><template data-sn-for="s in shows"><li><b data-sn-text="s.title"></b> <i data-sn-text="age(s.start)"></i></li></template></ul>

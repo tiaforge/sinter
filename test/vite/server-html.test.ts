@@ -32,7 +32,7 @@ interface Manifest { pages: Array<{ data: Array<{ id: number; resource: string }
 let manifest: Manifest, plain: string, reading: string, own: string, values: string;
 
 beforeAll(async () => {
-  await make({ embed: { html: ['/', '/read/', '/own/', '/values/'], helpers: ['tags', 'stars'] } }, join(out, 'dist'));
+  await make({ embed: { html: ['/', '/read/', '/own/', '/values/'], helpers: ['tags', 'stars'] }, apis: { app: { openapi: 'openapi.json', token: { storage: 'local:jwt' } } } }, join(out, 'dist'));
   manifest = JSON.parse(read('sinter-embed.json')) as Manifest;
   plain = read('index.html');
   reading = read('read/index.html');
@@ -119,6 +119,11 @@ test('values are what they are in JavaScript, where Jinja differs', async () => 
   expect(browser).toContain('is true, null');
   expect(browser).toContain('1e+21');
   expect((await drawn(finished('finished-values'))).shown).toBe(browser);
+});
+
+test('the visitor is a signed-out one', () => {
+  expect(finished('finished-own')).toContain('<a href="/sign-in">Sign in</a>');
+  expect(finished('finished-own').split('<body')[1]).not.toContain('Checking');
 });
 
 test('the head has the scripts and styles, and nothing of the data', () => {

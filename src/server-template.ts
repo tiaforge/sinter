@@ -88,7 +88,7 @@ function expressions(early: EarlyParts, lang: string | undefined, calls: Map<str
     // the compiler's own: another function of the page, `(($) => …)($)`, a stored token (there is none: the page is a signed-out visitor's)
     const f = c.type === 'MemberExpression' && c.object.name === 'f' && c.computed ? fn(c.property.value) : c;
     if (f.type === 'ArrowFunctionExpression') return f.body.type === 'BlockStatement' ? left('a function') : ex(f.body, { ...env, ...Object.fromEntries(f.params.flatMap((p: N, i: number) => (p.name === '$' ? [] : [[p.name, x(a[i])]]))) });
-    if (c.name === '$so') return 'none';
+    if (c.name === '$so') return 'true';
     if (c.name === '$k') return x(a[0]);
     if (c.name === '$hv') return `(${x(a[0])}|uri)`;
     if (c.name === '$cw') return x(a[0].body);

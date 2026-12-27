@@ -1,0 +1,12 @@
+{
+  "openapi": "3.0.0",
+  "info": {"title": "The shows and the visitor", "version": "1"},
+  "servers": [{"url": "/"}],
+  "paths": {
+    "/api/shows": {"get": {"operationId": "shows", "security": [], "parameters": [{"name": "kind", "in": "query", "schema": {"type": "string"}}], "responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {}}}}}}},
+    "/api/venues": {"get": {"operationId": "venues", "security": [], "responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {}}}}}}},
+    "/api/odd": {"get": {"operationId": "odd", "security": [], "responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {}}}}}}},
+    "/api/user": {"get": {"operationId": "user", "security": [{"token": []}], "responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}}}}}}
+  },
+  "components": {"securitySchemes": {"token": {"type": "http", "scheme": "bearer"}}}
+}
