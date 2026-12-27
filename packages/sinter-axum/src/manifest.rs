@@ -132,9 +132,6 @@ pub(crate) struct JobDesc {
     #[serde(rename = "fn")]
     pub job: u32,
     pub needs: Vec<String>,
-    /// `md.parse(article.body)`: the path to the one value it reads, in the answer of the one resource it needs
-    #[serde(default)]
-    pub reads: Option<Vec<String>>,
 }
 
 /// A job as a page runs it: its resources as indices into the page's placeholders.
@@ -143,7 +140,6 @@ pub(crate) struct JobDesc {
 pub(crate) struct Job {
     pub job: u32,
     pub needs: Vec<usize>,
-    pub reads: Option<Vec<String>>,
 }
 
 /// One placeholder: `<script type="application/json" data-sn="{id}"></script>` in the page's head.
@@ -457,7 +453,7 @@ pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<Placeh
                     })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok(Job { job: x.job, needs, reads: x.reads })
+            Ok(Job { job: x.job, needs })
         })
         .collect::<Result<Vec<_>, Error>>()?;
     Ok(Page {

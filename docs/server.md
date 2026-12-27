@@ -206,19 +206,17 @@ these pages like the rest. Things to know:
 
 - **Markdown** is written when the server runs the parser: `lazy: ['@tiaforge-ui/sinter-markdown'], compute: ['md.parse']`
   and `.compute(Compute::new())` on the layer ([helpers the server runs](compute.md)). It runs in a Node, Bun or Deno
-  process beside the server, once per text: the result is kept until the text changes. A busy server's page waits
-  for it, 5 s at most. Without `.compute(…)`, or after that, the browser does it, and the page's HTML lacks the text.
+  process beside the server, for each page. A busy server's page waits for it, 5 s at most. Without `.compute(…)`, or after that, the browser does it, and the page's HTML lacks the text.
 - **Dates, times and numbers** (`date()`, `number()`) are written as `Intl` writes them, from tables the build makes.
 - **What the server can't write is left to the browser**, and the build prints each such place with the reason: helpers
   that use more than plain expressions, `const`, `if` and `return` (regular expressions, loops, packages not in
   `compute`), relative dates, formats that are no simple table (compact numbers, time zone names), scripts of components
   (sinter-markdown's `<md-doc>` is written), form fields, and what only the browser knows (a stored token, saved settings).
 - **The page is sent in one piece**, once its data is there, so a failure is a real `502` or `504`.
-- **Finished pages are kept** (16 MB at most) and sent again while the API's answers are byte for byte the same.
-  The API is still asked for every page, so nothing goes stale. A page whose data changed, or differs per visitor, is
-  filled again.
-  Of a page that is filled again, a list's rows whose data is the same are taken from the last time (4 MB at most per page):
-  when one item of a hundred changed, one row is made.
+- **No finished page is kept**: each request asks the API and fills the page. To send the same page again without that, put a
+  CDN or a caching middleware in front, with a `cache_control` that allows it, for pages that are the same for everyone.
+  Only a list's rows whose data is the same are taken from the last time (4 MB at most per page): when one item of a
+  hundred changed, one row is made.
 - A path without embedded data, or whose page always needs a session (`data-sn-signed-in`), is a build error. The list needs
   `firstPaint`, and does not work with `incremental` yet.
 

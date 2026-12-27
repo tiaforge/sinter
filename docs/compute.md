@@ -106,9 +106,6 @@ Version 2, with two optional additions:
 ```
 
 - The top-level `compute` is there only when some page has jobs. Its paths are relative to the manifest.
-- A job may have `"reads": ["article", "body"]`: the call reads one value of one resource, and this is the path to it in
-  the resource's answer. A layer that keeps results can keep this one by that value alone, so that an answer whose
-  like count changed does not run the helper again (sinter-axum does). The request to the module is the same.
 - A page's `compute` is there only when the page has jobs. `id` is the placeholder's `data-sn`; `fn` is the job's
   number in the module (one number for the whole build: the same call on several pages is one job); `needs` names
   the resources of the page's `data` the job reads, in the order it reads them.
@@ -135,7 +132,7 @@ language's own globals, `URL`, `URLSearchParams`, `structuredClone`, `TextEncode
 Node, Bun and Deno.
 
 ```ts
-export function compute(fn: number, data: unknown[], kept?: boolean): string | null
+export function compute(fn: number, data: unknown[], fresh?: boolean): string | null
 ```
 
 - `data[i]` is the parsed JSON of resource `needs[i]`, as the server received it (the module applies the resource's
@@ -144,8 +141,8 @@ export function compute(fn: number, data: unknown[], kept?: boolean): string | n
   exactly what its JSON parses back to: `null`, booleans, finite numbers other than `-0`, strings, arrays without
   holes, and plain objects of these. Anything else (`undefined` in an object included) is `null`.
 - A helper that throws makes `compute` throw.
-- `kept`: the layer keeps the results itself, each by the value its job reads (`reads`). The module then does not keep
-  the result of the job's first `memo()` call, such as the one in `md.parse`.
+- `fresh`: do not keep the result of the job's first `memo()` call, such as the one in `md.parse`. New texts are then
+  answered faster and in less memory, repeated ones slower.
 
 ### `sinter-compute-worker.mjs`
 
@@ -159,7 +156,7 @@ response  u32 n, then n bytes: u32 id, u8 status, then
             status 1: why there is none, as text
 ```
 
-With `--kept` after the file's name, the worker calls `compute` with `kept`. Pass it only when that holds for every job.
+With `--fresh` after the file's name, the worker calls `compute` with `fresh` (sinter-axum does).
 
 The worker answers its requests in order, one at a time, and ends when its input ends. Its standard output carries
 frames only (a helper's `console.log` goes to standard error). Build the request's JSON by joining the resources'

@@ -598,7 +598,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     const code = `import { runJob } from ${JSON.stringify(COMPUTE_KEY)};\nimport { once } from ${JSON.stringify(COMPUTE_MEMO)};\n`
       + [...imports].map(([k, l]) => { const [m, e] = JSON.parse(k) as [string, string]; return `import { ${e === l ? l : `${JSON.stringify(e)} as ${l}`} } from ${JSON.stringify(m)};\n`; }).join('')
       + `const jobs = [\n${rows}];\n`
-      + 'export function compute(fn, data, kept) {\n  const j = jobs[fn];\n  if (!j) throw new RangeError(\'sinter-compute: no job \' + fn);\n  once.next = !!kept;\n  return runJob(j[0], j[1], j[2], data);\n}\n';
+      + 'export function compute(fn, data, fresh) {\n  const j = jobs[fn];\n  if (!j) throw new RangeError(\'sinter-compute: no job \' + fn);\n  once.next = !!fresh;\n  return runJob(j[0], j[1], j[2], data);\n}\n';
     const out = await vite.build({
       configFile: false, root, base: r.base, mode: r.mode, logLevel: 'silent', publicDir: false,
       define: { ...r.define, 'process.env.NODE_ENV': JSON.stringify('production') },
@@ -2863,15 +2863,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
           if (n === undefined) jobs.set(k, (n = jobList.push(c) - 1));
           return n;
         };
-        // `md.parse(article.body)`: a call over one value of one resource says where it is, so that a layer can keep its
-        // result while the rest of the answer changes
-        const readsOf = (c: ComputeCall): { reads?: string[] } => {
-          const path = c.needs.length === 1 ? /^\(d\) => \[\(*d\[0\]((?:\??\.[\w$]+)*)\)*\]$/.exec(c.args)?.[1] : undefined;
-          const reads = path === undefined ? [] : [...c.needs[0]!.select?.split('.') ?? [], ...path.split(/\??\./).slice(1)];
-          return reads.length ? { reads } : {};
-        };
         const pages = [...embedPages].sort(([a], [b]) => a.localeCompare(b)).map(([rel, p]) => ({ file: p.file, paths: under(rel, p.paths), ...(p.arrays ? { arrays: p.arrays } : {}), data: p.data,
-          ...(p.compute?.length ? { compute: p.compute.map((c) => ({ id: c.id, fn: fnOf(c), needs: c.needs.map((x) => x.resource), ...readsOf(c) })) } : {}) }));
+          ...(p.compute?.length ? { compute: p.compute.map((c) => ({ id: c.id, fn: fnOf(c), needs: c.needs.map((x) => x.resource) })) } : {}) }));
         if (jobList.length) {
           for (const [rel, p] of [...embedPages].sort(([a], [b]) => a.localeCompare(b))) if (p.compute?.length) r.logger.info(`sinter: ${rel}: the server runs ${p.compute.map((c) => `${c.text} (data-sn="${c.id}")`).join(', ')} (docs/compute.md)`);
           this.emitFile({ type: 'asset', fileName: COMPUTE_FILE, source: await computeModule(jobList) });

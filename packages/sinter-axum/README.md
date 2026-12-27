@@ -153,7 +153,6 @@ Pages are sent with `Cache-Control: private, no-cache`, so a shared cache never 
 | `.command(["bun"])`: the runtime's command line, before the worker's file | `["node"]` |
 | `.workers(n)`: how many worker processes | 1 |
 | `.timeout(Duration)`: how long a page waits for one job once its data is in (a worker that hangs is ended after 1 s) | 5 s |
-| `.cache_bytes(n)`: the result cache's size in bytes, inputs and results together (0: none) | 8 MiB |
 
 ## What the layer does
 
@@ -182,7 +181,7 @@ let layer = embed.api(api).compute(Compute::new()).build()?;   // `node`; `Compu
 - **A job** runs once every resource it reads has its data; one whose data is left to the browser does not run (no error). It goes to the worker with the fewest requests waiting; when 1,024 wait on every worker, it has no result at once. Its result goes into its placeholder like data: `<` escaped, within `.max_bytes`.
 - **An empty placeholder is not a failure.** A helper that throws or has no result, the time limit, or no worker leave the placeholder empty and call `.on_compute_error` (for a job no worker could take, none running or all full, once a second at most); the page is served all the same, and the browser runs the helper itself, as without this layer.
 - **A worker** that cannot start or ends is started again after 1 s, then 2 s, 4 s, up to 30 s (1 s again once one has answered). One that has not answered a request for 1 s is killed and started again (before its first answer, not until 10 s after its start: the runtime has to start and import the module); its waiting jobs have no result.
-- **The cache** keeps results by exact input, the least recently used evicted: a page whose data has not changed asks no worker. For a call over one value of one resource (`md.parse(article.body)`), the input is that value; for any other, each resource's bytes.
+- **No result is kept:** each page asks the worker. To send the same page again without that, cache whole pages in front of this layer: in a CDN, or in a middleware of your server.
 - A build without jobs, or without `compute` in its manifest, is served as without the feature; so is a build with jobs by a layer without `.compute(…)` (their placeholders stay empty). The layer answers 404 for `sinter-compute.mjs` and `sinter-compute-worker.mjs`, in any folder.
 
 What makes a call computable, the placeholder's format and the worker's protocol: [Helpers the server runs](https://github.com/tiaforge/sinter/blob/main/docs/first-paint.md#helpers-the-server-runs) and [docs/compute.md](https://github.com/tiaforge/sinter/blob/main/docs/compute.md).

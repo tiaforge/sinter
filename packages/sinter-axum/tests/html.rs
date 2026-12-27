@@ -67,7 +67,7 @@ async fn data_a_page_only_shows_stays_out_of_it() {
 }
 
 #[tokio::test]
-async fn a_kept_page_goes_when_its_data_changes() {
+async fn a_page_is_made_from_the_data_of_its_request() {
     let data = data();
     let app = app(embed(&data).build().unwrap());
     let first = page(&app, "/").await;
@@ -77,7 +77,6 @@ async fn a_kept_page_goes_when_its_data_changes() {
     assert!(second.contains("<b>Hall 9</b>") && !second.contains("Hall 1"));
     data.lock().unwrap()["shows"]["items"] = serde_json::json!([]);
     assert!(page(&app, "/").await.contains("<li>Nothing</li>"));
-    // another address is another page
     assert!(page(&app, "/?kind=%22%3Cb%3E").await.contains("title=\"&quot;&lt;b&gt;\""));
 }
 

@@ -401,9 +401,7 @@ impl Embed {
         #[cfg(feature = "compute")]
         let compute = match (self.compute, files) {
             (Some(c), Some(f)) if pages.iter().any(|p| !p.jobs.is_empty()) => {
-                let reads = pages.iter().flat_map(|p| &p.jobs).all(|j| j.reads.is_some());
-                let pool =
-                    compute::Pool::new(c, &self.dir, &f.module, &f.worker, self.on_compute_error, self.max_bytes, reads).map_err(Error)?;
+                let pool = compute::Pool::new(c, &self.dir, &f.module, &f.worker, self.on_compute_error, self.max_bytes).map_err(Error)?;
                 if tokio::runtime::Handle::try_current().is_ok() {
                     pool.start();
                 }
@@ -417,8 +415,6 @@ impl Embed {
             hidden,
             #[cfg(feature = "html")]
             time_zone,
-            #[cfg(feature = "html")]
-            finished: Default::default(),
             gzip,
             pages,
             routes,
@@ -488,9 +484,6 @@ struct Inner {
     hidden: Vec<String>,
     #[cfg(feature = "html")]
     time_zone: Option<jiff::tz::TimeZone>,
-    /// finished pages, by address, to send again while their data is the same
-    #[cfg(feature = "html")]
-    finished: std::sync::Mutex<(HashMap<String, Finished>, usize)>,
     /// [`Embed::gzip`]: each page's parts, compressed (by the page's index)
     gzip: Option<Vec<gzip::Page>>,
     pages: Vec<Page>,
@@ -775,7 +768,7 @@ async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bo
     let n = fills.len().max(1);
     #[cfg(feature = "html")]
     if page.html.is_some() {
-        return render_html(embed, i, &req.uri, &params, fills, gz, res).await;
+        return render_html(embed, i, &params, fills, gz, res).await;
     }
     if gz {
         return render_gzip(embed, i, fills, n, res).await;
@@ -879,7 +872,7 @@ fn slots(embed: &EmbedLayer, i: usize, data: Vec<BoxFuture<'static, Fill>>, dead
                         }
                     }
                     let (Some(pool), page) = (&e.0.compute, &e.0.pages[i]) else { return Fill::Browser };
-                    pool.run(&page.file, &page.jobs[j], inputs, deadline, e.0.max_bytes).await.map_or(Fill::Browser, Fill::Data)
+                    pool.run(&page.file, page.jobs[j].job, inputs, deadline, e.0.max_bytes).await.map_or(Fill::Browser, Fill::Data)
                 }
                 .boxed()
             }
@@ -945,31 +938,11 @@ async fn render_gzip(
     res.header(header::CONTENT_ENCODING, "gzip").status(StatusCode::OK).body(Body::from(out)).unwrap()
 }
 
-/// The most bytes of finished pages and their data kept. Past it, all go, and those still visited come back.
-#[cfg(feature = "html")]
-const FINISHED: usize = 16 << 20;
-
-/// A page as it was sent, and the data it was made from.
-#[cfg(feature = "html")]
-struct Finished {
-    data: Vec<Option<Bytes>>,
-    body: Bytes,
-}
-
-#[cfg(feature = "html")]
-impl Finished {
-    fn size(&self) -> usize {
-        self.body.len() + self.data.iter().flatten().map(Bytes::len).sum::<usize>()
-    }
-}
-
-/// A page with its content in it (`html` in the manifest), in one piece. The page last made for the address is sent
-/// again while the API's answers are byte for byte the same: nothing goes stale, and nobody gets another's data.
+/// A page with its content in it (`html` in the manifest), in one piece.
 #[cfg(feature = "html")]
 async fn render_html(
     embed: EmbedLayer,
     i: usize,
-    uri: &http::Uri,
     params: &HashMap<String, Param>,
     fills: Vec<BoxFuture<'static, Fill>>,
     gz: bool,
@@ -990,10 +963,6 @@ async fn render_html(
     if gz {
         res = res.header(header::CONTENT_ENCODING, "gzip");
     }
-    let key = format!("{i} {gz} {uri}");
-    if let Some(f) = e.finished.lock().unwrap().0.get(&key).filter(|f| f.data == data) {
-        return res.body(Body::from(f.body.clone())).unwrap();
-    }
     let page = &e.pages[i];
     // (JSON is UTF-8: anything else is no data, and the browser's)
     let texts: Vec<Option<&str>> = data.iter().map(|d| std::str::from_utf8(d.as_deref()?).ok()).collect();
@@ -1010,18 +979,6 @@ async fn render_html(
     let template = page.html.as_ref().expect("a template");
     let html = template.render(&answers, &slot, params, e.time_zone.as_ref());
     let body: Bytes = if gz { gzip::whole(html.as_bytes()) } else { html.into() };
-    let f = Finished { data, body: body.clone() };
-    let size = f.size() + key.len();
-    let (kept, used) = &mut *e.finished.lock().unwrap();
-    // (a page made anew counts twice until then)
-    *used += size;
-    if *used > FINISHED {
-        kept.clear();
-        *used = size;
-    }
-    if size <= FINISHED {
-        kept.insert(key, f);
-    }
     res.body(Body::from(body)).unwrap()
 }
 

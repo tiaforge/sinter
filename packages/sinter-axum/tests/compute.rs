@@ -34,13 +34,13 @@ fn node() -> bool {
 }
 
 /// More jobs over the stand-in: 4 counts its calls, 5 answers the worker's process id, 6 takes 20 ms and answers it too,
-/// 7 counts its calls too, its first answer 10 `<` longer, 8 takes 700 ms for the first call, 9 answers whether the server
-/// keeps the results.
+/// 7 counts its calls too, its first answer 10 `<` longer, 8 takes 700 ms for the first call, 9 answers whether its
+/// result is not to be kept.
 const MORE: &str = r#"import { compute as stand } from './stand-in.mjs';
 let n = 0;
-export function compute(fn, data, kept) {
+export function compute(fn, data, fresh) {
   if (fn === 8) { const t = Date.now() + (n++ ? 0 : 700); while (Date.now() < t); return '{"k":"8","v":0}'; }
-  if (fn === 9) return JSON.stringify({ k: 'k', v: !!kept });
+  if (fn === 9) return JSON.stringify({ k: 'k', v: !!fresh });
   if (fn === 4) return JSON.stringify({ k: 'c', v: ++n });
   if (fn === 7) { ++n; return JSON.stringify({ k: 'c', v: (n === 1 ? '<'.repeat(10) : '') + n }); }
   if (fn === 5) return JSON.stringify({ k: 'p', v: globalThis.process.pid });
@@ -252,7 +252,7 @@ async fn a_job_past_its_time_limit_is_left_empty_and_a_stuck_worker_is_replaced(
     }
     // `/stuck`: job 3 never returns; `/`: job 0
     let dir = site("stuck", &["a"], &[("/", &[(0, &["a"])]), ("/stuck", &[(3, &["a"])])], false);
-    let (e, seen) = hook(embed(&dir).compute(Compute::new().timeout(Duration::from_millis(300)).cache_bytes(0)));
+    let (e, seen) = hook(embed(&dir).compute(Compute::new().timeout(Duration::from_millis(300))));
     let a = app(e.build().unwrap());
     // the worker started: job 0 answered
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -320,44 +320,16 @@ fn missing_files_are_a_startup_error() {
 }
 
 #[tokio::test]
-async fn a_repeated_input_asks_no_worker_and_the_cache_evicts_the_least_recent() {
+async fn no_result_is_kept_by_the_layer_nor_by_the_worker() {
     if !node() {
         return;
     }
-    // job 4 counts its calls
-    let dir = site("cache", &["a"], &[("/", &[(4, &["a"])])], true);
-    let v = |html: String| slot(&html, 1).to_string();
+    // job 4 counts its calls, job 9 answers whether it was asked not to keep its result
+    let dir = site("fresh", &["a"], &[("/", &[(4, &["a"]), (9, &["a"])])], true);
     let a = app(embed(&dir).compute(slow_ok()).build().unwrap());
-    assert_eq!(v(page(&a, "/?x=1").await.1), r#"{"k":"c","v":1}"#);
-    assert_eq!(v(page(&a, "/?x=1").await.1), r#"{"k":"c","v":1}"#);
-    assert_eq!(v(page(&a, "/?x=2").await.1), r#"{"k":"c","v":2}"#);
-    assert_eq!(v(page(&a, "/?x=1").await.1), r#"{"k":"c","v":1}"#);
-    // room for one entry (128 of its own, 4 + 24 bytes of input, 15 of result): `x=1` evicted by `x=2`
-    let a = app(embed(&dir).compute(slow_ok().cache_bytes(250)).build().unwrap());
-    for (x, want) in [(1, 1), (1, 1), (2, 2), (2, 2), (1, 3)] {
-        assert_eq!(v(page(&a, &format!("/?x={x}")).await.1), format!(r#"{{"k":"c","v":{want}}}"#), "x={x}");
-    }
-    // a job that reads one value: the rest of the answer may change (`n`)
-    let one = site("reads", &["a"], &[("/", &[(4, &["a"])])], true);
-    let file = one.join("sinter-embed.json");
-    let manifest = std::fs::read_to_string(&file).unwrap().replace(r#""fn": 4,"#, r#""fn": 4, "reads": ["title"],"#);
-    std::fs::write(&file, manifest).unwrap();
-    let a = app(embed(&one).compute(slow_ok()).build().unwrap());
-    for (x, want) in [("1", 1), ("1%22,%22n%22:%221", 1), ("1%22,%22n%22:%222", 1), ("2", 2)] {
-        assert_eq!(v(page(&a, &format!("/?x={x}")).await.1), format!(r#"{{"k":"c","v":{want}}}"#), "x={x}");
-    }
-    // the worker need not keep what this layer keeps by the value it reads
-    let told = site("told", &["a"], &[("/", &[(9, &["a"])])], true);
-    let kept = async |e: Compute| v(page(&app(embed(&told).compute(e).build().unwrap()), "/").await.1);
-    assert_eq!(kept(slow_ok()).await, r#"{"k":"k","v":false}"#);
-    let file = told.join("sinter-embed.json");
-    std::fs::write(&file, std::fs::read_to_string(&file).unwrap().replace(r#""fn": 9,"#, r#""fn": 9, "reads": ["title"],"#)).unwrap();
-    assert_eq!(kept(slow_ok()).await, r#"{"k":"k","v":true}"#);
-    assert_eq!(kept(slow_ok().cache_bytes(0)).await, r#"{"k":"k","v":false}"#);
-    // no cache
-    let a = app(embed(&dir).compute(slow_ok().cache_bytes(0)).build().unwrap());
     for want in 1..=3 {
-        assert_eq!(v(page(&a, "/?x=1").await.1), format!(r#"{{"k":"c","v":{want}}}"#));
+        let html = page(&a, "/?x=1").await.1;
+        assert_eq!((slot(&html, 1), slot(&html, 2)), (format!(r#"{{"k":"c","v":{want}}}"#).as_str(), r#"{"k":"k","v":true}"#));
     }
 }
 
@@ -369,7 +341,7 @@ async fn many_jobs_at_once_go_to_the_worker_with_the_fewest_waiting() {
     // job 6: 20 ms, then the worker's process id
     let dir = site("many", &["a"], &[("/", &[(6, &["a"])])], true);
     let pid = |html: &str| slot(html, 1).strip_prefix(r#"{"k":"s","v":"#).and_then(|r| r.strip_suffix('}')).map(str::to_string);
-    let a = app(embed(&dir).compute(slow_ok().workers(2).cache_bytes(0)).build().unwrap());
+    let a = app(embed(&dir).compute(slow_ok().workers(2)).build().unwrap());
     let pages = futures_util::future::join_all((0..40).map(|i| {
         let a = a.clone();
         async move { page(&a, &format!("/?x={i}")).await }
@@ -379,7 +351,7 @@ async fn many_jobs_at_once_go_to_the_worker_with_the_fewest_waiting() {
     assert_eq!(pids.len(), 2, "{pids:?}");
     // one worker: 1,024 wait, the rest have no result at once
     let dir = site("full", &["a"], &[("/", &[(8, &["a"])])], true);
-    let (e, seen) = hook(embed(&dir).compute(slow_ok().cache_bytes(0)));
+    let (e, seen) = hook(embed(&dir).compute(slow_ok()));
     let a = app(e.build().unwrap());
     let pages = futures_util::future::join_all((0..1100).map(|i| {
         let a = a.clone();
@@ -482,7 +454,7 @@ async fn a_hook_that_panics_takes_nothing_down() {
     if !node() {
         return;
     }
-    // job 1 throws: the hook is called, and panics, at every page; job 0 is answered, then from the cache
+    // job 1 throws: the hook is called, and panics, at every page; job 0 is answered
     let dir = site("panics", &["a"], &[("/", &[(1, &["a"]), (0, &["a"])])], false);
     let calls = Arc::new(AtomicUsize::new(0));
     let c = calls.clone();
@@ -522,7 +494,7 @@ async fn a_hook_that_panics_takes_nothing_down() {
 }
 
 #[tokio::test]
-async fn a_result_over_max_bytes_once_escaped_is_neither_delivered_nor_kept() {
+async fn a_result_over_max_bytes_once_escaped_is_not_delivered() {
     if !node() {
         return;
     }
@@ -532,7 +504,6 @@ async fn a_result_over_max_bytes_once_escaped_is_neither_delivered_nor_kept() {
     let a = app(e.build().unwrap());
     assert_eq!(slot(&page(&a, "/").await.1, 1), "");
     assert_eq!(*seen.lock().unwrap(), [(Some("p0.html".into()), Some(7), "over 40 bytes".into())]);
-    // the same input asks the worker again: the first answer was not kept
     assert_eq!(slot(&page(&a, "/").await.1, 1), r#"{"k":"c","v":"2"}"#);
     assert_eq!(seen.lock().unwrap().len(), 1);
 }
@@ -544,7 +515,7 @@ fn a_layer_built_in_a_runtime_that_has_ended_runs_jobs_in_the_next() {
     }
     // job 5: the worker's process id
     let dir = site("runtimes", &["a"], &[("/", &[(5, &["a"])])], true);
-    let (e, seen) = hook(embed(&dir).compute(slow_ok().cache_bytes(0)));
+    let (e, seen) = hook(embed(&dir).compute(slow_ok()));
     let layer = tokio::runtime::Runtime::new().unwrap().block_on(async { e.build().unwrap() });
     let pid = |html: &str| slot(html, 1).strip_prefix(r#"{"k":"p","v":"#).and_then(|r| r.strip_suffix('}')).map(str::to_string);
     for _ in 0..2 {
