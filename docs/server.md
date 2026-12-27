@@ -169,8 +169,7 @@ another.
 
 ## Finished HTML for chosen pages
 
-Experimental, and in sinter-axum only: the option, the manifest's `html` field and the crate's feature may change in
-any release.
+Experimental, and in sinter-axum only: the option and the manifest's `html` field may change in any release.
 
 A page with embedded data shows it in the first frame, but its HTML holds the data as JSON: a reader that runs
 no script (some crawlers, link previews, AI readers) sees none of it. List the pages such readers should see:
@@ -179,10 +178,21 @@ no script (some crawlers, link previews, AI readers) sees none of it. List the p
 sinter({ embed: { html: ['/', '/article/:slug'] } })
 ```
 
-Paths are written as `sinter-embed.json` lists them. The build turns each of these pages into a template, which the
-server fills with the page's data: no JavaScript runs there.
+```toml
+sinter-axum = { version = "0.26", features = ["compute"] }
+```
 
-The browser keeps that HTML and does not draw it again: the page module takes the rows, branches and texts over as they
+```rust
+let layer = Embed::from_dir("../web/dist").api(api).compute(Compute::new()).time_zone("Europe/Berlin").build()?;
+```
+
+Paths are written as `sinter-embed.json` lists them. The build makes a function of each of these pages, which joins its HTML
+from the page's data, and puts it into `sinter-compute.mjs`, beside the [helpers the server runs](#helpers-the-server-runs).
+The layer's worker, a Node, Bun or Deno process, calls it for each request, and the layer sends what it returns. So the
+server needs that runtime. When the worker is down, too slow or its page throws (`on_compute_error` says so), and without
+`.compute(…)`, the page is sent with its data in the head, like any other page.
+
+The browser keeps the HTML and does not draw it again: the page module takes the rows, branches and texts over as they
 are. The script in the head draws only the places with something the browser alone knows (a stored setting, what the
 build left to the browser), before the first paint. It draws the whole page for a visitor whose token is in the browser,
 who never sees the signed-out version, and for one whose local times are not those in the page.
@@ -192,31 +202,19 @@ Markdown body with its parsed document. The build decides this per resource. Dat
 request reads stays, and so does a list with something to click in its rows. The page module loads what was left out when
 something needs it: a reload, another language, other local times.
 
-```toml
-sinter-axum = { version = "0.26", features = ["html"] }
-```
-
-```rust
-let layer = Embed::from_dir("../web/dist").api(api).time_zone("Europe/Berlin").build()?;
-```
-
 `time_zone` is for the dates in the finished HTML (default: the server's). Set it to your visitors': without it, a page
-with times keeps its data. The other servers ignore the list and send
-these pages like the rest. Things to know:
+with times keeps its data. The other servers ignore the list and send these pages like the rest. Things to know:
 
-- **Markdown** is written when the server runs the parser: `lazy: ['@tiaforge-ui/sinter-markdown'], compute: ['md.parse']`
-  and `.compute(Compute::new())` on the layer ([helpers the server runs](compute.md)). It runs in a Node, Bun or Deno
-  process beside the server, for each page. A busy server's page waits for it, 5 s at most. Without `.compute(…)`, or after that, the browser does it, and the page's HTML lacks the text.
-- **Dates, times and numbers** (`date()`, `number()`) are written as `Intl` writes them, from tables the build makes.
-- **What the server can't write is left to the browser**, and the build prints each such place with the reason: helpers
-  that use more than plain expressions, `const`, `if` and `return` (regular expressions, loops, packages not in
-  `compute`), relative dates, formats that are no simple table (compact numbers, time zone names), scripts of components
-  (sinter-markdown's `<md-doc>` is written), form fields, and what only the browser knows (a stored token, saved settings).
-- **The page is sent in one piece**, once its data is there, so a failure is a real `502` or `504`.
-- **No finished page is kept**: each request asks the API and fills the page. To send the same page again without that, put a
+- **Helpers** run in the worker as they do in the browser, with their packages; dates and numbers are `Intl`'s. A place whose
+  helper throws there (one that needs `window`, say) or reads the clock is drawn by the browser.
+- **Markdown** is written when the parser is one of the helpers the server runs: `lazy: ['@tiaforge-ui/sinter-markdown'],
+  compute: ['md.parse']`.
+- **What is left to the browser** besides: relative dates, scripts of components (sinter-markdown's `<md-doc>` is written),
+  form fields, and what only the browser knows (a stored token, saved settings). The build prints each place it leaves, with the
+  reason.
+- **A helper that never returns** stops the worker for a second for all pages, as with any helper the server runs.
+- **No finished page is kept**: each request asks the API and writes the page. To send the same page again without that, put a
   CDN or a caching middleware in front, with a `cache_control` that allows it, for pages that are the same for everyone.
-  Only a list's rows whose data is the same are taken from the last time (4 MB at most per page): when one item of a
-  hundred changed, one row is made.
 - A path without embedded data, or whose page always needs a session (`data-sn-signed-in`), is a build error. The list needs
   `firstPaint`, and does not work with `incremental` yet.
 

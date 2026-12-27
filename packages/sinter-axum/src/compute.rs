@@ -2,7 +2,7 @@
 //! (Node, Bun or Deno), a job's result written into its placeholder like data.
 //!
 //! Each worker is `<command…> <dir>/sinter-compute-worker.mjs`, in the build's directory, with an environment of only
-//! `PATH` (and `SystemRoot` on Windows). Its protocol, both directions little-endian:
+//! `PATH` (`SystemRoot` on Windows, and `TZ` with a time zone). Its protocol, both directions little-endian:
 //! request `u32 n`, then n bytes: `u32 id`, `u32 fn`, the JSON text `[data, …]`; response `u32 n`, then n bytes:
 //! `u32 id`, `u8 status`, then the placeholder's JSON text (status 0) or why there is none (status 1). A worker
 //! answers its requests in order, one at a time, and ends when its input ends.
@@ -36,6 +36,8 @@ const MAX_WAITING: usize = 1024;
 const STUCK: Duration = Duration::from_secs(1);
 /// the same before its first answer: a cold runtime's start and the module's import on a slow host are no hang
 const STARTING: Duration = Duration::from_secs(10);
+/// the longest page a worker may write, in bytes
+const PAGE_MAX: usize = 32 << 20;
 /// how often a worker is checked for that
 const WATCH: Duration = Duration::from_millis(100);
 /// what the workers cannot take (none running, all full) is reported once in this time, not for each page
@@ -123,6 +125,8 @@ type Answer = Result<Bytes, String>;
 /// A request sent to a worker and not answered yet.
 struct Waiting {
     id: u32,
+    /// a page's HTML: as it is, of any size up to [`PAGE_MAX`]
+    html: bool,
     reply: oneshot::Sender<Answer>,
 }
 
@@ -181,6 +185,8 @@ struct Cfg {
     on_error: OnComputeError,
     /// the largest result a page takes ([`Embed::max_bytes`](crate::Embed::max_bytes))
     max_bytes: usize,
+    /// the zone of the dates in the pages' HTML ([`Embed::time_zone`](crate::Embed::time_zone))
+    time_zone: Option<String>,
     /// some slot has no supervisor: not started yet, or its task ended (one atomic load per page otherwise)
     unsupervised: AtomicBool,
 }
@@ -210,7 +216,15 @@ pub(crate) struct Pool {
 
 impl Pool {
     /// A build's workers, not started; an error when the build's files are missing.
-    pub fn new(c: Compute, dir: &Path, module: &str, worker: &str, on_error: OnComputeError, max_bytes: usize) -> Result<Self, String> {
+    pub fn new(
+        c: Compute,
+        dir: &Path,
+        module: &str,
+        worker: &str,
+        on_error: OnComputeError,
+        max_bytes: usize,
+        time_zone: Option<String>,
+    ) -> Result<Self, String> {
         if c.command.is_empty() {
             return Err("compute: the command is empty (Compute::new().command([\"node\"]))".into());
         }
@@ -232,6 +246,7 @@ impl Pool {
                 dir,
                 on_error,
                 max_bytes,
+                time_zone,
                 unsupervised: AtomicBool::new(true),
             }),
             slots: (0..c.workers).map(|_| Arc::default()).collect(),
@@ -241,6 +256,10 @@ impl Pool {
             _stop: stop,
             stopped,
         })
+    }
+
+    pub fn time_zone(&self) -> Option<&str> {
+        self.cfg.time_zone.as_deref()
     }
 
     /// Starts the workers' supervisors where there are none: at first, and after a supervisor's task ended (its
@@ -265,6 +284,15 @@ impl Pool {
     /// A job's result for a page, `<` escaped, within `max_bytes`; None (and the hook called) when there is none.
     /// A job no worker could take (none running, all full) calls the hook once a second at most.
     pub async fn run(&self, page: &str, job: u32, inputs: Vec<Bytes>, deadline: Instant, max_bytes: usize) -> Option<Bytes> {
+        self.ask(page, job, inputs, deadline, max_bytes, false).await
+    }
+
+    /// The page's HTML as its job writes it.
+    pub async fn page(&self, page: &str, job: u32, inputs: Vec<Bytes>, deadline: Instant) -> Option<Bytes> {
+        self.ask(page, job, inputs, deadline, PAGE_MAX, true).await
+    }
+
+    async fn ask(&self, page: &str, job: u32, inputs: Vec<Bytes>, deadline: Instant, max_bytes: usize, html: bool) -> Option<Bytes> {
         let fail = |reason: String| {
             self.cfg.report(Some(page), Some(job), reason);
             None
@@ -276,7 +304,7 @@ impl Pool {
             return None;
         }
         let frame = frame(self.next_id.fetch_add(1, Ordering::Relaxed), job, &inputs);
-        let rx = match self.submit(frame) {
+        let rx = match self.submit(frame, html) {
             Ok(rx) => rx,
             Err(reason) => {
                 // the workers' state, not this job's: under load every page would say the same
@@ -299,7 +327,7 @@ impl Pool {
     }
 
     /// Sends a request to the running worker with the fewest waiting.
-    fn submit(&self, frame: Bytes) -> Result<oneshot::Receiver<Answer>, String> {
+    fn submit(&self, frame: Bytes, html: bool) -> Result<oneshot::Receiver<Answer>, String> {
         let conn = self
             .slots
             .iter()
@@ -317,7 +345,7 @@ impl Pool {
         }
         // sent under the queue's lock: the frames go out in the queue's order
         conn.tx.send(frame).map_err(|_| "the worker ended".to_string())?;
-        q.waiting.push_back(Waiting { id, reply });
+        q.waiting.push_back(Waiting { id, html, reply });
         Ok(rx)
     }
 }
@@ -369,6 +397,10 @@ fn launch(cfg: &Cfg, slot: &Slot) -> Result<Launched, String> {
         if let Some(v) = std::env::var_os(name) {
             cmd.env(name, v);
         }
+    }
+    // (what a helper or `Intl` takes for the visitor's: the dates in the HTML the workers write)
+    if let Some(zone) = &cfg.time_zone {
+        cmd.env("TZ", zone);
     }
     let child = cmd.spawn().map_err(|e| format!("cannot start `{}`: {e}", cfg.command.join(" ")))?;
     let (tx, rx) = mpsc::unbounded_channel();
@@ -429,9 +461,11 @@ async fn serve(l: Launched, slot: &Slot, cfg: &Cfg, stop: &mut watch::Receiver<(
             let Ok(status) = out.read_u8().await else { return None };
             let len = n as usize - 5;
             // larger than a page takes: not read into memory (nor is a length that is not one)
-            let (status, text) = if len > cfg.max_bytes {
+            let html = lock(&conn.queue).waiting.iter().any(|w| w.id == id && w.html);
+            let max = if html { PAGE_MAX } else { cfg.max_bytes };
+            let (status, text) = if len > max {
                 match tokio::io::copy(&mut (&mut out).take(len as u64), &mut tokio::io::sink()).await {
-                    Ok(k) if k == len as u64 => (1, Bytes::from(format!("over {} bytes", cfg.max_bytes))),
+                    Ok(k) if k == len as u64 => (1, Bytes::from(format!("over {max} bytes"))),
                     _ => return None,
                 }
             } else {
@@ -449,7 +483,9 @@ async fn serve(l: Launched, slot: &Slot, cfg: &Cfg, stop: &mut watch::Receiver<(
                 at.and_then(|i| q.waiting.remove(i))
             };
             let Some(w) = w else { continue };
-            let answer = if status == 0 {
+            let answer = if status == 0 && html {
+                Ok(text)
+            } else if status == 0 {
                 let out = crate::escape(text);
                 // `<` escaped it can be past the limit: not delivered, as `run` would say
                 if out.len() > cfg.max_bytes { Err(format!("over {} bytes", cfg.max_bytes)) } else { Ok(out) }

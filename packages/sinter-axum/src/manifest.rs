@@ -114,9 +114,10 @@ pub(crate) struct PageDesc {
     #[serde(default)]
     pub arrays: Vec<String>,
     pub data: Vec<PlaceholderDesc>,
-    /// experimental, `sinter({ embed: { html } })`: the page's template, for the pages that arrive as finished HTML
+    /// experimental, `sinter({ embed: { html } })`: the job that writes the page's HTML
+    #[cfg(feature = "compute")]
     #[serde(default)]
-    pub html: Option<serde_json::Value>,
+    pub html: Option<HtmlDesc>,
     /// the page's jobs: helper calls the server runs over its data
     #[cfg(feature = "compute")]
     #[serde(default)]
@@ -132,6 +133,15 @@ pub(crate) struct JobDesc {
     #[serde(rename = "fn")]
     pub job: u32,
     pub needs: Vec<String>,
+}
+
+/// The module's job `fn` that writes a page's HTML, over all its resources' answers in the order of `data`, and then
+/// `{ url, none, zone }`: the address's parameters, the places of the resources there is no answer of, and the time zone.
+#[cfg(feature = "compute")]
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct HtmlDesc {
+    #[serde(rename = "fn")]
+    pub job: u32,
 }
 
 /// A job as a page runs it: its resources as indices into the page's placeholders.
@@ -263,11 +273,9 @@ pub(crate) struct Page {
     pub paths: Vec<String>,
     pub arrays: Vec<String>,
     pub parts: Vec<Bytes>,
-    /// each cut's placeholder id
-    #[cfg(feature = "html")]
-    pub ids: Vec<u32>,
-    #[cfg(feature = "html")]
-    pub html: Option<crate::html::Template>,
+    /// the module's job that writes the page's HTML
+    #[cfg(feature = "compute")]
+    pub html: Option<u32>,
     pub placeholders: Vec<PlaceholderDesc>,
     #[cfg_attr(not(feature = "compute"), allow(dead_code))]
     pub slots: Vec<Slot>,
@@ -337,13 +345,6 @@ pub(crate) fn load(dir: &Path, compiled: Option<&str>) -> Result<Build, Error> {
         .into_iter()
         .map(|p| {
             let file = dir.join(&p.file);
-            #[cfg(feature = "html")]
-            let template =
-                p.html.as_ref().map(crate::html::Template::read).transpose().map_err(|e| Error(format!("{}: `html`: {e}", p.file)))?;
-            #[cfg(not(feature = "html"))]
-            if p.html.is_some() {
-                return Err(Error(format!("{}: the build lists it in `embed: {{ html }}`: turn on this crate's `html` feature", p.file)));
-            }
             let html = std::fs::read_to_string(&file).map_err(|e| Error(format!("{}: {e}", file.display())))?;
             #[cfg(feature = "compute")]
             let jobs = p.compute;
@@ -353,8 +354,8 @@ pub(crate) fn load(dir: &Path, compiled: Option<&str>) -> Result<Build, Error> {
                 .map(|pg| Page {
                     file: p.file.clone(),
                     arrays: p.arrays.clone(),
-                    #[cfg(feature = "html")]
-                    html: template,
+                    #[cfg(feature = "compute")]
+                    html: p.html.map(|h| h.job),
                     ..pg
                 })
                 .map_err(|e| Error(format!("{}: {}", file.display(), e.0)))
@@ -411,15 +412,6 @@ pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<Placeh
     #[cfg(not(feature = "compute"))]
     let _ = jobs;
     at.sort_by_key(|x| x.0);
-    #[cfg(feature = "html")]
-    let ids = at
-        .iter()
-        .map(|(_, _, s)| match s {
-            At::Data(s) => s.id,
-            #[cfg(feature = "compute")]
-            At::Job(j) => j.id,
-        })
-        .collect();
     let (mut parts, mut out, mut slots, mut from) = (Vec::new(), Vec::new(), Vec::new(), 0);
     #[cfg(feature = "compute")]
     let mut descs = Vec::new();
@@ -461,9 +453,7 @@ pub(crate) fn split(html: &str, paths: Vec<String>, mut placeholders: Vec<Placeh
         paths,
         arrays: Vec::new(),
         parts,
-        #[cfg(feature = "html")]
-        ids,
-        #[cfg(feature = "html")]
+        #[cfg(feature = "compute")]
         html: None,
         placeholders: out,
         slots,

@@ -153,7 +153,7 @@ fn deflate(c: &mut Compress, input: &[u8], out: &mut Vec<u8>, flush: FlushCompre
 }
 
 /// A whole page, at the level of a response's own data.
-#[cfg(feature = "html")]
+#[cfg(feature = "compute")]
 pub(crate) fn whole(html: &[u8]) -> Bytes {
     let mut c = compressor();
     let mut out = Vec::with_capacity(html.len() / 6 + 64);

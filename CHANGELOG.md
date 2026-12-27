@@ -23,10 +23,10 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Added
 
-- Experimental: `sinter({ embed: { html: ['/article/:slug'] } })` with sinter-axum's new `html` feature sends the listed pages as
-  finished HTML, for crawlers and link previews that run no script. The browser keeps that HTML and does not draw it again,
+- Experimental: `sinter({ embed: { html: ['/article/:slug'] } })` sends the listed pages as finished HTML, for crawlers
+  and link previews that run no script. sinter-axum's `.compute(…)` worker (Node, Bun or Deno) writes them, with the page's own helpers. The browser keeps that HTML and does not draw it again,
   and data the page only shows is not in it a second time.
-  An article's Markdown is in it with `compute: ['md.parse']` and a layer that runs it. It may change in any release
+  An article's Markdown is in it with `compute: ['md.parse']`. It may change in any release
   ([finished HTML for chosen pages](docs/server.md#finished-html-for-chosen-pages)).
 
 ### Changed

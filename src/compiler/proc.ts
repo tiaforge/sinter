@@ -89,6 +89,8 @@ export interface Switches {
   SN_CROSS_LOG?: string;
   /** `1`: how many pages were kept out of Vite's HTML step and how many went through it, printed (vite.ts) */
   SN_HTML_LOG?: string;
+  /** the nodes of the pages a server writes, beside the build (src/server-html.ts): what a library makes a `.server.json` from */
+  SN_HTML_NODES?: string;
   /** `1`: the early scripts' shared builds counted and printed at exit (early-opaque.ts) */
   SN_EARLY_SHAPES_LOG?: string;
   /** a file: one line per early script the shapes audit compared (early-opaque.ts) */

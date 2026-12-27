@@ -105,10 +105,16 @@ Version 2, with two optional additions:
 }
 ```
 
-- The top-level `compute` is there only when some page has jobs. Its paths are relative to the manifest.
+- The top-level `compute` is there only when some page has jobs or `html`. Its paths are relative to the manifest.
 - A page's `compute` is there only when the page has jobs. `id` is the placeholder's `data-sn`; `fn` is the job's
   number in the module (one number for the whole build: the same call on several pages is one job); `needs` names
   the resources of the page's `data` the job reads, in the order it reads them.
+- A page's `html` (experimental, [finished HTML](server.md#finished-html-for-chosen-pages)), `{ "fn": 1 }`, is the job that writes
+  the page. It gets the answers of all the page's `data` in their order (`null` for none), and after them
+  `{ "url": { "slug": "x" }, "none": [0], "zone": "Europe/Berlin" }`: the address's parameters, the places in `data` without an
+  answer, and the time zone the layer was given (also the worker's `TZ`) or `null`. Its result is the page's whole HTML, not a
+  placeholder's text: it is sent as it is, but for the data placeholders it left empty. The layer writes each answer there, `<` escaped.
+  A layer that knows no `html`, or whose job has no result, sends the page as built with its placeholders filled.
 
 A manifest without `compute` is a build without it: a layer works unchanged.
 

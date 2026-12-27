@@ -177,7 +177,7 @@ let layer = embed.api(api).compute(Compute::new()).build()?;   // `node`; `Compu
 ```
 
 - **What the server needs:** Node or Bun on its `PATH` (in a container image, the runtime as well as your binary), and the build's two `.mjs` files with its pages. `build()` fails when the manifest names them and they are missing.
-- **The workers:** each is `node <dist>/sinter-compute-worker.mjs`, started in the build's directory with only `PATH` in its environment, its stderr yours. They start at `build()` when it runs inside a Tokio runtime, else with the first page, and stop when the layer is dropped. A layer built in a runtime that has ended since (built in one `block_on`, served in another) starts them again with its next page, in the runtime that serves it.
+- **The workers:** each is `node <dist>/sinter-compute-worker.mjs`, started in the build's directory with only `PATH` (and `TZ`, if you set `.time_zone(…)`) in its environment, its stderr yours. They start at `build()` when it runs inside a Tokio runtime, else with the first page, and stop when the layer is dropped. A layer built in a runtime that has ended since (built in one `block_on`, served in another) starts them again with its next page, in the runtime that serves it.
 - **A job** runs once every resource it reads has its data; one whose data is left to the browser does not run (no error). It goes to the worker with the fewest requests waiting; when 1,024 wait on every worker, it has no result at once. Its result goes into its placeholder like data: `<` escaped, within `.max_bytes`.
 - **An empty placeholder is not a failure.** A helper that throws or has no result, the time limit, or no worker leave the placeholder empty and call `.on_compute_error` (for a job no worker could take, none running or all full, once a second at most); the page is served all the same, and the browser runs the helper itself, as without this layer.
 - **A worker** that cannot start or ends is started again after 1 s, then 2 s, 4 s, up to 30 s (1 s again once one has answered). One that has not answered a request for 1 s is killed and started again (before its first answer, not until 10 s after its start: the runtime has to start and import the module); its waiting jobs have no result.
@@ -188,7 +188,7 @@ What makes a call computable, the placeholder's format and the worker's protocol
 
 ## Finished HTML for chosen pages (experimental)
 
-With `sinter({ embed: { html: ['/article/:slug'] } })` and this crate's `html` feature, the layer writes the content of those pages into their HTML, not only their data, for readers that run no script. An article's Markdown is part of it with `compute: ['md.parse']` and `.compute(…)` (this feature includes `compute`). See [the docs](https://github.com/tiaforge/sinter/blob/main/docs/server.md#finished-html-for-chosen-pages). `.time_zone("Europe/Berlin")` sets the zone of the dates in it. The option, the feature and the manifest's `html` field may change in any release.
+With `sinter({ embed: { html: ['/article/:slug'] } })` and `.compute(Compute::new())`, those pages arrive with their content in the HTML, not only their data, for readers that run no script: the worker writes them, with functions the build makes. When it can't, the page is sent with its data, like any other. See [the docs](https://github.com/tiaforge/sinter/blob/main/docs/server.md#finished-html-for-chosen-pages). `.time_zone("Europe/Berlin")` sets the zone of the dates in it. The option and the manifest's `html` field may change in any release.
 
 ## Compression
 

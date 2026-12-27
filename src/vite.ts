@@ -33,7 +33,7 @@ import type { Switches } from './compiler/proc.js';
 import { moduleEffect } from './prerender-build.js';
 import { hasCspMeta, movesToDirectory, pageFile, pagePaths, pageUrl, prefetchModule, speculationRules, withRulesHash } from './prefetch-build.js';
 import { pageFiles, type SwapPage, swapModule } from './swap-build.js';
-import { serverHtml, type HtmlTemplate, type ServerPart } from './server-html.js';
+import { serverHtml, type Made, type ServerPart } from './server-html.js';
 import { mergeSheets } from './merge-sheets.js';
 import { filesNamed, pageRoutes, rebaseHtml, redirectHtml, redirectsFile, relocateHtml, type OtherPoint, type PageEntry, type Route } from './page-urls.js';
 import { chain, chooserHtml, hreflangTags, manifestLocales, prefixPaths, segmentOf, type Locales } from './locales.js';
@@ -582,13 +582,15 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   };
   /** the key module (src/compute-key.ts) as the compute module's build imports it: this file's sibling, built or source */
   const sibling = (name: string) => { for (const f of [`./${name}.js`, `./${name}.ts`]) try { return realpathSync(fileURLToPath(new URL(f, import.meta.url))); } catch { /* the other */ } return null; };
-  const COMPUTE_KEY = sibling('compute-key'), MEMO = sibling('memo'), COMPUTE_MEMO = sibling('compute-memo');
+  const COMPUTE_KEY = sibling('compute-key'), MEMO = sibling('memo'), COMPUTE_MEMO = sibling('compute-memo'), SERVER_PAGE = sibling('server-page');
+  const runtimeFile = (name: string) => sibling(`runtime/${name}`);
   /**
    * `sinter-compute.mjs`: the build's jobs (`fn`: the index), each a helper, its arguments over the job's data and how it
    * reads each resource off its JSON, bundled into one ES module with no imports left, for a server: as a server build
-   * resolves the helpers' packages (`node` conditions, what the fold check read), every package bundled in.
+   * resolves the helpers' packages (`node` conditions, what the fold check read), every package bundled in. `pages`: the
+   * modules of the pages a server writes (`embed: { html }`, `pageCode`), whose numbers follow the jobs'.
    */
-  const computeModule = async (jobs: ComputeCall[]): Promise<string> => {
+  const computeModule = async (jobs: ComputeCall[], pages: string[] = []): Promise<string> => {
     const vite = await appVite(), r = resolved!, rolldown = 'rolldownVersion' in vite;
     // (an id in the root: a helper's module named by a path resolves as from the app)
     const ENTRY = resolve(root, '__sinter-compute-entry.js');
@@ -597,20 +599,22 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     const rows = jobs.map((c) => `  [${local(c)}, ${c.args}, ${JSON.stringify(c.needs.map((x) => [x.select, x.ls ? 1 : 0]))}],\n`).join('');
     const code = `import { runJob } from ${JSON.stringify(COMPUTE_KEY)};\nimport { once } from ${JSON.stringify(COMPUTE_MEMO)};\n`
       + [...imports].map(([k, l]) => { const [m, e] = JSON.parse(k) as [string, string]; return `import { ${e === l ? l : `${JSON.stringify(e)} as ${l}`} } from ${JSON.stringify(m)};\n`; }).join('')
-      + `const jobs = [\n${rows}];\n`
-      + 'export function compute(fn, data, fresh) {\n  const j = jobs[fn];\n  if (!j) throw new RangeError(\'sinter-compute: no job \' + fn);\n  once.next = !!fresh;\n  return runJob(j[0], j[1], j[2], data);\n}\n';
+      + pages.map((_, i) => `import page${i} from ${JSON.stringify(`${ENTRY}.page${i}.js`)};\n`).join('')
+      + `const jobs = [\n${rows}];\n` + (pages.length ? `const pages = [${pages.map((_, i) => `page${i}`).join(', ')}];\n` : '')
+      + `export function compute(fn, data, fresh) {\n${pages.length ? '  const p = pages[fn - jobs.length];\n  if (p) return p(data, fresh);\n' : ''}`
+      + '  const j = jobs[fn];\n  if (!j) throw new RangeError(\'sinter-compute: no job \' + fn);\n  once.next = !!fresh;\n  return runJob(j[0], j[1], j[2], data);\n}\n';
     const out = await vite.build({
       configFile: false, root, base: r.base, mode: r.mode, logLevel: 'silent', publicDir: false,
       define: { ...r.define, 'process.env.NODE_ENV': JSON.stringify('production') },
       resolve: { alias: r.resolve.alias, dedupe: r.resolve.dedupe, preserveSymlinks: r.resolve.preserveSymlinks },
       ssr: { noExternal: true },
       plugins: [{ name: 'sinter:compute-entry', enforce: 'pre', async resolveId(id, importer, o) {
-        if (id === ENTRY) return ENTRY;
+        if (id.startsWith(ENTRY)) return id;
         // the helpers' memo(): the compute module's (src/compute-memo.ts)
         if (importer === COMPUTE_MEMO || !/memo|sinter/.test(id)) return null;
         const at = await this.resolve(id, importer, { ...o, skipSelf: true });
         return at?.id === MEMO ? COMPUTE_MEMO : at;
-      }, load: (id) => (id === ENTRY ? code : null) }],
+      }, load: (id) => (id === ENTRY ? code : id.startsWith(ENTRY) ? pages[+/(\d+)\.js$/.exec(id)![1]!] : null) }],
       build: {
         ssr: ENTRY, write: false, minify: false, sourcemap: false, copyPublicDir: false, reportCompressedSize: false, emptyOutDir: false,
         // (Rolldown's `// <module path>` comment before each module's code is a path from the directory the build runs in:
@@ -622,6 +626,20 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     if (!chunk?.code) throw new Error('sinter: the compute module was not built');
     return '// Written by sinter\'s build: the helpers the server runs for the pages (docs/compute.md). compute(fn, data)\n'
       + '// returns a placeholder\'s JSON text, or null for none (a helper that throws, throws); sinter-embed.json lists each page\'s jobs.\n' + chunk.code;
+  };
+  /** the module of a page a server writes (`embed: { html }`): its functions, as the early script has them, and what they are written into (src/server-page.ts) */
+  const pageCode = (early: EarlyParts, made: Made, data: EmbedSlot[], jobs: ComputeCall[]): string => {
+    const q = JSON.stringify, at = (n: string) => data.findIndex((d) => d.resource === n);
+    const call = (id: number) => { const [, i, name] = early.ir.cp!.find((x) => x[0] === id)!; return `${i} ${name}`; };
+    const used = early.ir.cp ? jobs : [], emb = early.ir.emb ?? {};
+    return `import * as $p from ${q(SERVER_PAGE)};\nimport { $k } from ${q(runtimeFile('keys'))};\nimport { $href, $hq, $hv } from ${q(runtimeFile('url'))};\n`
+      + early.server!.imports.replaceAll("from '@tiaforge-ui/sinter/runtime'", () => `from ${q(runtimeFile('helpers'))}`) + '\n'
+      + used.map((c, i) => `import { ${c.export === 'default' ? 'default' : q(c.export)} as $j${i} } from ${q(c.module)};\n`).join('')
+      + `const { $cw, $so } = $p, $cq = $p.calls(() => page.jobs);\nconst page = {\n`
+      + `  ${early.server!.lang ? `lang: ${q(early.server!.lang)}, ` : ''}${made.timed ? 'timed: true, ' : ''}${early.shown ? `shown: ${q(early.shown)}, ` : ''}\n`
+      + `  data: ${q(data.map((d) => [d.id, d.resource, emb[d.resource]?.select ?? null, emb[d.resource]?.ls ? 1 : 0]))},\n`
+      + `  jobs: [${used.map((c, i) => `[${c.id}, ${q(call(c.id))}, $j${i}, ${c.args}, ${q(c.needs.map((x) => at(x.resource)))}]`).join(', ')}],\n`
+      + `  body: ${made.code},\n};\nexport default (data, fresh) => $p.write(page, data, fresh);\n`;
   };
   /**
    * the early runtime's flags module (src/runtime/early-flags.ts), as the early files' build resolves it, and the build's
@@ -892,6 +910,8 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   const textOf = new Map<string, Promise<Set<string>>>();
   /** build: the early parts of the pages of `embed: { html }`, by file */
   const htmlParts = new Map<string, EarlyParts>();
+  /** the build's jobs (`computeModule`), by their number */
+  let computeJobs: ComputeCall[] = [];
   /** build: each page's embedded-data placeholders and the paths it answers at, by file */
   const embedPages = new Map<string, { file: string; paths: string[]; arrays?: string[]; data: EmbedSlot[]; compute?: ComputeCall[] }>();
   /** origins of resources that could have been requested early, not listed in `origins` (reported once per build) */
@@ -2865,9 +2885,11 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         };
         const pages = [...embedPages].sort(([a], [b]) => a.localeCompare(b)).map(([rel, p]) => ({ file: p.file, paths: under(rel, p.paths), ...(p.arrays ? { arrays: p.arrays } : {}), data: p.data,
           ...(p.compute?.length ? { compute: p.compute.map((c) => ({ id: c.id, fn: fnOf(c), needs: c.needs.map((x) => x.resource) })) } : {}) }));
+        computeJobs = jobList;
         if (jobList.length) {
           for (const [rel, p] of [...embedPages].sort(([a], [b]) => a.localeCompare(b))) if (p.compute?.length) r.logger.info(`sinter: ${rel}: the server runs ${p.compute.map((c) => `${c.text} (data-sn="${c.id}")`).join(', ')} (docs/compute.md)`);
-          this.emitFile({ type: 'asset', fileName: COMPUTE_FILE, source: await computeModule(jobList) });
+          // (with pages the server writes, once those are made: `serverPages`)
+          if (!htmlPaths) this.emitFile({ type: 'asset', fileName: COMPUTE_FILE, source: await computeModule(jobList) });
           this.emitFile({ type: 'asset', fileName: COMPUTE_WORKER_FILE, source: COMPUTE_WORKER });
         }
         // the site's URLs, which sinter-axum follows as a host follows _redirects: 301s, and rewrites to a page's file
@@ -4554,30 +4576,36 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
     for (const file of [join(p.root, f), f]) try { return JSON.parse(p.readFile(file)!) as ServerPart; } catch { /* the other, or none */ }
     return null;
   }
-  // `embed: { html }`: the listed pages' templates, made from the pages as Vite wrote them, into the manifest the server reads
+  // `embed: { html }`: the functions that write the listed pages, made from the pages as Vite wrote them, into the compute module
   const serverPages: Plugin = {
     name: 'sinter:server-html',
     enforce: 'post',
     generateBundle: {
       order: 'post',
-      handler(_, bundle) {
+      async handler(_, bundle) {
         // called without a list as well under `--watch`, which keeps every hook
         if (!htmlPaths) return;
         const manifest = bundle[EMBED_FILE], text = (x: (typeof bundle)[string] | undefined) => (x?.type === 'asset' ? (typeof x.source === 'string' ? x.source : Buffer.from(x.source).toString()) : null);
-        const m = JSON.parse(text(manifest) ?? '{ "pages": [] }') as { pages: Array<{ file: string; paths: string[]; data: Array<{ id: number }>; compute?: Array<{ id: number }>; html?: HtmlTemplate }> };
-        const p = proj(), source = p.helpersFile ? { source: p.readFile(p.helpersFile) ?? '', file: p.helpersFile } : null;
+        const m = JSON.parse(text(manifest) ?? '{ "pages": [] }') as { compute?: { module: string; worker: string }; pages: Array<{ file: string; paths: string[]; html?: { fn: number } }> };
+        const written: string[] = [];
         for (const path of htmlPaths) {
           const page = m.pages.find((x) => x.paths.includes(path));
           if (!page) this.error(`sinter({ embed: { html } }): \`${path}\` is no page with embedded data. Pages with some: ${m.pages.map((x) => `\`${x.paths[0]}\``).join(', ') || 'none'}`);
           if (page.html) continue;
-          const rel = [...embedPages].find(([, x]) => x.file === page.file)![0], early = htmlParts.get(rel), html = text(bundle[page.file]) ?? text(bundle[rel]);
+          const [rel, slots] = [...embedPages].find(([, x]) => x.file === page.file)!, early = htmlParts.get(rel), html = text(bundle[page.file]) ?? text(bundle[rel]);
           if (early?.ir.si && early.ir.si.f == null) this.error(`sinter({ embed: { html } }): \`${path}\` needs a session (\`data-sn-signed-in\`), which the server cannot see`);
-          const made = early && html !== null ? serverHtml(html, early, [...page.data, ...page.compute ?? []].map((x) => x.id), source, serverPart) : null;
+          const made = early && html !== null ? serverHtml(html, early, serverPart) : null;
           if (!made) { this.warn(`${path}: nothing of it can be written on the server; it is served as without \`html\``); continue; }
-          page.html = made.template;
+          if ((process.env as Switches).SN_HTML_NODES === '1') this.emitFile({ type: 'asset', fileName: `${page.file}.nodes.json`, source: JSON.stringify({ fns: made.fns, parts: made.parts, body: made.body }) });
+          page.html = { fn: computeJobs.length + written.push(pageCode(early!, made, slots.data, slots.compute ?? [])) - 1 };
           resolved?.logger.info(`sinter: ${path}: finished HTML for ${made.filled} bindings${made.left.length ? `, left to the browser:\n  ${made.left.join('\n  ')}` : ''}`);
         }
-        if (manifest?.type === 'asset') manifest.source = JSON.stringify(m) + '\n';
+        if (computeJobs.length || written.length) {
+          this.emitFile({ type: 'asset', fileName: COMPUTE_FILE, source: await computeModule(computeJobs, written) });
+          if (!m.compute) this.emitFile({ type: 'asset', fileName: COMPUTE_WORKER_FILE, source: COMPUTE_WORKER });
+          m.compute = { module: COMPUTE_FILE, worker: COMPUTE_WORKER_FILE };
+        }
+        if (manifest?.type === 'asset') manifest.source = JSON.stringify(m, null, 2) + '\n';
       },
     },
   };
