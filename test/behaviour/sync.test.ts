@@ -807,3 +807,71 @@ test('heartbeat: the compiler checks the value', () => {
   expect(errors('500ms')).toEqual(['SN401 `heartbeat` must be at least `1s`']);
   for (const v of ['', 'often', '30']) expect(errors(v)).toEqual([expect.stringMatching(/^SN401 `heartbeat` takes how often the server sends/)]);
 });
+
+const SPACES = `
+  <sn-resource name="pages" src="/api/pages?space={$url.space}" key="id"></sn-resource>
+  <sn-sync src="/s?space={$url.space}">
+    <sn-event name="up" resource="pages" op="upsert"></sn-event>
+  </sn-sync>
+  <a href="?space=b">b</a>
+  <button data-sn-on-click="$url.other = '1'"></button>
+  <i data-sn-text="$meta.pages.live"></i><b data-sn-text="$url.other"></b>
+  <ul><template data-sn-for="p in pages"><li data-sn-text="p.name"></li></template></ul>`;
+
+test('<sn-sync> follows its src: a same-page link to another parameter opens that stream and closes the old one', async () => {
+  // Caley's wiki: another wiki chosen in the page kept the stream of the first
+  const a = mockStream(), b = mockStream();
+  const requests = mockRequests({ 'GET /api/pages': (c) => [{ id: 1, name: c.url.includes('space=b') ? 'B1' : 'A1' }] });
+  const { root, settle } = await render(SPACES, { requests, url: 'http://localhost/?space=a', streams: { '/s?space=a': a, '/s?space=b': b } });
+  await settle();
+  expect([a.connected, b.connected]).toEqual([true, false]);
+  root.querySelector('a')!.click();
+  await settle();
+  expect([a.connected, b.connected]).toEqual([false, true]);
+  expect(root.querySelector('i')!.textContent).toBe('open');
+  b.emit('up', { id: 2, name: 'B2' });
+  await settle();
+  expect(names(root)).toEqual(['B1', 'B2']);
+});
+
+test('<sn-sync> follows its src: a change it does not read, or that gives the same URL, keeps the connection', async () => {
+  let connects = 0;
+  const s = mockStream(), counted = { ...s, transport: () => { connects++; return s.transport(); } } as typeof s;
+  const requests = mockRequests({ 'GET /api/pages': [] });
+  const { root, settle } = await render(SPACES, { requests, url: 'http://localhost/?space=a', streams: { '/s?space=a': counted } });
+  await settle();
+  root.querySelector('button')!.click();
+  await settle();
+  expect(root.querySelector('b')!.textContent).toBe('1');
+  expect(connects).toBe(1);
+});
+
+test('<sn-sync> follows its src: elements that shared a URL part and meet again; the old connection stays closed', async () => {
+  const x = mockStream(), y = mockStream();
+  const requests = mockRequests({ 'GET /api/l': [], 'GET /api/user': {} });
+  configure({ sessionProbe: '/api/user' });
+  const { root, settle } = await render(`<main data-sn-state="{ t: 'x' }">
+    <sn-resource name="l" src="/api/l" key="id"></sn-resource>
+    <sn-sync src="/s/x"><sn-event name="up" resource="l" op="upsert"></sn-event></sn-sync>
+    <sn-sync src="/s/{t}"><sn-event name="also" resource="l" op="upsert"></sn-event></sn-sync>
+    <button data-sn-on-click="t = t === 'x' ? 'y' : 'x'"></button>
+    <ul><template data-sn-for="c in l"><li data-sn-text="c.name"></li></template></ul></main>`, { requests, streams: { '/s/x': x, '/s/y': y } });
+  await settle();
+  root.querySelector('button')!.click();
+  await settle();
+  expect([x.connected, y.connected]).toEqual([true, true]);
+  x.emit('up', { id: 1, name: 'X' });
+  x.emit('also', { id: 9, name: 'no longer mapped here' });
+  y.emit('also', { id: 2, name: 'Y' });
+  await settle();
+  expect(names(root)).toEqual(['X', 'Y']);
+  root.querySelector('button')!.click();
+  await settle();
+  // (back in view, online again: what ended does not come back)
+  for (const type of ['pagehide', 'pageshow', 'online']) window.dispatchEvent(new Event(type));
+  await settle();
+  expect([x.connected, y.connected]).toEqual([true, false]);
+  x.emit('also', { id: 3, name: 'Z' });
+  await settle();
+  expect(names(root)).toContain('Z');
+});
