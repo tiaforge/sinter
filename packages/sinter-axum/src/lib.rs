@@ -43,6 +43,8 @@
 //! server, in worker processes of a JavaScript runtime (Node or Bun): [`Embed::compute`]. A job's result goes
 //! into its placeholder like data; a job without one leaves it empty, and the browser runs the helper itself.
 
+#[cfg(feature = "jobs")]
+mod cache;
 #[cfg(feature = "compute")]
 mod compute;
 mod gzip;
@@ -419,6 +421,8 @@ impl Embed {
             time_zone,
             #[cfg(feature = "html")]
             finished: Default::default(),
+            #[cfg(feature = "markdown")]
+            parsed: std::sync::Mutex::new(cache::Cache::new(PARSED)),
             gzip,
             pages,
             routes,
@@ -491,6 +495,9 @@ struct Inner {
     /// finished pages, by address, to send again while their data is the same
     #[cfg(feature = "html")]
     finished: std::sync::Mutex<(HashMap<String, Finished>, usize)>,
+    /// parsed Markdown, by its text
+    #[cfg(feature = "markdown")]
+    parsed: std::sync::Mutex<cache::Cache>,
     /// [`Embed::gzip`]: each page's parts, compressed (by the page's index)
     gzip: Option<Vec<gzip::Page>>,
     pages: Vec<Page>,
@@ -884,10 +891,9 @@ fn slots(embed: &EmbedLayer, i: usize, data: Vec<BoxFuture<'static, Fill>>, dead
                     #[cfg(feature = "markdown")]
                     if let (Some(path), [answer]) = (&e.0.pages[i].jobs[j].markdown, &inputs[..]) {
                         // (no text there: the browser's)
-                        return match markdown::job(answer, path) {
-                            Some(t) if t.len() <= e.0.max_bytes => Fill::Data(t.into()),
-                            _ => Fill::Browser,
-                        };
+                        let Some(source) = markdown::source(answer, path) else { return Fill::Browser };
+                        let t = parsed(&e.0.parsed, source.into());
+                        return if t.len() <= e.0.max_bytes { Fill::Data(t) } else { Fill::Browser };
                     }
                     #[cfg(feature = "compute")]
                     if let Some(pool) = &e.0.compute {
@@ -900,6 +906,22 @@ fn slots(embed: &EmbedLayer, i: usize, data: Vec<BoxFuture<'static, Fill>>, dead
             }
         })
         .collect()
+}
+
+/// The most bytes of Markdown texts and their parsed results kept, as [`Compute::cache_bytes`]' default.
+#[cfg(feature = "markdown")]
+const PARSED: usize = 8 << 20;
+
+/// A Markdown text's placeholder: the one made before, when the text was parsed already.
+#[cfg(feature = "markdown")]
+fn parsed(kept: &std::sync::Mutex<cache::Cache>, source: Bytes) -> Bytes {
+    let key = cache::Key { job: 0, inputs: vec![source] };
+    if let Some(t) = cache::lock(kept).get(&key) {
+        return t;
+    }
+    let t = Bytes::from(markdown::job(std::str::from_utf8(&key.inputs[0]).expect("a text")));
+    cache::lock(kept).put(Arc::new(key), t.clone());
+    t
 }
 
 /// Whether a job needs a worker (not `md.parse` with the `markdown` feature).

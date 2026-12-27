@@ -777,12 +777,17 @@ fn key(source: &str) -> String {
     format!("{b:08x}{a:08x}:{len}")
 }
 
-/// A job's placeholder text, `{"k":…,"v":…}` (docs/compute.md), from the API's answer and the path to the text in it, with
-/// `<` escaped; None when there is no text there.
-pub(crate) fn job(answer: &[u8], path: &[String]) -> Option<String> {
-    let answer: Value = serde_json::from_slice(answer).ok()?;
-    let source = path.iter().try_fold(&answer, |v, k| v.get(k))?.as_str()?;
-    Some(json!({ "k": key(source), "v": tree(source) }).to_string().replace('<', "\\u003c"))
+/// The text a job parses, from the API's answer and the path to it; None when there is no text there.
+pub(crate) fn source(answer: &[u8], path: &[String]) -> Option<String> {
+    let mut answer: Value = serde_json::from_slice(answer).ok()?;
+    match path.iter().try_fold(&mut answer, |v, k| v.get_mut(k))?.take() {
+        Value::String(s) => Some(s),
+        _ => None,
+    }
+}
+/// A text's placeholder, `{"k":…,"v":…}` (docs/compute.md), with `<` escaped.
+pub(crate) fn job(source: &str) -> String {
+    json!({ "k": key(source), "v": tree(source) }).to_string().replace('<', "\\u003c")
 }
 
 #[cfg(test)]
@@ -809,10 +814,21 @@ mod tests {
     #[test]
     fn a_job_reads_its_text_from_the_answer() {
         let path = |p: &str| p.split('.').map(String::from).collect::<Vec<_>>();
-        let out = job(br#"{"article":{"body":"a <b>","n":1}}"#, &path("article.body")).unwrap();
+        let answer = br#"{"article":{"body":"a <b>","n":1}}"#;
+        let out = job(&source(answer, &path("article.body")).unwrap());
         assert!(out.contains(r#""value":"a \u003cb>""#), "{out}");
         for p in ["article.n", "article.none", "none.body"] {
-            assert_eq!(job(br#"{"article":{"body":"a","n":1}}"#, &path(p)), None, "{p}");
+            assert_eq!(source(answer, &path(p)), None, "{p}");
         }
+    }
+
+    #[test]
+    fn a_text_is_parsed_once() {
+        let kept = std::sync::Mutex::new(crate::cache::Cache::new(10_000));
+        let of = |t: &'static str| crate::parsed(&kept, t.into());
+        let first = of("a *b*");
+        assert_eq!(first, job("a *b*"));
+        assert_eq!(of("a *b*").as_ptr(), first.as_ptr());
+        assert_eq!(of("a *c*"), job("a *c*"));
     }
 }

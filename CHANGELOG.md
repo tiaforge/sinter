@@ -22,8 +22,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
   and data the page only shows is not in it a second time.
   An article's Markdown is in it with `compute: ['md.parse']`. It may change in any release
   ([finished HTML for chosen pages](docs/server.md#finished-html-for-chosen-pages)).
-- sinter-axum's new `markdown` feature runs `sinter({ compute: ['md.parse'] })` in its own process, in Rust: no worker, no
-  Node ([the contract for a server layer](docs/compute.md#the-contract-for-a-server-layer)).
+- sinter-axum's new `markdown` feature runs `sinter({ compute: ['md.parse'] })` in its own process, in Rust, each text
+  once (8 MiB of results are kept): no worker, no Node ([the contract for a server layer](docs/compute.md#the-contract-for-a-server-layer)).
 
 ### Fixed
 

@@ -90,7 +90,8 @@ The JavaScript layer ([server.md](server.md)) imports the module and runs it on 
 `sinter-axum` and `Sinter.AspNetCore` run it in worker processes, with a time limit. A layer in another language needs the four parts below.
 
 With its `markdown` feature (part of `html`), sinter-axum runs `md.parse(article.body)` in its own process instead, with a
-Markdown parser in Rust, so a page with no other job needs no worker and no Node. The result is the one `md.parse` gives with its default
+Markdown parser in Rust, so a page with no other job needs no worker and no Node. It keeps
+parsed texts, 8 MiB at most, and parses a text again only when it has changed. The result is the one `md.parse` gives with its default
 options. Unusual input can differ in a few places, which the page then shows as the server read them: more tildes than two
 after `~~deleted~~~`, an empty list item or an indented line right after a link definition, and tabs before a line's end.
 
