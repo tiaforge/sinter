@@ -15,12 +15,12 @@ loaded desktop, whose CPU benchmark was 1,650 against 3,500 in the runs here), a
 
 | implementation | e2e, spa / ssr mode | source lines (gz KB) | JS, home + article (gz KB) | Lighthouse mobile / desktop |
 | --- | --- | ---: | ---: | ---: |
-| **sinter** | **140/140** / **92 of 92** | **631** (9.3) | 67.5 | **100** / **100** |
+| **sinter** | **140/140** / **92 of 92** | **731** (11.9) | 67.5 | **100** / **100** |
 | Angular | 140/140 / 91 of 92 | 2210 (15.5) | 123.1 | 85 / 76 |
 | Vue 3 (official) | 140/140 / 91 of 92 | 1913 (11.9) | 72.3 | 77 / 76 |
 | Solid + Backtick (server-rendered) | 105/140 / **92 of 92** | 1741 (13.0) | 14.9 + 8.3 in its HTML | 89 / 99 (2026-11-22) |
 
-Measured on 2026-11-27 (sinter at 46426e1), every implementation built from source and served on one machine against
+Measured on 2026-11-27 (sinter at 46426e1; its source lines counted again on 2026-12-28 at 94a66fe6), every implementation built from source and served on one machine against
 the same local API (Lighthouse: the median of 5 runs under [the same conditions](#the-same-conditions); e2e: the
 official suite against a local backend, [below](#official-e2e-suite)); Backtick's Lighthouse scores, every ssr run and
 the e2e runs of Angular, Vue 3 and Backtick are from 2026-11-22. Backtick's JS column counts Solid's two files; its
@@ -46,19 +46,20 @@ suite, and the only one still maintained. No client-side Solid RealWorld can sta
 ## Source size
 
 Non-blank lines of app source (`loc.mjs`, the app's `src/`); tests, mocks, type declarations, generated code and
-the shared theme CSS excluded. sinter on 2026-11-27 (46426e1), the others on 2026-11-22 at the commits above. sinter's pages are at its app's root, so its count also takes them, its Vite config
+the shared theme CSS excluded. sinter on 2026-12-28 (94a66fe6), the others on 2026-11-22 at the commits above. sinter's pages are at its app's root, so its count also takes them, its Vite config
 and its `apis.js` (the API config); the others' root config files are not counted. The gzip of the counted source
 does not depend on how long a line is.
 
 | implementation | files | lines | gzip (KB) |
 | --- | ---: | ---: | ---: |
-| **sinter** | 22 | **631** | **9.3** |
+| **sinter** | 23 | **731** | 11.9 |
 | Solid + Backtick | 21 | 1741 | 13.0 |
 | Vue 3 (official) | 32 | 1913 | 11.9 |
 | Angular | 53 | 2210 | 15.5 |
 
-sinter's 631 are html 485, js 135 and css 11 (`src/fonts.css`, the faces of the fonts it serves itself). At 2fb0ea3
-(2026-11-22) the same count was 606 (html 486, js 120): since then the fonts moved into the app and its config module
+sinter's 731 are html 494, js 187 and css 50 (`src/fonts.css` and `src/ionicons.css`, the faces of the fonts and icons it
+serves itself). At 46426e1 (2026-11-27) the same count was 631 (html 485, js 135, css 11). At 2fb0ea3
+(2026-11-22) the same count was 606 (html 486, js 120): since then the fonts and icons moved into the app and its config module
 sends a public read again without the token (`publicReads`).
 
 ## Download size
