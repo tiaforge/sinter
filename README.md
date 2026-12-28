@@ -22,9 +22,9 @@ npm create sinter my-app
 
 <table>
 <tr>
-<td align="center"><b>631 lines</b><br><sub>for the RealWorld app.<br>Angular's official one is 2,210</sub></td>
+<td align="center"><b>731 lines</b><br><sub>for the RealWorld app.<br>Angular's official one is 2,210</sub></td>
 <td align="center"><b>100 / 100</b><br><sub>Lighthouse, mobile and desktop.<br>No layout shift</sub></td>
-<td align="center"><b>0 KB</b><br><sub>of JavaScript on a static page.<br>About 16 KB on an app page</sub></td>
+<td align="center"><b>0 KB</b><br><sub>of JavaScript on a static page.<br>From about 15 KB on an app page</sub></td>
 <td align="center"><b>~10× cheaper</b><br><sub>than server rendering for<br>a first frame with data</sub></td>
 </tr>
 </table>
@@ -104,7 +104,7 @@ configure until you want something different.
 
 | | |
 | --- | --- |
-| **Pages and content** | [Layouts](docs/layouts.md) and [components](docs/components.md) with typed props, slots, events and scoped styles · [pages with no JavaScript](docs/static-pages.md) · [several languages](docs/static-pages.md#languages) from one source · [markdown](packages/sinter-markdown/docs/markdown.md) · sitemaps, canonical URLs and redirects |
+| **Pages and content** | [Layouts](docs/layouts.md) and [components](docs/components.md) with typed props, slots, events and scoped styles · [pages with no JavaScript](docs/static-pages.md) · [a page per entry](docs/static-pages.md#a-page-per-entry) from Markdown files, a [CMS or a database](docs/resources.md#collections) · [incremental builds](docs/incremental-builds.md) · [several languages](docs/static-pages.md#languages) from one source · [markdown](packages/sinter-markdown/docs/markdown.md) · sitemaps, canonical URLs and redirects |
 | **Data** | [Resources](docs/resources.md) with caching, background refresh and fan-out · [live updates](docs/sync.md) over SSE, WebSocket or SignalR · [pagination](docs/pagination.md) with the page in the URL |
 | **Changing data** | [Optimistic updates](docs/actions.md#optimistic-updates) that stay correct when requests overlap · [server validation errors](docs/actions.md) on the right field · [retries](docs/retry.md) that survive a dropped connection · dialogs, popovers and keyboard shortcuts in markup |
 | **Speed** | [First frame with data](docs/first-paint.md) · [next-page data on hover](docs/navigation.md), prerendering and [page transitions](docs/navigation.md#page-transitions) · [optimized images](docs/images.md) and self-hosted fonts · [heavy packages loaded on demand](docs/lazy.md) · [list rendering](docs/benchmark.md) on par with ivi and faster than Solid and Svelte on CPU |
@@ -136,9 +136,11 @@ When attributes aren't enough (a canvas, a chart library, an editor), give a com
 
 Details and numbers: [RealWorld comparison](docs/realworld-comparison.md).
 
-**When not to use sinter:** you need an app shell that stays in memory for the whole session; the app
-is mostly one canvas or editor; you can't have a build step; your backend has no JSON API; or you need
-1.0 stability (renames are listed in the [changelog](CHANGELOG.md)).
+**When not to use sinter:** you need client-side routing, or in-memory state that carries over from page to
+page ([swaps](docs/navigation.md#swaps) keep marked elements, but each page's state starts fresh unless you
+persist it); the app is mostly one canvas or editor; you can't have a build step; your app's live data comes
+from a server that only returns rendered HTML (content from [files, a CMS or a database](docs/resources.md#collections)
+at build time is fine); or you need 1.0 stability (renames are listed in the [changelog](CHANGELOG.md)).
 
 ## Add it to an existing project
 
