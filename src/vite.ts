@@ -360,6 +360,12 @@ const runtimeNames = (code: string) => /import \{([^}]*)\} from '@tiaforge-ui\/s
  * bundled into the early files of the pages that do, and the shared head script, which every page loads, holds none of it.
  */
 const PAGE_OWN = new Set(['requests', '$so', 'away', 'awayVia', 'lists', 'withParams', '$rq', '$tk', 'toPage', '$hq', '$href', 'cr', 'fonts', 'cz']);
+/**
+ * a page with a draw: the largest entry (minified characters, about 10 kB gzip) that is requested at the usual priority. A
+ * small one costs the draw next to nothing, and at a low priority Chrome holds it back until the head's scripts have run: a round trip, on every page
+ * whose other files are cached
+ */
+const SMALL_ENTRY = 30_000;
 /** every part of the early runtime a build may turn off (src/runtime/early-flags.ts), which a page's compile names when its early file uses it */
 const EARLY_PARTS = ['EMBEDDED'];
 /**
@@ -3399,20 +3405,22 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // servers send by priority)
         const dfile = drawFiles.get(rel);
         const low = early || dfile ? ' fetchpriority="low"' : '';
-        // on a page with a draw, the entry too: the draw shows the content first, and the two would share the connection
+        // on a page with a draw, a large entry too: the draw shows the content first, and the two would share the connection
         // (first here, while the tag is as Vite wrote it: the dictionary's link below goes after it)
         // and on one whose data the server writes into it, which the early script shows
         const shown = !!early && !!embedPages.get(rel)?.data.length && !!earlyUsed.get(rel)?.includes('EMBEDDED');
-        if ((dfile || shown) && ctx.chunk) html = html.replace(new RegExp(`<script type="module"(?=[^>]*\\ssrc="${(base + ctx.chunk.fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}")`), '<script type="module" fetchpriority="low"');
-        if (low) html = html.replace(/<link rel="modulepreload" crossorigin href=/g, `<link rel="modulepreload" crossorigin${low} href=`);
         // the packages the draw takes: before the entry, and at the usual priority, since the draw waits for them
         const taken = dfile ? [...new Set((drawPkgs.files.get(drawPkgs.page.get(rel) ?? '') ?? []).map((x) => x.file))] : [];
+        // (beside such a package, a small entry too would put off the first paint: RealWorld's article, 28 ms)
+        const small = !!ctx.chunk && !shown && !taken.length && ctx.chunk.code.length <= SMALL_ENTRY;
+        if ((dfile || shown) && !small && ctx.chunk) html = html.replace(new RegExp(`<script type="module"(?=[^>]*\\ssrc="${(base + ctx.chunk.fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}")`), '<script type="module" fetchpriority="low"');
+        if (low) html = html.replace(/<link rel="modulepreload" crossorigin href=/g, `<link rel="modulepreload" crossorigin${low} href=`);
         for (const f of taken) {
           const link = new RegExp(`[ \\t]*<link rel="modulepreload"[^>]*\\shref="${(base + f).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*>\\n?`).exec(html)?.[0];
           if (!link) continue;
           html = html.replace(link, '');
           // (`data-sn-shared`: a swap to the page, which runs no draw, fetches it beside the page module too)
-          html = html.replace(/[ \t]*<script type="module" fetchpriority="low"/, (t) => link.replace(low, '').replace('<link', '<link data-sn-shared') + t);
+          html = html.replace(new RegExp(`[ \\t]*<script type="module"(?=[^>]*\\ssrc="${(base + ctx.chunk!.fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}")`), (t) => link.replace(low, '').replace('<link', '<link data-sn-shared') + t);
         }
         // the dictionary file, which the entry chunk imports first: asked for with the page (the entry would name it only
         // once it is parsed), right after the entry and so before its other modules, after the stylesheets (above); as
@@ -3433,7 +3441,15 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         // the page's requests, first (`ask`, early.ts): it asks for the draw file too
         const afile = early ? askFiles.get(rel) : undefined;
         const draw = dfile ? `<script async fetchpriority="high" src="${attr(base + dfile.fileName)}"${dfile.attrs}></script>` : '';
-        if (afile) tags.push(...(draw ? [`<template data-sn-draw>${draw}</template>`] : []), `<script src="${attr(base + afile.fileName)}"${afile.attrs}></script>`);
+        // (with the files the page module waits for, and itself when it has a low priority or is alone: where the browser has them all
+        // in its cache, `ask` leaves the draw out)
+        const waits = () => {
+          const files = new Set<string>(), add = (f: string) => { const c = ctx.bundle?.[f]; if (c?.type === 'chunk' && !files.has(f)) { files.add(f); c.imports.forEach(add); } };
+          ctx.chunk!.imports.forEach(add);
+          if (!small || !files.size) files.add(ctx.chunk!.fileName);
+          return [...files].map((f) => attr(base + f)).join(' ');
+        };
+        if (afile) tags.push(...(draw ? [`<template data-sn-draw${ctx.chunk ? `="${waits()}"` : ''}>${draw}</template>`] : []), `<script src="${attr(base + afile.fileName)}"${afile.attrs}></script>`);
         // the shared head script, then the page's: classic scripts, run in order
         if (early && sharedHead) tags.push(`<script src="${attr(base + sharedHead.fileName)}"></script>`);
         if (keep) tags.push(`<script src="${attr(base + keep.fileName)}"></script>`);

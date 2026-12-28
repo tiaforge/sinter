@@ -13,6 +13,14 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - Implementation details and benchmark figures go in the commit or the pull request. A speed-up or a size
   change is a Performance bullet with its headline number.
 
+## Unreleased
+
+### Performance
+
+- A page after the first, whose shared scripts are in the browser's cache, shows its data 25 to 80 ms sooner on a slow phone. It no
+  longer runs the [draw](docs/first-paint.md#the-draw) there, which the page script is as fast as, and a small page script is requested
+  at the usual priority. The first visit keeps what the draw gains.
+
 ## 0.26.3 (2026-12-28)
 
 ### Fixed

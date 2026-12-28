@@ -49,7 +49,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 test('the build: a draw file for the early-requested and preloaded resources, which the request script asks for; with draw: false, none', () => {
   const { html, head, draw } = filesOf(out);
   // first the requests, then what renders; the page module after what the draw needs
-  expect(html).toMatch(/<template data-sn-draw><script async fetchpriority="high" src="\/assets\/index-draw-[\w-]+\.js"><\/script><\/template>\s*<script src="\/assets\/index-ask-[\w-]+\.js"><\/script>\s*<script src="\/assets\/sinter-head-[\w-]+\.js"><\/script>\s*<script src="\/assets\/index-head-[\w-]+\.js"><\/script>/);
+  expect(html).toMatch(/<template data-sn-draw="\/assets\/[^"]+"><script async fetchpriority="high" src="\/assets\/index-draw-[\w-]+\.js"><\/script><\/template>\s*<script src="\/assets\/index-ask-[\w-]+\.js"><\/script>\s*<script src="\/assets\/sinter-head-[\w-]+\.js"><\/script>\s*<script src="\/assets\/index-head-[\w-]+\.js"><\/script>/);
   expect(html).toMatch(/<script type="module" fetchpriority="low" crossorigin src="\/assets\/index-/);
   const { ask } = filesOf(out);
   expect(ask).toContain('/api/items');
@@ -145,7 +145,7 @@ test('in every engine: the draw renders the data before the page module; the pag
 function filesOf(d: string) {
   const html = readFileSync(join(d, 'index.html'), 'utf8');
   const f = (re: RegExp) => { const m = re.exec(html); return m ? readFileSync(join(d, m[1]!), 'utf8') : ''; };
-  return { html, head: f(/<script src="\/(assets\/index-head-[\w-]+\.js)"><\/script>/), ask: f(/<script src="\/(assets\/index-ask-[\w-]+\.js)"/), draw: f(/<template data-sn-draw><script async fetchpriority="high" src="\/(assets\/index-draw-[\w-]+\.js)"/) };
+  return { html, head: f(/<script src="\/(assets\/index-head-[\w-]+\.js)"><\/script>/), ask: f(/<script src="\/(assets\/index-ask-[\w-]+\.js)"/), draw: f(/<template data-sn-draw="[^"]*"><script async fetchpriority="high" src="\/(assets\/index-draw-[\w-]+\.js)"/) };
 }
 
 /** a page's head and draw files, built from a copy of the app (`edit` changes the copy) */

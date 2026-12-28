@@ -461,8 +461,11 @@ asks for it, after the requests (its tag is in a `<template data-sn-draw>`, whic
 puts in the page: no script writes a URL, so a strict CSP and Trusted Types need nothing for it); on
 a page without a request script the tag is in the head. A page with nothing to do before its first paint, whose
 only early thing is preloaded data, gets no head script for it: the draw file alone, which takes the preloaded
-responses itself and does nothing when the page script was there first (not in an app with an early module). The page script of a page with a draw has
-`fetchpriority="low"`: what it would show first is drawn already. Builds only: `vite dev` has no draw.
+responses itself and does nothing when the page script was there first (not in an app with an early module). The other scripts of a page with a draw have
+`fetchpriority="low"`, and so has its page script when it is large (over 30,000 characters minified) or the draw takes a package's
+helper: what they would show
+first is drawn already. Where the browser has the files the page script waits for in its cache (a page after the first, or a
+repeat visit), the request script leaves the draw out: the page script shows the data as soon. Builds only: `vite dev` has no draw.
 A resource is drawn when it is preloaded or requested
 early and its URL is known before the page script runs; not `call`, `each` or a resource with a
 body. One whose API needs a token is drawn with its response, or, with no token stored, as loaded and
