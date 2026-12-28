@@ -391,7 +391,7 @@ export function ask(req: Ask, path?: string[], more?: typeof lists, arrays?: str
   const t = document.querySelector<HTMLTemplateElement>('template[data-sn-draw]');
   if (!t) return;
   // the files the page module waits for (the template's list, vite.ts) are here already, from the cache: it mounts about when
-  // the data arrives, and a draw would only run before it
+  // the data arrives, and a draw would only run before it (WebKit has no entry for them this early: it draws)
   const cached = (x: string) => (performance.getEntriesByName(new URL(x, document.baseURI).href)[0] as PerformanceResourceTiming | undefined)?.responseEnd;
   if (t.dataset.snDraw?.split(' ').every(cached)) t.remove(); else t.replaceWith(t.content);
 }

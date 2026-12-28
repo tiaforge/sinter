@@ -465,7 +465,8 @@ responses itself and does nothing when the page script was there first (not in a
 `fetchpriority="low"`, and so has its page script when it is large (over 30,000 characters minified) or the draw takes a package's
 helper: what they would show
 first is drawn already. Where the browser has the files the page script waits for in its cache (a page after the first, or a
-repeat visit), the request script leaves the draw out: the page script shows the data as soon. Builds only: `vite dev` has no draw.
+repeat visit), the request script leaves the draw out: the page script shows the data as soon. (Not in Safari, which does not tell the
+script in time what came from its cache: the draw runs there on every page.) Builds only: `vite dev` has no draw.
 A resource is drawn when it is preloaded or requested
 early and its URL is known before the page script runs; not `call`, `each` or a resource with a
 body. One whose API needs a token is drawn with its response, or, with no token stored, as loaded and
