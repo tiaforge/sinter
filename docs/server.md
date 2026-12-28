@@ -167,6 +167,59 @@ browser sent with its request for the page.
 Pages are sent with `Cache-Control: private, no-cache`, so a shared cache never gives one user's page to
 another.
 
+## Finished HTML for chosen pages
+
+Experimental, and in sinter-axum only: the options and the manifest's `html` field may change in any release.
+
+A page with embedded data shows it in the first frame, but its HTML holds the data as JSON: a reader that runs
+no script (some crawlers, link previews, AI readers) sees none of it. List the pages such readers should see:
+
+```js
+sinter({ embed: { html: ['/', '/article/:slug'], helpers: ['tags'] } })
+```
+
+```toml
+sinter-axum = { version = "0.26", features = ["html"] }
+```
+
+```rust
+let layer = Embed::from_dir("../web/dist")
+    .api(api)
+    .time_zone("Europe/Berlin")
+    .helper("tags", |args| args[0].as_str().unwrap_or("").split(',').map(|t| t.trim().to_owned()).collect::<Vec<_>>().into())
+    .build()?;
+```
+
+Paths are written as `sinter-embed.json` lists them. The build makes a Jinja template of each of these pages, and the layer
+fills it with the page's data. No JavaScript runs on the server. The template has only plain things:
+
+- **Written by the server:** fields, comparisons, conditions, lists, `list.find((x) => x.id === y)`, links and attributes, and
+  `date()`, in the zone set with `time_zone` (default: UTC).
+- **Numbers** of `number()` are written as they are in the data (`1234.5`), and the browser formats them before the first paint.
+- **Helpers** the server has too are listed in `helpers` by the name markup calls them (`'tags'`, `'md.parse'`), and given to the
+  layer under that name. A component whose script shows its content is listed by its name, and gets its props. `build()`
+  refuses a build that names one the layer lacks. Both sides should give the same result: the server's is what stays on the page.
+- **Left to the browser:** everything else (other helpers, relative dates, form fields, stored settings). The build prints each
+  such place, with the reason. Readers without scripts don't see it.
+
+The browser keeps the HTML: the page module takes the rows, branches and texts over as they are. The script in the head draws
+only the parts of the page with something left to the browser or a number in them, the whole list for one in its rows. It draws
+the whole page for a visitor whose token is in the browser, who never sees the signed-out version, and for one whose local times
+are not those in the page. Data the page only shows, all of it written by the server, is left out of the head, and loaded when
+something needs it.
+
+Things to know:
+
+- The layer sends the page's head at once, with its styles and scripts, and the rest when all of its data is there. A title or
+  another tag that shows data comes with the rest. If a request fails, the page ends in the error text; with `.stream(false)`
+  the layer waits for the data first, and a failure is a real `502` or `504`, which crawlers understand better.
+- Without all of its data (`skip`, a resolver's `None`), or when a helper fails, the page is sent for the browser to draw.
+- HTML from a helper is escaped, unless it returns `Value::from_safe_string(…)`: only for HTML that is safe to show.
+- No finished page is kept. To send the same page again without filling it, put a CDN or a caching middleware in front, with a
+  `cache_control` that allows it, for pages that are the same for everyone.
+- A path without embedded data, or whose page always needs a session (`data-sn-signed-in`), is a build error. The list needs
+  `firstPaint`, and does not work with `incremental` yet.
+
 ## Options
 
 | Option | Default |

@@ -23,7 +23,12 @@ upstream = ["dep:reqwest"]
 # opt-in: run the helpers a build lists in `sinter({ compute })` (`Embed::compute`), in worker processes of Node or Bun
 compute = ["tokio/process", "tokio/io-util", "tokio/sync", "tokio/rt"]
 
+# opt-in, experimental: write the pages the build lists in `sinter({ embed: { html } })` as finished HTML
+html = ["dep:minijinja", "dep:jiff"]
+
 [dependencies]
+minijinja = { version = "2", default-features = false, features = ["builtins", "serde", "deserialization"], optional = true }
+jiff = { version = "0.2", features = ["tzdb-bundle-always"], optional = true }
 axum = { version = "0.8", default-features = false }
 bytes = "1"
 crc32fast = "1"

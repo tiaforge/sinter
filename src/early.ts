@@ -7,12 +7,13 @@
 // one chunk, `runtime/security` and `url`, and hold copies of the rest), so what they
 // share goes through a global: `start` (early file) and `rendered` (page module, from the core) meet there.
 import { config, signInTarget } from './runtime/config.js';
-import { CONFIG, DRAWING, EMBEDDED, OBSERVING, WAITING } from './runtime/early-flags.js';
+import { CONFIG, DRAWING, EMBEDDED, OBSERVING, SERVED, WAITING } from './runtime/early-flags.js';
 import { parsed, type Env } from './runtime/env.js';
 import { handoff, meeting, prefetched, type EarlyApi, type Prefetched } from './runtime/handoff.js';
 import { schemesOf, STYLE_BAD, urlAllowed } from './runtime/security.js';
 import { readUrl } from './runtime/url.js';
 import { results, type ComputeSlots } from './compute-key.js';
+import { otherTimes } from './runtime/zone.js';
 import type { lists } from './runtime/lists.js';
 
 export { lists } from './runtime/lists.js';
@@ -165,6 +166,7 @@ export function observe(page: EarlyPage | null, req: EarlyRequests | null = null
   /** every root seen, by id: `data-sn` elements and anchors' start comments; `fresh`: any since the last pass */
   const roots = new Map<number, Node>(), done: boolean[] = [];
   let fresh = false, held = 0;
+  let left: Set<string> | null = null;
   // the anchors: every comment once, in document order. The iterator stops where the document ends so far and goes on
   // from there in the next pass (it follows a removal of the node it stands on), so no pass looks at a comment twice,
   // nor at the rows and branches a pass inserted, which hold no root and are before it. The elements: the few with
@@ -181,7 +183,9 @@ export function observe(page: EarlyPage | null, req: EarlyRequests | null = null
     // when roots were added or a content binding is still waiting
     if (!all && !fresh && !held) return;
     fresh = false;
-    const cur = (live = { pick: roots, all, done, i: 0, held: 0 });
+    // (it is in the head before every root of the page's content)
+    if (SERVED) left ??= leftOf(doc, page!().ir.emb);
+    const cur = (live = { pick: roots, all, done, i: 0, held: 0, left });
     try { prep.render(doc); } catch (e) { fail(e); }
     live = null;
     held = cur.held;
@@ -210,9 +214,21 @@ export function observe(page: EarlyPage | null, req: EarlyRequests | null = null
  * During an observing pass, at the page's top level: the roots it renders, by id (`pick`); `all`: the last pass;
  * `done`: the bindings already written, by their place in the renderer's order (`i`: the next one's), which is the
  * same in every pass; `held`: the content bindings that still wait. Null while a row or a branch is rendered: its
- * clone is whole, and each of its bindings is written once.
+ * clone is whole, and each of its bindings is written once. `left`: of a page a server wrote, the roots this script draws.
  */
-let live: { pick: Map<number, Node>; all: boolean; done: boolean[]; i: number; held: number } | null = null;
+let live: { pick: Map<number, Node>; all: boolean; done: boolean[]; i: number; held: number; left: Set<string> | null } | null = null;
+/**
+ * A page a server wrote (`sinter({ embed: { html } })`, src/server-template.ts) shows its content already: only the roots it
+ * names are drawn, with what the browser alone knows. All of them, and nothing is taken over, where the page is
+ * not this visitor's: a token is stored (its data is the signed-out answer), or it has other times than theirs
+ * (`*`: it has no data to draw them from, and they stay until the page module has it)
+ */
+const leftOf = (doc: Document, emb: EarlyIR['emb']): Set<string> | null => {
+  const h = doc.querySelector('[data-sn-left]'), ids = h?.getAttribute('data-sn-left'), zone = h?.getAttribute('data-sn-zone');
+  if (!h || ids == null) return null;
+  if ((zone?.[0] != '*' && otherTimes(zone)) || Object.values(emb ?? {}).some((e) => e.t && token(e.t) != null)) { h.removeAttribute('data-sn-left'); return null; }
+  return new Set(ids.split(' '));
+};
 /** a content binding (text, a control's value, an anchor) waits for the parser to close its element, or to parse the anchor's end */
 const content = (el: Node, wr: unknown) => el.nodeType == 8 || !!(wr as { c?: 1 }).c;
 
@@ -644,9 +660,15 @@ export function w(el: Node | null, f: Fn, s: any, wr: (el: any, v: any, n: strin
   if (!el || (l && l.done[i])) return;
   // (the draw writes again what it or the head script wrote: not over what the visitor is typing)
   if (DRAWING && drawing && 'value' in el && (el as Node) == document.activeElement) return;
+  // (nor over what a server wrote, which the page module takes over)
+  if (SERVED && DRAWING && drawing && isStart(el) && !(el as any)[EARLY] && !(el as any)[EARLY_ROWS] && document.querySelector('[data-sn-left]') && el.nextSibling != endOf(el)) return;
   if (l) {
+    if (SERVED && l.left && !l.left.has('' + idOf(el))) { l.done[i] = true; return; }
     if (!l.all && content(el, wr) && !ready(el)) { l.held++; return; }
     l.done[i] = true;
+    // what the server wrote at the anchor goes, whether this script draws there or leaves it to the page module
+    const end = SERVED && el.nodeType == 8 && !(wr as { c?: 1 }).c && endOf(el);
+    if (end) clear(el as Comment, end);
   }
   // (past the gap, in what the document already shows: left for the next pass, which has the package)
   if (WAITING && gap && !deep) return;

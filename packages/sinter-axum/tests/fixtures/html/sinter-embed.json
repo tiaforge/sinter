@@ -1,0 +1,232 @@
+{
+ "version": 2,
+ "pages": [
+  {
+   "file": "index.html",
+   "paths": [
+    "/",
+    "/index.html"
+   ],
+   "data": [
+    {
+     "id": 9,
+     "resource": "shows",
+     "src": [
+      "/api/shows?kind=",
+      {
+       "url": "kind"
+      }
+     ]
+    },
+    {
+     "id": 10,
+     "resource": "venues",
+     "src": [
+      "/api/venues"
+     ]
+    }
+   ],
+   "html": {
+    "head": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shows</title>  <script src=\"/assets/sinter-head.js\"></script>\n  <script src=\"/assets/index-head.js\"></script>\n  <script type=\"speculationrules\">{\"prefetch\":[{\"where\":{\"and\":[{\"href_matches\":[\"/\\\\?*#*\",\"/index.html\\\\?*#*\",\"/own/\\\\?*#*\",\"/own\\\\?*#*\",\"/read/\\\\?*#*\",\"/read\\\\?*#*\",\"/values/\\\\?*#*\",\"/values\\\\?*#*\"]},{\"not\":{\"selector_matches\":\"[download], [target]:not([target=\\\"_self\\\"]), [rel~=\\\"nofollow\\\"]\"}},{\"not\":{\"href_matches\":\"?*\",\"relative_to\":\"document\"}}]},\"eagerness\":\"moderate\"}]}</script>\n  <script type=\"module\" fetchpriority=\"low\" crossorigin=\"\" src=\"/assets/index.js\" async=\"\"></script>\n  <link rel=\"modulepreload\" crossorigin=\"\" fetchpriority=\"low\" href=\"/assets/vendor.js\">\n  <link rel=\"modulepreload\" crossorigin=\"\" fetchpriority=\"low\" href=\"/assets/prefetch.js\">\n  <link rel=\"modulepreload\" crossorigin=\"\" fetchpriority=\"low\" href=\"/assets/shows.js\">\n  ",
+    "text": "{% if all %}<meta data-sn-left=\"5 8\" data-sn-zone=\"{{ zone }}\"><script type=\"application/json\" data-sn=\"9\">{{ json9 }}</script>\n  <script type=\"application/json\" data-sn=\"10\">{{ json10 }}</script>\n<template id=\"sn-t-0\">\n<li class=\"show\">\n      <a></a> by <!----><!---->.\n      <a>Site</a>\n      <!--sn--><!--/sn-->\n      <data></data> <data></data>\n      <!--sn--><!--/sn-->\n      <!--sn--><!--/sn-->\n      \n      <!--sn--><!--/sn-->\n      <button type=\"button\"></button>\n      <small></small>\n    </li>\n</template><template id=\"sn-t-1\"><time></time></template><template id=\"sn-t-2\"><i></i></template><template id=\"sn-t-3\"><b></b></template><template id=\"sn-t-4\"><i>Somewhere</i></template><template id=\"sn-t-5\"><em></em></template><template id=\"sn-t-6\"><li>Nothing</li></template><template id=\"sn-t-7\"><tr><td></td></tr></template><template id=\"sn-t-8\"><div></div></template></head><body><h1 data-sn=\"0\" class=\"top{% if (2|less((r.shows.items|len), false)) %} many{% endif %}\">Shows, <span data-sn=\"1\">{{ (r.shows.items|len) }}</span> in all</h1><a href=\"/\" data-sn=\"2\"{{ url.kind|attr(\"title\", false) }}>All</a>\n<p class=\"none\" data-sn=\"3\"{% if not (not (r.shows.items|len)) %} hidden=\"\"{% endif %}>No shows</p><ul data-sn=\"4\">\n<!--sn 5-->{% for v_s in r.shows.items|value([]) %}{% if not loop.first %}<!--,-->{% endif %}\n<li class=\"show{% if (loop.index0|value(none) == 0|value(none)) %} first{% endif %}{% if (v_s.left == 0) %} sold{% endif %}\" style=\"{{ loop.index0|css(\"--n\") }}\">\n      <a{{ (\"/shows/\" ~ (v_s.slug|uri)|str)|attr(\"href\", true) }}>{{ v_s.title }}</a> by <!---->{{ (v_s.by.name|value(\"nobody\"))|run(true) }}.\n      <a{{ v_s.site|attr(\"href\", true) }}>Site</a>\n      <!--sn-->{% if (v_s.start|on) %}<time{{ v_s.start|attr(\"datetime\", false) }}>{{ (v_s.start|date(\"long \")) }}</time>{% endif %}<!--/sn-->\n      <data>{{ (v_s.start|date(\"medium short\")) }}</data> <data>{{ v_s.price }}</data>\n      <!--sn-->{% for v_n in helper(\"stars\", v_s.left)|value([]) %}{% if not loop.first %}<!--,-->{% endif %}<i>{{ v_n }}</i>{% endfor %}<!--/sn-->\n      <!--sn-->{% if ((r.venues|by(\"id\", v_s.venue))|on) %}<b>{{ (r.venues|by(\"id\", v_s.venue)).name }}</b>{% else %}<!--2--><i>Somewhere</i>{% endif %}<!--/sn-->\n      \n      <!--sn-->{% for v_t in helper(\"tags\", v_s.tags)|value([]) %}{% if not loop.first %}<!--,-->{% endif %}<em>{{ v_t }}</em>{% endfor %}<!--/sn-->\n      <button type=\"button\">{{ (\"Open\" if (none == v_s.id) else \"Show\") }}</button>\n      <small></small>\n    </li>\n{% endfor %}<!--/sn--><!--sn 6-->{% if (((not (r.shows.items|len)) if ((true and (not (false|on))) and (not none)) else ((not none) if (true and (not (false|on))) else ((not (false|on)) if true else true)))|on) %}<li>Nothing</li>{% endif %}<!--/sn--></ul><table><tbody><tr><th>Venue</th></tr><!--sn 7-->{% for v_v in r.venues|value([]) %}{% if not loop.first %}<!--,-->{% endif %}<tr><td>{{ v_v.name }}</td></tr>{% endfor %}<!--/sn--></tbody></table><p class=\"boxes\"><!--sn 8--><!--/sn--></p></body></html>{% else %}<script type=\"application/json\" data-sn=\"9\">{{ json9 }}</script>\n  <script type=\"application/json\" data-sn=\"10\">{{ json10 }}</script>\n<template id=\"sn-t-0\">\n<li class=\"show\">\n      <a></a> by <!----><!---->.\n      <a>Site</a>\n      <!--sn--><!--/sn-->\n      <data></data> <data></data>\n      <!--sn--><!--/sn-->\n      <!--sn--><!--/sn-->\n      \n      <!--sn--><!--/sn-->\n      <button type=\"button\"></button>\n      <small></small>\n    </li>\n</template><template id=\"sn-t-1\"><time></time></template><template id=\"sn-t-2\"><i></i></template><template id=\"sn-t-3\"><b></b></template><template id=\"sn-t-4\"><i>Somewhere</i></template><template id=\"sn-t-5\"><em></em></template><template id=\"sn-t-6\"><li>Nothing</li></template><template id=\"sn-t-7\"><tr><td></td></tr></template><template id=\"sn-t-8\"><div></div></template></head><body><h1 class=\"top\" data-sn=\"0\">Shows, <span data-sn=\"1\"></span> in all</h1><a href=\"/\" title=\"All\" data-sn=\"2\">All</a>\n<p class=\"none\" data-sn=\"3\">No shows</p><ul data-sn=\"4\">\n<!--sn 5--><!--/sn--><!--sn 6--><!--/sn--></ul><table><tbody><tr><th>Venue</th></tr><!--sn 7--><!--/sn--></tbody></table><p class=\"boxes\"><!--sn 8--><!--/sn--></p></body></html>{% endif %}",
+    "dates": {
+     "long ": {
+      "days": [
+       "January \u0001, \u0003",
+       "February \u0001, \u0003",
+       "March \u0001, \u0003",
+       "April \u0001, \u0003",
+       "May \u0001, \u0003",
+       "June \u0001, \u0003",
+       "July \u0001, \u0003",
+       "August \u0001, \u0003",
+       "September \u0001, \u0003",
+       "October \u0001, \u0003",
+       "November \u0001, \u0003",
+       "December \u0001, \u0003"
+      ]
+     },
+     "medium short": {
+      "days": [
+       "Jan \u0001, \u0003, \u0006",
+       "Feb \u0001, \u0003, \u0006",
+       "Mar \u0001, \u0003, \u0006",
+       "Apr \u0001, \u0003, \u0006",
+       "May \u0001, \u0003, \u0006",
+       "Jun \u0001, \u0003, \u0006",
+       "Jul \u0001, \u0003, \u0006",
+       "Aug \u0001, \u0003, \u0006",
+       "Sep \u0001, \u0003, \u0006",
+       "Oct \u0001, \u0003, \u0006",
+       "Nov \u0001, \u0003, \u0006",
+       "Dec \u0001, \u0003, \u0006"
+      ],
+      "hours": [
+       "12:\u0001 AM",
+       "1:\u0001 AM",
+       "2:\u0001 AM",
+       "3:\u0001 AM",
+       "4:\u0001 AM",
+       "5:\u0001 AM",
+       "6:\u0001 AM",
+       "7:\u0001 AM",
+       "8:\u0001 AM",
+       "9:\u0001 AM",
+       "10:\u0001 AM",
+       "11:\u0001 AM",
+       "12:\u0001 PM",
+       "1:\u0001 PM",
+       "2:\u0001 PM",
+       "3:\u0001 PM",
+       "4:\u0001 PM",
+       "5:\u0001 PM",
+       "6:\u0001 PM",
+       "7:\u0001 PM",
+       "8:\u0001 PM",
+       "9:\u0001 PM",
+       "10:\u0001 PM",
+       "11:\u0001 PM"
+      ]
+     }
+    },
+    "helpers": [
+     "stars",
+     "tags"
+    ]
+   }
+  },
+  {
+   "file": "own/index.html",
+   "paths": [
+    "/own/",
+    "/own"
+   ],
+   "data": [
+    {
+     "id": 10,
+     "resource": "shows",
+     "src": [
+      "/api/shows"
+     ]
+    }
+   ],
+   "html": {
+    "head": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Own</title>  <template data-sn-draw=\"\"><script async=\"\" fetchpriority=\"high\" src=\"/assets/own-draw.js\"></script></template>\n  <script src=\"/assets/own-ask.js\"></script>\n  <script src=\"/assets/sinter-head.js\"></script>\n  <script src=\"/assets/own-head.js\"></script>\n  <script type=\"speculationrules\">{\"prefetch\":[{\"where\":{\"and\":[{\"href_matches\":[\"/\\\\?*#*\",\"/index.html\\\\?*#*\",\"/own/\\\\?*#*\",\"/own\\\\?*#*\",\"/read/\\\\?*#*\",\"/read\\\\?*#*\",\"/values/\\\\?*#*\",\"/values\\\\?*#*\"]},{\"not\":{\"selector_matches\":\"[download], [target]:not([target=\\\"_self\\\"]), [rel~=\\\"nofollow\\\"]\"}}]},\"eagerness\":\"moderate\"}]}</script>\n  <script type=\"module\" fetchpriority=\"low\" crossorigin=\"\" src=\"/assets/own.js\" async=\"\"></script>\n  <link rel=\"modulepreload\" crossorigin=\"\" fetchpriority=\"low\" href=\"/assets/vendor.js\">\n  <link rel=\"modulepreload\" crossorigin=\"\" fetchpriority=\"low\" href=\"/assets/prefetch.js\">\n  <link rel=\"modulepreload\" crossorigin=\"\" fetchpriority=\"low\" href=\"/assets/shows.js\">\n  ",
+    "text": "{% if all %}<meta data-sn-left=\"5 7 8\"><script type=\"application/json\" data-sn=\"10\">{{ json10 }}</script>\n<template id=\"sn-t-1\"><a href=\"/sign-in\">Sign in</a></template><template id=\"sn-t-2\"><s>Checking</s></template><template id=\"sn-t-3\"><li><b></b> <i></i></li></template><template id=\"sn-t-4\"><li><b></b> <i></i></li></template></head><body data-sn=\"0\"><nav><!--sn 1--><!--/sn--><!--sn 2-->{% if (((not none) if ((true if true else none)|on) else (true if true else none))|on) %}<a href=\"/sign-in\">Sign in</a>{% endif %}<!--/sn--><!--sn 3-->{% if (((not ((true if true else none)|on)) if (not none) else (not none))|on) %}<s>Checking</s>{% endif %}<!--/sn--></nav><div class=\"view\" data-sn=\"4\"><p data-sn=\"5\"></p></div><ol data-sn=\"6\"><!--sn 7-->{% for v_s in r.shows.items|value([]) %}{% if not loop.first %}<!--,-->{% endif %}<li><b>{{ v_s.title }}</b> <i></i></li>{% endfor %}<!--/sn--></ol><ul><!--sn 8-->{% for v_s in r.shows.items|value([]) %}{% if not loop.first %}<!--,-->{% endif %}<li><b>{{ v_s.title }}</b> <i></i></li>{% endfor %}<!--/sn--></ul><button type=\"button\" data-sn=\"9\">Big</button><template id=\"sn-t-0\"><b></b></template></body></html>{% else %}<script type=\"application/json\" data-sn=\"10\">{{ json10 }}</script>\n<template id=\"sn-t-1\"><a href=\"/sign-in\">Sign in</a></template><template id=\"sn-t-2\"><s>Checking</s></template><template id=\"sn-t-3\"><li><b></b> <i></i></li></template><template id=\"sn-t-4\"><li><b></b> <i></i></li></template></head><body data-sn=\"0\"><nav><!--sn 1--><!--/sn--><!--sn 2--><!--/sn--><!--sn 3--><!--/sn--></nav><div class=\"view\" data-sn=\"4\"><p data-sn=\"5\"></p></div><ol data-sn=\"6\"><!--sn 7--><!--/sn--></ol><ul><!--sn 8--><!--/sn--></ul><button type=\"button\" data-sn=\"9\">Big</button><template id=\"sn-t-0\"><b></b></template></body></html>{% endif %}",
+    "dates": {},
+    "helpers": []
+   }
+  },
+  {
+   "file": "read/index.html",
+   "paths": [
+    "/read/",
+    "/read"
+   ],
+   "data": [
+    {
+     "id": 3,
+     "resource": "shows",
+     "src": [
+      "/api/shows"
+     ]
+    },
+    {
+     "id": 4,
+     "resource": "venues",
+     "src": [
+      "/api/venues"
+     ]
+    }
+   ],
+   "html": {
+    "head": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">  <script src=\"/assets/sinter-head.js\"></script>\n  <script src=\"/assets/read-head.js\"></script>\n  <script type=\"speculationrules\">{\"prefetch\":[{\"where\":{\"and\":[{\"href_matches\":[\"/\\\\?*#*\",\"/index.html\\\\?*#*\",\"/own/\\\\?*#*\",\"/own\\\\?*#*\",\"/read/\\\\?*#*\",\"/read\\\\?*#*\",\"/values/\\\\?*#*\",\"/values\\\\?*#*\"]},{\"not\":{\"selector_matches\":\"[download], [target]:not([target=\\\"_self\\\"]), [rel~=\\\"nofollow\\\"]\"}}]},\"eagerness\":\"moderate\"}]}</script>\n  <script type=\"module\" fetchpriority=\"low\" crossorigin=\"\" src=\"/assets/read.js\" async=\"\"></script>\n  <link rel=\"modulepreload\" crossorigin=\"\" fetchpriority=\"low\" href=\"/assets/vendor.js\">\n  <link rel=\"modulepreload\" crossorigin=\"\" fetchpriority=\"low\" href=\"/assets/prefetch.js\">\n  ",
+    "text": "{% if all %}<meta data-sn-left=\"\" data-sn-zone=\"* {{ zone }}\"><title data-sn=\"0\">{{ (\"Shows: \" ~ (r.shows.items|len)|str) }}</title><script type=\"application/json\" data-sn=\"3\">-</script>\n  <script type=\"application/json\" data-sn=\"4\">-</script>\n<template id=\"sn-t-0\"><li><b></b> <time></time> <i></i></li></template><template id=\"sn-t-1\"><li>Nothing</li></template></head><body><ul>\n<!--sn 1-->{% for v_s in r.shows.items|value([]) %}{% if not loop.first %}<!--,-->{% endif %}<li><b>{{ v_s.title }}</b> <time>{{ (v_s.start|date(\"medium short\")) }}</time> <i>{{ (r.venues|by(\"id\", v_s.venue)).name }}</i></li>{% endfor %}<!--/sn--><!--sn 2-->{% if (((not (r.shows.items|len)) if ((true and (not (false|on))) and (not none)) else ((not none) if (true and (not (false|on))) else ((not (false|on)) if true else true)))|on) %}<li>Nothing</li>{% endif %}<!--/sn--></ul></body></html>{% else %}<title data-sn=\"0\">Shows</title><script type=\"application/json\" data-sn=\"3\">{{ json3 }}</script>\n  <script type=\"application/json\" data-sn=\"4\">{{ json4 }}</script>\n<template id=\"sn-t-0\"><li><b></b> <time></time> <i></i></li></template><template id=\"sn-t-1\"><li>Nothing</li></template></head><body><ul>\n<!--sn 1--><!--/sn--><!--sn 2--><!--/sn--></ul></body></html>{% endif %}",
+    "dates": {
+     "medium short": {
+      "days": [
+       "Jan \u0001, \u0003, \u0006",
+       "Feb \u0001, \u0003, \u0006",
+       "Mar \u0001, \u0003, \u0006",
+       "Apr \u0001, \u0003, \u0006",
+       "May \u0001, \u0003, \u0006",
+       "Jun \u0001, \u0003, \u0006",
+       "Jul \u0001, \u0003, \u0006",
+       "Aug \u0001, \u0003, \u0006",
+       "Sep \u0001, \u0003, \u0006",
+       "Oct \u0001, \u0003, \u0006",
+       "Nov \u0001, \u0003, \u0006",
+       "Dec \u0001, \u0003, \u0006"
+      ],
+      "hours": [
+       "12:\u0001 AM",
+       "1:\u0001 AM",
+       "2:\u0001 AM",
+       "3:\u0001 AM",
+       "4:\u0001 AM",
+       "5:\u0001 AM",
+       "6:\u0001 AM",
+       "7:\u0001 AM",
+       "8:\u0001 AM",
+       "9:\u0001 AM",
+       "10:\u0001 AM",
+       "11:\u0001 AM",
+       "12:\u0001 PM",
+       "1:\u0001 PM",
+       "2:\u0001 PM",
+       "3:\u0001 PM",
+       "4:\u0001 PM",
+       "5:\u0001 PM",
+       "6:\u0001 PM",
+       "7:\u0001 PM",
+       "8:\u0001 PM",
+       "9:\u0001 PM",
+       "10:\u0001 PM",
+       "11:\u0001 PM"
+      ]
+     }
+    },
+    "helpers": []
+   }
+  },
+  {
+   "file": "values/index.html",
+   "paths": [
+    "/values/",
+    "/values"
+   ],
+   "data": [
+    {
+     "id": 1,
+     "resource": "odd",
+     "src": [
+      "/api/odd"
+     ]
+    }
+   ],
+   "html": {
+    "head": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Values</title>  <script src=\"/assets/sinter-head.js\"></script>\n  <script src=\"/assets/values-head.js\"></script>\n  <script type=\"speculationrules\">{\"prefetch\":[{\"where\":{\"and\":[{\"href_matches\":[\"/\\\\?*#*\",\"/index.html\\\\?*#*\",\"/own/\\\\?*#*\",\"/own\\\\?*#*\",\"/read/\\\\?*#*\",\"/read\\\\?*#*\",\"/values/\\\\?*#*\",\"/values\\\\?*#*\"]},{\"not\":{\"selector_matches\":\"[download], [target]:not([target=\\\"_self\\\"]), [rel~=\\\"nofollow\\\"]\"}}]},\"eagerness\":\"moderate\"}]}</script>\n  <script type=\"module\" fetchpriority=\"low\" crossorigin=\"\" src=\"/assets/values.js\" async=\"\"></script>\n  <link rel=\"modulepreload\" crossorigin=\"\" fetchpriority=\"low\" href=\"/assets/vendor.js\">\n  <link rel=\"modulepreload\" crossorigin=\"\" fetchpriority=\"low\" href=\"/assets/prefetch.js\">\n  ",
+    "text": "{% if all %}<meta data-sn-left=\"\"><script type=\"application/json\" data-sn=\"1\">-</script>\n<template id=\"sn-t-0\"><li><!--sn--><!--/sn-->\n<!--sn--><!--/sn-->\n<p>both</p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p></li></template><template id=\"sn-t-1\"><b>list</b></template><template id=\"sn-t-2\"><b>none</b></template><template id=\"sn-t-3\"><i>no object</i></template></head><body><ul>\n<!--sn 0-->{% for v_o in r.odd|value([]) %}{% if not loop.first %}<!--,-->{% endif %}<li{{ v_o.yes|attr(\"title\", false) }}{{ v_o.n|attr(\"data-n\", false) }}{{ v_o.no|attr(\"data-no\", false) }} class=\"{% if (v_o.n|less(5, false)) %} low{% endif %}{% if (5|less(v_o.n, true)) %} high{% endif %}\"><!--sn-->{% if (v_o.list|on) %}<b>list</b>{% else %}<!--2--><b>none</b>{% endif %}<!--/sn-->\n<!--sn-->{% if ((not (v_o.obj|on)) or (v_o.empty|on)) %}<i>no object</i>{% endif %}<!--/sn-->\n<p{% if not ((v_o.list|on) and (v_o.obj|on)) %} hidden=\"\"{% endif %}>both</p><p>{{ (\"yes\" if (v_o.list|on) else v_o.list) }}</p><p>{{ (v_o.empty if (v_o.empty|on) else v_o.txt) }}</p><p>{{ v_o.list }}</p><p>{{ v_o.yes }}</p><p>{{ (v_o.txt|calc(\"+\", v_o.n)) }}</p><p>{{ (((\"is \" ~ v_o.yes|str)|str ~ \", \")|calc(\"+\", v_o.nul)) }}</p><p>{{ (\"\" ~ v_o.nul|str ~ \" and \" ~ v_o.f|str ~ \"\") }}</p><p>{{ (v_o.f|calc(\"+\", v_o.n)) }}</p><p>{{ (v_o.neg|calc(\"%\", 3)) }}</p><p>{{ v_o.big }}</p><p>{{ v_o.small }}</p><p>{{ (\"undefined\" if (v_o.gone == undefined) else \"there\") }}</p><p>{{ (\"undefined\" if (v_o.nul == undefined) else \"there\") }}</p><p>{{ (\"null\" if (v_o.nul == none) else \"there\") }}</p><p>{{ (\"nothing\" if (v_o.gone|value(none) == none) else \"there\") }}</p><p>{{ (\"after\" if (\"B\"|less(v_o.txt, false)) else \"before\") }}</p><p>{{ v_o[\"$x\"] }}</p><p>{{ v_o[\"a-b\"] }}</p></li>{% endfor %}<!--/sn--></ul></body></html>{% else %}<script type=\"application/json\" data-sn=\"1\">{{ json1 }}</script>\n<template id=\"sn-t-0\"><li><!--sn--><!--/sn-->\n<!--sn--><!--/sn-->\n<p>both</p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p><p></p></li></template><template id=\"sn-t-1\"><b>list</b></template><template id=\"sn-t-2\"><b>none</b></template><template id=\"sn-t-3\"><i>no object</i></template></head><body><ul>\n<!--sn 0--><!--/sn--></ul></body></html>{% endif %}",
+    "dates": {},
+    "helpers": []
+   }
+  }
+ ],
+ "routes": [
+  {
+   "from": "/own.html",
+   "to": "/own/",
+   "status": 301
+  },
+  {
+   "from": "/read.html",
+   "to": "/read/",
+   "status": 301
+  },
+  {
+   "from": "/values.html",
+   "to": "/values/",
+   "status": 301
+  }
+ ]
+}

@@ -46,12 +46,17 @@
 #[cfg(feature = "compute")]
 mod compute;
 mod gzip;
+#[cfg(feature = "html")]
+mod html;
 mod manifest;
 mod url;
 
 #[cfg(feature = "compute")]
 pub use compute::{Compute, ComputeError};
 pub use manifest::{Error, Part};
+/// A value of a page's data or of a [`Embed::helper`]'s result.
+#[cfg(feature = "html")]
+pub use minijinja::Value;
 pub use url::{Param, expand, to_page, url_params, with_params};
 
 /// Checks a build's placeholders against your resolvers when your crate compiles.
@@ -152,6 +157,10 @@ pub struct Embed {
     compute: Option<Compute>,
     #[cfg(feature = "compute")]
     on_compute_error: compute::OnComputeError,
+    #[cfg(feature = "html")]
+    helpers: std::collections::HashMap<String, html::Helper>,
+    #[cfg(feature = "html")]
+    time_zone: Option<String>,
 }
 
 impl Embed {
@@ -182,6 +191,10 @@ impl Embed {
             compute: None,
             #[cfg(feature = "compute")]
             on_compute_error: compute::default_hook(),
+            #[cfg(feature = "html")]
+            helpers: Default::default(),
+            #[cfg(feature = "html")]
+            time_zone: None,
         }
     }
 
@@ -330,6 +343,22 @@ impl Embed {
         self
     }
 
+    /// Experimental: a helper or a component of the pages the build lists in `sinter({ embed: { html, helpers } })`, under the
+    /// name it has there. A component's gets its props. HTML that is safe to send as it is: [`Value::from_safe_string`].
+    #[cfg(feature = "html")]
+    pub fn helper(mut self, name: &str, f: impl Fn(&[Value]) -> Value + Send + Sync + 'static) -> Self {
+        self.helpers.insert(name.to_owned(), Arc::new(f));
+        self
+    }
+
+    /// Experimental: the time zone (`Europe/Berlin`) of the dates in those pages (default: UTC). Visitors in another one
+    /// see their own.
+    #[cfg(feature = "html")]
+    pub fn time_zone(mut self, name: impl Into<String>) -> Self {
+        self.time_zone = Some(name.into());
+        self
+    }
+
     /// Reads the build and checks that every placeholder has a source: a resolver, a skip, or a
     /// request the build describes and this configuration can make (a same-origin path needs
     /// [`Embed::api`] or `Embed::upstream`, an absolute URL its origin allowed). Every problem
@@ -390,7 +419,18 @@ impl Embed {
             }
             _ => None,
         };
+        #[cfg(feature = "html")]
+        let html = html::Pages::new(
+            pages.iter().filter_map(|p| Some((p.file.as_str(), p.html.as_ref()?))),
+            self.helpers,
+            self.time_zone.as_deref().unwrap_or("UTC"),
+        )
+        .map_err(Error)?;
         Ok(EmbedLayer(Arc::new(Inner {
+            #[cfg(feature = "html")]
+            html,
+            #[cfg(feature = "html")]
+            heads: pages.iter().map(|p| gzip::Page::new(&[p.html.as_ref().map(|h| h.head.clone()).unwrap_or_default().into()])).collect(),
             #[cfg(feature = "compute")]
             compute,
             hidden,
@@ -456,6 +496,11 @@ impl Embed {
 }
 
 struct Inner {
+    #[cfg(feature = "html")]
+    html: html::Pages,
+    /// the first part of each page with a template, compressed too
+    #[cfg(feature = "html")]
+    heads: Vec<gzip::Page>,
     /// [`Embed::compute`]: the workers, for a build with jobs
     #[cfg(feature = "compute")]
     compute: Option<compute::Pool>,
@@ -741,6 +786,10 @@ async fn render(embed: EmbedLayer, i: usize, req: http::request::Parts, head: bo
             .boxed()
         })
         .collect();
+    #[cfg(feature = "html")]
+    if page.html.is_some() {
+        return render_html(embed, i, params, data, gz, res).await;
+    }
     let fills = slots(&embed, i, data, deadline);
     let n = fills.len().max(1);
     if gz {
@@ -909,6 +958,57 @@ async fn render_gzip(
     out.extend_from_slice(&w.take());
     out.extend_from_slice(&w.finish());
     res.header(header::CONTENT_ENCODING, "gzip").status(StatusCode::OK).body(Body::from(out)).unwrap()
+}
+
+/// A page with its content in it (`html` in the manifest): its head at once, the rest when all of its data is there.
+#[cfg(feature = "html")]
+async fn render_html(
+    embed: EmbedLayer,
+    i: usize,
+    params: Arc<HashMap<String, Param>>,
+    data: Vec<BoxFuture<'static, Fill>>,
+    gz: bool,
+    mut res: http::response::Builder,
+) -> Response<Body> {
+    if gz {
+        res = res.header(header::CONTENT_ENCODING, "gzip");
+    }
+    let (e, stream) = (embed.clone(), embed.0.stream);
+    let head = &embed.0.heads[i];
+    let rest = async move {
+        let page = &e.0.pages[i];
+        let data = futures_util::future::join_all(data).await;
+        let failed = data.iter().find_map(|f| if let Fill::Failed(s) = f { Some(*s) } else { None });
+        let html = if failed.is_some() {
+            error_tail(&e.0)
+        } else {
+            let url = params.iter().map(|(k, v)| {
+                let v = match v {
+                    Param::One(s) => Value::from(s.as_str()),
+                    Param::List(l) => Value::from(l.clone()),
+                };
+                (k.clone(), v)
+            });
+            let data = page.placeholders.iter().zip(&data);
+            let data: Vec<_> = data.map(|(p, f)| (p.id, p.resource.as_str(), if let Fill::Data(j) = f { Some(j) } else { None })).collect();
+            e.0.html.write(&page.file, Value::from_iter(url), &data)
+        };
+        let body: Bytes = if gz {
+            let mut w = gzip::Writer::new(&e.0.heads[i]);
+            w.data(html.as_bytes());
+            w.finish()
+        } else {
+            html.into()
+        };
+        (failed, body)
+    };
+    let first = if gz { head.first.clone() } else { head.raw() };
+    if stream {
+        let rest = stream::once(async move { Ok(rest.await.1) });
+        return res.body(Body::from_stream(stream::iter([Ok::<_, Infallible>(first)]).chain(rest))).unwrap();
+    }
+    let (failed, body) = rest.await;
+    res.status(failed.unwrap_or(StatusCode::OK)).body(Body::from([first, body].concat())).unwrap()
 }
 
 /// The end of a page whose data failed, from inside its head: a redirect to the error page if there

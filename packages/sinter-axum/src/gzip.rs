@@ -41,6 +41,12 @@ impl Page {
         Page { first: first.into(), parts }
     }
 
+    /// the first part, as it is
+    #[cfg(feature = "html")]
+    pub fn raw(&self) -> Bytes {
+        self.parts[0].raw.clone()
+    }
+
     /// the number of parts (one more than the page's placeholders)
     pub fn len(&self) -> usize {
         self.parts.len()

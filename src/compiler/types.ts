@@ -237,6 +237,10 @@ export interface CompileOptions {
    * requested early; not `call`, `each`, or `early="off"` (a request a middleware changes)
    */
   embed?: boolean;
+  /** with `embed`: keep the page's early parts (`CompileResult.earlyParts`), from which its server template is made (src/server-template.ts) */
+  earlyParts?: boolean;
+  /** with `earlyParts`: whether a component's script, by its early renderer's module, does nothing until its props change */
+  idle?: (earlyRenderer: string) => boolean;
   /**
    * with `embed`: helpers a server runs (`sinter({ compute })`, docs/compute.md), as markup names them (`'md.parse'`,
    * `'initials'`): a waiting let's call of one over embedded data and constants gets a placeholder for its result
@@ -386,6 +390,8 @@ export interface CompileResult {
    * then holds none of them
    */
   earlyAsk?: string;
+  /** with `CompileOptions.earlyParts`: what the early script draws */
+  earlyParts?: EarlyParts;
   /** the parts of the early runtime its early file uses (`earlyRuntimeParts`, src/runtime/early-flags.ts); absent without an early file */
   earlyRuntime?: string[];
   /** the page loads query-links: its Speculation Rules leave out its own URLs with another query */
@@ -491,6 +497,8 @@ export interface EarlyParts {
   renderers?: Record<string, string>;
   /** an app without languages: the page's literal `<html lang>`, the locale of the formatters and `$locale` (`$lang`) */
   lang?: string;
+  /** with `CompileOptions.earlyParts`: the placeholders of data the page only shows, and the places that show it (shown.ts) */
+  shown?: { ids: number[]; roots: number[] };
   /**
    * nothing early but data the HTML preloads, which the draw renders: no script in the head (it would hold the first paint for
    * nothing). The draw's file takes the responses itself, once the page is parsed, and the page module waits for none of it

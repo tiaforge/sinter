@@ -4,6 +4,7 @@
 // The compiler gives the root a `cmp` binding (the module, the props, the class name) and each
 // `data-sn-ref` element one (the root's state, the ref's name). Loaded only by pages that use such
 // a component.
+import * as F from './runtime/flags.js';
 import { STATE, type App, type Feature, type Tagged } from './runtime/app.js';
 import type { SinterError } from './runtime/config.js';
 
@@ -63,6 +64,8 @@ const feature: Feature = {
       // a ref: `[the root's state, its name]`
       if (!keys) return void (refs(a)[b] = el);
       const i = live.get(el);
+      // filled by a server (served.ts), as by its early renderer
+      if (F.SERVED && !i && el.firstChild && el.ownerDocument.querySelector('[data-sn-left]')) (el as any)[EARLY_CMP] = true;
       if (i) {
         // after the render: `propsChanged()` once, when a prop is another value
         if (i.c && Object.keys(b).some((k) => !Object.is(b[k], i.p[k]))) i.c = 2;

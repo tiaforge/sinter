@@ -6,6 +6,8 @@
 
 /** a page has embedded data its early file reads (`EarlyIR.emb`): `$r` early, and the token's read it makes */
 export const EMBEDDED = true;
+/** `sinter({ embed: { html } })`: what a server wrote into the page is kept (`EARLY` draws only the places it left). The build's own fact */
+export const SERVED = true;
 /**
  * the app has an early module (`src/sinter.early.ts`), which runs in the head script before the pages' early files and may
  * `configure()` (the URL schemes, the environment): without one the configuration is the default there, and its reads are

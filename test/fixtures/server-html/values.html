@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Values</title></head>
+<body>
+<sn-resource name="odd" src="/api/odd" key="id" type="Odd[]"></sn-resource>
+<ul>
+  <template data-sn-for="o in odd"><li data-sn-class="{ low: o.n < 5, high: o.n >= 5 }" data-sn-attr="{ title: o.yes, 'data-n': o.n, 'data-no': o.no }">
+    <template data-sn-if="o.list"><b>list</b></template><template data-sn-else><b>none</b></template>
+    <template data-sn-if="!o.obj || o.empty"><i>no object</i></template>
+    <p data-sn-show="o.list && o.obj">both</p>
+    <p data-sn-text="o.list && 'yes'"></p>
+    <p data-sn-text="o.empty || o.txt"></p>
+    <p data-sn-text="o.list"></p>
+    <p data-sn-text="o.yes"></p>
+    <p data-sn-text="o.txt + o.n"></p>
+    <p data-sn-text="'is ' + o.yes + ', ' + o.nul"></p>
+    <p data-sn-text="`${o.nul} and ${o.f}`"></p>
+    <p data-sn-text="o.f + o.n"></p>
+    <p data-sn-text="o.neg % 3"></p>
+    <p data-sn-text="o.big"></p>
+    <p data-sn-text="o.small"></p>
+    <p data-sn-text="o.gone === undefined ? 'undefined' : 'there'"></p>
+    <p data-sn-text="o.nul === undefined ? 'undefined' : 'there'"></p>
+    <p data-sn-text="o.nul === null ? 'null' : 'there'"></p>
+    <p data-sn-text="o.gone == null ? 'nothing' : 'there'"></p>
+    <p data-sn-text="o.txt > 'B' ? 'after' : 'before'"></p>
+    <p data-sn-text="o.$x"></p>
+    <p data-sn-text="o['a-b']"></p>
+  </li></template>
+</ul>
+</body>
+</html>
