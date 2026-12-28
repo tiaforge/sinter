@@ -392,7 +392,11 @@ export function ask(req: Ask, path?: string[], more?: typeof lists, arrays?: str
   if (!t) return;
   // the files the page module waits for (the template's list, vite.ts) are here already, from the cache: it mounts about when
   // the data arrives, and a draw would only run before it (WebKit has no entry for them this early: it draws)
-  const cached = (x: string) => (performance.getEntriesByName(new URL(x, document.baseURI).href)[0] as PerformanceResourceTiming | undefined)?.responseEnd;
+  const cached = (x: string) => {
+    const e = performance.getEntriesByName(new URL(x, document.baseURI).href)[0] as PerformanceResourceTiming | undefined;
+    // (nothing sent, something there: not a file the network was quick with, nor one that failed)
+    return !!e && !e.transferSize && e.decodedBodySize > 0;
+  };
   if (t.dataset.snDraw?.split(' ').every(cached)) t.remove(); else t.replaceWith(t.content);
 }
 

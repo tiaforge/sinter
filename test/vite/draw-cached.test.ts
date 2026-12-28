@@ -47,8 +47,8 @@ test('the first page asks for its draw; a page after it, with the runtime in the
     const path = req.url!.split('?')[0]!;
     asked.push(path);
     if (path.startsWith('/api/')) { res.setHeader('Content-Type', 'application/json'); return res.end('[{"id":1,"name":"One"}]'); }
-    // the runtime and the large page module after the request script when they are not cached; the request script after the cached runtime on the next
-    await new Promise((r) => setTimeout(r, /\/(?:vendor|big)-/.test(path) ? 600 : /-ask-/.test(path) ? 200 : 0));
+    // the request script after everything else: files that arrived from the network by then are not cached ones
+    await new Promise((r) => setTimeout(r, /-ask-/.test(path) ? 300 : 0));
     try {
       const body = readFileSync(join(out, path.endsWith('/') ? path + 'index.html' : path));
       res.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : 'text/html');
@@ -74,7 +74,7 @@ test('the first page asks for its draw; a page after it, with the runtime in the
         const again = engine.name === 'webkit' ? expect.any(Boolean) : false;
         expect(await open('a'), engine.name).toEqual({ draw: true, vendor: true, api: 1 });
         expect(await open('b'), engine.name).toEqual({ draw: again, vendor: false, api: 1 });
-        // (a large page module that is not there yet: the draw has something to show before it)
+        // (a large page module that is not in the cache)
         expect(await open('big'), engine.name).toEqual({ draw: true, vendor: false, api: 1 });
         expect(await open('big'), engine.name).toEqual({ draw: again, vendor: false, api: 1 });
       } finally {
