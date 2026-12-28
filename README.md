@@ -24,7 +24,7 @@ npm create sinter my-app
 <tr>
 <td align="center"><b>731 lines</b><br><sub>for the RealWorld app.<br>Angular's official one is 2,210</sub></td>
 <td align="center"><b>100 / 100</b><br><sub>Lighthouse, mobile and desktop.<br>No layout shift</sub></td>
-<td align="center"><b>0 KB</b><br><sub>of JavaScript on a static page.<br>From about 15 KB on an app page</sub></td>
+<td align="center"><b>0 KB</b><br><sub>of JavaScript on a static page.<br>From about 17 KB on an app page</sub></td>
 <td align="center"><b>~10× cheaper</b><br><sub>than server rendering for<br>a first frame with data</sub></td>
 </tr>
 </table>
