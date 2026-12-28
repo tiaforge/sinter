@@ -58,7 +58,7 @@ test('at the default level the lines are printed with the written files\' sizes,
     const html = readFileSync(join(out, n, 'index.html'), 'utf8');
     const shared = /<script src="\/(assets\/sinter-head-[\w-]+\.js)">/.exec(html)![1]!, own = /<script src="\/(assets\/pages-head-[\w-]+\.js)">/.exec(html)![1]!, ask = /<script src="\/(assets\/pages-ask-[\w-]+\.js)">/.exec(html)![1]!;
     expect(lines).toContain(`sinter: early script of ${n}.html: ${own} ${kb(own)} gzip + ${shared} ${kb(shared)} gzip (shared) + ${ask} ${kb(ask)} gzip (its requests)`);
-    const page = /<script type="module" fetchpriority="low" crossorigin src="\/(assets\/[\w-]+\.js)" async>/.exec(html)![1]!;
+    const page = /<script type="module" crossorigin src="\/(assets\/[\w-]+\.js)" async>/.exec(html)![1]!;
     expect(lines.find((l) => l.startsWith(`sinter: ${n}.html: JavaScript ${kb(page)} gzip`))).toBeTruthy();
   }
   expect(lines).toContain('sinter: plain.html: no JavaScript');

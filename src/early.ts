@@ -362,7 +362,8 @@ export type Ask = (q: (u: () => string | false, h: Record<string, string>, n?: s
  * small, so the page's requests leave before the head scripts that render are there. For a page whose requests read only
  * the URL, the clock and constants, in an app without an early module; any other page's leave from its head script
  * (`observe`). It also asks for the page's draw file (in a `<template data-sn-draw>` before it): from here that arrives with the data,
- * and shares the connection with none of what the first paint waits for. For a
+ * and shares the connection with none of what the first paint waits for. Not when the page module's files are in the
+ * browser's cache (a page after the first): the page module is as fast then. For a
  * visitor the head script sends to sign in it asks for nothing.
  */
 export function ask(req: Ask, path?: string[], more?: typeof lists, arrays?: string[]): void {
@@ -388,7 +389,15 @@ export function ask(req: Ask, path?: string[], more?: typeof lists, arrays?: str
   // the draw's script, out of its template: a node the parser made, so no URL is written here (Trusted Types), and with
   // the nonce the server gave it
   const t = document.querySelector<HTMLTemplateElement>('template[data-sn-draw]');
-  t?.replaceWith(t.content);
+  if (!t) return;
+  // the files the page module waits for (the template's list, vite.ts) are here already, from the cache: it mounts about when
+  // the data arrives, and a draw would only run before it (WebKit has no entry for them this early: it draws)
+  const cached = (x: string) => {
+    const e = performance.getEntriesByName(new URL(x, document.baseURI).href)[0] as PerformanceResourceTiming | undefined;
+    // (nothing sent, something there: not a file the network was quick with, nor one that failed)
+    return !!e && !e.transferSize && e.decodedBodySize > 0;
+  };
+  if (t.dataset.snDraw?.split(' ').every(cached)) t.remove(); else t.replaceWith(t.content);
 }
 
 /**
