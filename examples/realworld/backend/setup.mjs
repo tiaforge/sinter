@@ -4,12 +4,14 @@
 // - a runtime entry that exports `fetch` (overlay/server/conduit/entry.mjs) instead of starting a server: server.mjs calls the
 //   API in-process, through sinter's server layer, on the pages' own origin;
 // - the Prisma client scoped to what the viewer may see (overlay/server/utils/conduit.ts, CONDUIT_ISOLATE);
-// - its auth handler naming the viewer for that scope.
+// - its auth handler naming the viewer for that scope;
+// - its path parameters decoded: it looks `/api/profiles/tia%40example.com` up as written, so a username (an email address,
+//   a space) or an article's slug (`C++`) that a client has to encode was a 404.
 // Then its own install (bun, from its lockfile), the Prisma client, the build, and the schema as SQL (from its
 // schema.prisma: its one migration is older than the schema, and its `make setup` pushes the schema too).
 //   node backend/setup.mjs            (examples/realworld; needs git and bun)
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const NITRO = {
@@ -34,6 +36,15 @@ for (const [file, from, to] of EDITS) {
   if (n !== 1) throw new Error(`${file}: expected one match of ${JSON.stringify(from)}, found ${n}`);
   writeFileSync(path, text.replace(from, to));
 }
+// every route's `getRouterParam(event, 'username')`, in either quotes
+let decoded = 0;
+for (const f of readdirSync(join(dir, 'server/routes'), { recursive: true })) {
+  if (!f.endsWith('.ts')) continue;
+  const path = join(dir, 'server/routes', f), text = readFileSync(path, 'utf8');
+  const out = text.replace(/getRouterParam\(event, (['"]\w+['"])\)/g, (_, name) => (decoded++, `getRouterParam(event, ${name}, { decode: true })`));
+  if (out !== text) writeFileSync(path, out);
+}
+if (decoded !== 12) throw new Error(`server/routes: expected 12 path parameters to decode, found ${decoded}`);
 cpSync(join(here, 'overlay'), dir, { recursive: true });
 run(['bun', 'install', '--frozen-lockfile']);
 run(['bun', 'x', 'prisma', 'generate']);

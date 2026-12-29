@@ -238,6 +238,9 @@ CONDUIT_AUTH=cookie bun backend/server.mjs          # PORT (8080), HOST, CONDUIT
 CHROME=/path/to/chrome backend/e2e.sh cookie        # the official suite against it (or token), CONDUIT_ISOLATE=0
 ```
 
+Its routes look a path's parameter up as written, percent-encoded, so `setup.mjs` also has them decode it: without that, a user
+named `ada@example.com` had no profile and an article titled `C++` was not found. `backend/e2e/` tests this, beside the suite.
+
 `backend/e2e.sh` runs the suite with isolation off (its cross-user tests read one user's content as another), seeds its
 demo users through the API and points its specs that mock the public API's URL at the server's. 2026-11-28: token 140
 passed, cookie 92 passed and 48 skipped (the suite's SPA-only tests).

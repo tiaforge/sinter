@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The official e2e suite against the container's server (backend/server.mjs), in either of its modes:
+# The official e2e suite, and the container's own specs (backend/e2e), against the container's server (backend/server.mjs), in either of its modes:
 #   token   the app holds the token (.build/token): the suite's `spa` mode, every test
 #   cookie  the session cookie (.build/cookie): the suite's `ssr` mode (no client-held token to inject, no browser API
 #           traffic to intercept: those tests skip)
@@ -23,6 +23,7 @@ curl -sf --noproxy '*' -o /dev/null "$API/tags" || { cat "$work/server.log"; exi
 node "$here/e2e-seed.mjs" "$API"
 
 cp -r "$here/e2e" "$here/playwright.config.ts" "$work/"
+cp "$here"/backend/e2e/*.spec.ts "$work/e2e/"
 ln -s "$here/node_modules" "$work/node_modules"
 sed -i "s#https://api.realworld.show/api#$API#g" "$work"/e2e/{error-handling,user-fetch-errors,health}.spec.ts
 cd "$work"
