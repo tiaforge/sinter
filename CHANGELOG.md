@@ -15,6 +15,12 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Fixed
+
+- On a page with `data-sn-signed-in`, a 401 that the page shows (a form that reads `$error`, or an action with a
+  `data-sn-catch`) leaves the visitor there, with what they typed. The error flashed, and the page went to `signIn`
+  ([pages that need a session](docs/apis.md#pages-that-need-a-session)).
+
 ### Performance
 
 - A page after the first, whose shared scripts are in the browser's cache, shows its data 25 to 80 ms sooner on a slow phone. It no

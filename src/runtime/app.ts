@@ -1892,7 +1892,10 @@ export function mount(root: Document | Element, o: MountOptions): App {
       if (isAbort(err)) return;
       const error = a.call ? app.ext.call!.error(err) : toError(err);
       // shown on the form (every message on its field, or its markup reads `$error`): handled (not on a page that is gone)
-      if (!destroyed && fs?.(error, { url, method: a.method }) && a.catch == null) return;
+      const shown = !destroyed && fs?.(error, { url, method: a.method });
+      // a 401 the page shows, there or in its `catch`: the sign-in guard leaves the visitor here (src/signed-in.ts)
+      if (F.TOKEN && !destroyed && error.status == 401 && (shown || a.catch != null)) tokens.keep?.();
+      if (shown && a.catch == null) return;
       // a 401 nothing shows, from an API with a token: signed out, to its sign-in page (src/token.ts). The page is gone
       // (a swap): no `catch` and no sign-in redirect, but a failed write is still reported (`onError`)
       as(u, () => !destroyed && a.catch != null ? handle(rb, a.catch, e, a.w, { $error: error }) : (F.TOKEN && !destroyed && error.status == 401 && !a.call && tokens.on?.signIn(url, env)) || unhandled(error, st.el.isConnected ? st.el : up.find((x) => x.isConnected) ?? null));

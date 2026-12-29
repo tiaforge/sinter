@@ -211,7 +211,8 @@ token in localStorage is readable by any script on the page: where the API is yo
 `signIn`, with the return URL, in the current history entry. A value is a condition over `$url` only. The early
 script does it before anything paints (nothing is requested, the page module does not mount); the page module does
 it at mount without one (`firstPaint: false`, a swap to the page), after a 401 that took the token, and when a
-`$url` change makes the condition true. `signOut()` leaves the visitor to the handler, which navigates on. A
+`$url` change makes the condition true. An action's 401 that the page shows (its form reads `$error`, or it has a
+`data-sn-catch`) leaves the visitor on the page, with what they typed. `signOut()` leaves the visitor to the handler, which navigates on. A
 prerendered page waits until it is shown; another page does not request a guarded page's data ahead while signed out.
 A guarded page always ships its early script and page module.
 

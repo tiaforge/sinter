@@ -69,6 +69,54 @@ describe('the page module', () => {
   });
 });
 
+describe("an action's 401", () => {
+  const form = (attrs: string, inner = '', guard = '') => `<html data-sn-path="/settings /" data-sn-signed-in${guard && `="${guard}"`}><head></head><body data-sn-state="{ n: '', failed: 0 }">
+    <form data-sn-put="/user" data-sn-body="{ n }" ${attrs}><input name="n" data-sn-model="n">${inner}<button>save</button></form>
+    <i data-sn-text="failed"></i>
+    <button id="feed" type="button" data-sn-on-click="$url.feed = 'following'">feed</button>
+  </body></html>`;
+  const ERROR = '<b data-sn-text="$error?.status"></b>';
+  const save = async (html: string, url = 'http://localhost/settings') => {
+    const storage = withToken('stale');
+    const r = await render(html, { requests: mockRequests({ 'PUT /api/user': { status: 401, body: {} } }), apis: { main: { ...api().main, operations: { 'PUT /user': {} } } }, storage, url });
+    const input = r.root.querySelector('input')!;
+    input.value = 'typed';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    r.root.querySelector('form')!.requestSubmit();
+    await r.settle();
+    expect(storage.getItem('jwt')).toBe(null);
+    return { r, storage, input };
+  };
+
+  test('shown by the form: the visitor stays, with what they typed, also when it is sent again', async () => {
+    const { r, input } = await save(form('', ERROR));
+    for (let i = 0; i < 2; i++) {
+      expect([r.navigations, r.root.querySelector('b')?.textContent, input.value]).toEqual([[], '401', 'typed']);
+      r.root.querySelector('form')!.requestSubmit();
+      await r.settle();
+    }
+  });
+
+  test('handled by `data-sn-catch`: stays', async () => {
+    const { r } = await save(form('data-sn-catch="failed = $error.status"'));
+    expect([r.navigations, r.root.querySelector('i')!.textContent]).toEqual([[], '401']);
+  });
+
+  test('shown by nothing: to sign in', async () => {
+    const { r } = await save(form(''));
+    expect(r.navigations.length).toBeGreaterThan(0);
+    for (const n of r.navigations) expect(n).toContain('/login?next=%2Fsettings');
+  });
+
+  test('shown where the condition does not hold: a change that makes it hold still sends the visitor on', async () => {
+    const { r } = await save(form('', ERROR, "$url.feed == 'following'"), 'http://localhost/');
+    expect(r.navigations).toEqual([]);
+    (r.root.querySelector('#feed') as HTMLButtonElement).click();
+    await r.settle();
+    expect(r.navigations).toEqual(['replace /login?next=%2F%3Ffeed%3Dfollowing']);
+  });
+});
+
 describe('the early script', () => {
   test('signed out: to sign in before anything renders or is requested', async () => {
     const requests = mockRequests({});
