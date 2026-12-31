@@ -194,15 +194,20 @@ export function checkRendered(cx: Compiler, early: EarlyParts | null | undefined
 }
 
 /**
- * Templates written alike in several shared definitions (a markdown library's loop over a node's children, in each
+ * Templates written alike in several places of a page, or in several shared definitions (a markdown library's loop over a node's children, in each
  * component that has children) are kept once. Inside a definition every name a row adds is the template's own
  * (`n$17`, `$i17`: rows chain to the caller's scope), so the same markup compiles to other names in each; two
  * subtrees (a template and the templates under it, up to the next definition) are the same when they are equal
  * with the names they bind numbered by position, and the props of the definition around each (`$p16`) read as
  * that definition's: the runtime gives every definition's row its props under one more name, `$pp`, which the kept
- * subtree's functions read instead. A subtree is a candidate only when nothing else in it names its definition or
- * a template: no state, no handler or action, no model, no fills of its own (their case templates' ids), no
- * dependency path through the props. The others point at the one kept, and theirs are left empty.
+ * subtree's functions read instead. The page's own templates are shared the same way: a component used several times is
+ * expanded at each use, and its loops and branches compile to the same code wherever they read rows, state and handlers
+ * of their own. A name bound outside the subtree must be the same in both (rows chain, so each finds its own anchor's);
+ * a prop inlined as another expression makes another form, and only the templates under it that do not read it are
+ * shared. A state's id is numbered like a row's names, as in a loop, whose rows all have one. A subtree is not a
+ * candidate when something else names it: an action, a stored value, a dialog's binding, fills of its own (their case
+ * templates' ids), a dependency path through a definition's props. The others point at the one kept, and theirs are left
+ * empty.
  */
 export function shareTemplates(cx: Compiler) {
   const u = cx.placedUnit;
@@ -220,7 +225,7 @@ export function shareTemplates(cx: Compiler) {
     if (!T[i]!.item?.startsWith('$p')) { cx.unitStale = 'templates of its own inside its unit\'s rows'; return; }
     adds = true;
   }
-  if (adds) shareRun(cx, { kept: u.share!.kept, owner: u.share!.owner, min: K });
+  if (adds || T.length > K) shareRun(cx, { kept: u.share!.kept, owner: u.share!.owner, min: K });
 }
 
 /**
@@ -245,6 +250,14 @@ export function shareRun(cx: Compiler, base?: { kept: ReadonlyMap<string, number
     }
   }
   for (const [id, o] of [...owner]) if (o === -1) { const todo = [id]; while (todo.length) { const x = todo.pop()!; if (owner.get(x) === -1 && x !== id) continue; owner.set(x, -1); for (const k of kids(T[x]!)) if (!isDef(T[k])) todo.push(k); } }
+  // the page's own: what its roots reach before a definition (a component used twice is expanded twice)
+  const pages = new Set<number>();
+  for (const todo = cx.roots.flatMap((n) => n.b.flatMap(templatesOf)); todo.length;) {
+    const id = todo.pop()!, t = T[id];
+    if (!t || isDef(t) || pages.has(id) || owner.has(id) || (base && id < base.min)) continue;
+    pages.add(id);
+    todo.push(...kids(t));
+  }
   // a subtree's templates, in order (none past a definition)
   const subtree = (root: number) => {
     const out: number[] = [], seen = new Set<number>();
@@ -253,8 +266,8 @@ export function shareRun(cx: Compiler, base?: { kept: ReadonlyMap<string, number
     return out;
   };
   const esc = (n: string) => n.replace(/\$/g, '\\$');
-  const names = (ns: Map<string, string>) => new RegExp(`(?<![\\w$])(${[...ns.keys()].map(esc).join('|')})(?![\\w$])`, 'g');
-  const KINDS = new Set(['text', 'attr', 'class', 'style', 'show', 'prop', 'for', 'if', 'ch']);
+  const names = (ns: Map<string, string>) => (!ns.size ? /(?!)/g : new RegExp(`(?<![\\w$])(${[...ns.keys()].map(esc).join('|')})(?![\\w$])`, 'g'));
+  const KINDS = new Set(['text', 'attr', 'class', 'style', 'show', 'prop', 'for', 'if', 'ch', 'on', 'model']);
   // a head template's markup, serialized once: every subtree around it has it in its form
   const htmls = new Map<number, string | null>();
   const htmlOf = (id: number) => {
@@ -265,11 +278,12 @@ export function shareRun(cx: Compiler, base?: { kept: ReadonlyMap<string, number
   // the subtree's form with its names numbered, or null when it is not a candidate
   const formOf = (root: number): string | null => {
     const d = owner.get(root);
-    if (d === undefined || d < 0) return null;
+    if (d === undefined ? !pages.has(root) : d < 0) return null;
+    const def = d === undefined ? null : T[d]!.item!;
     const ids = subtree(root), pos = new Map(ids.map((id, i) => [id, i]));
-    const ns = new Map<string, string>([[T[d]!.item!, '@D']]);
-    ids.forEach((id, i) => { const t = T[id]!; if (t.item) ns.set(t.item, `@${i}i`); if (t.index) ns.set(t.index, `@${i}x`); if (t.ii) ns.set(t.ii, `@${i}n`); });
-    const re = names(ns), own = new RegExp(`(?<![\\w$])${esc(T[d]!.item!)}(?![\\w$])`);
+    const ns = new Map<string, string>(def === null ? [] : [[def, '@D']]);
+    ids.forEach((id, i) => { const t = T[id]!; t.nodes.forEach((n, j) => { if (n.sid != null) ns.set(`$s${n.sid}`, `@${i}s${j}`); }); if (t.item) ns.set(t.item, `@${i}i`); if (t.index) ns.set(t.index, `@${i}x`); if (t.ii) ns.set(t.ii, `@${i}n`); });
+    const re = names(ns), own = def === null ? /(?!)/ : new RegExp(`(?<![\\w$])${esc(def)}(?![\\w$])`);
     // (code by its syntax, `renameCode`: a string that spells a name is not one)
     const code = (i: number | null | undefined) => (i == null ? null : renameCode(cx.fns[i]!, ns));
     let bad = false;
@@ -279,16 +293,17 @@ export function shareRun(cx: Compiler, base?: { kept: ReadonlyMap<string, number
       const t = T[id]!;
       const { id: _i, nodes, item: _a, index: _b, ii: _c, key, find: _f, make: _m, ...rest } = t;
       return {
-        ...rest, key: code(key), html: htmlOf(id),
+        ...rest, key: code(key), html: htmlOf(id), dialog: cx.dlTemplates.has(id),
         nodes: nodes.map((n) => {
-          if (n.state !== undefined || n.sid !== undefined || n.persist !== undefined || n.dl) bad = true;
+          if (n.persist !== undefined || n.dl) bad = true;
           return {
-            ...n, b: n.b.map((b) => {
-              if (!KINDS.has(b.k) || b.at) bad = true;
+            ...n, state: code(n.state), sid: n.sid != null, late: cx.lateNodes.has(n), b: n.b.map((b) => {
+              // (an action, or a model kept in storage, is the element's own)
+              if (!KINDS.has(b.k) || b.at || (b.k === 'on' && b.x != null) || b.p !== undefined) bad = true;
               if (b.f !== undefined && /"\$f": \{/.test(cx.fns[b.f]!)) bad = true;
               const { at: _t, ...o } = b;
               return {
-                ...o, f: code(b.f), d: b.d?.map(path), w: b.w?.map(path),
+                ...o, f: code(b.f), a: code(b.a), d: b.d?.map(path), w: b.w?.map(path),
                 ...(b.s ? { s: { ...b.s, r: code(b.s.r), o: code(b.s.o), d: b.s.d.map(path) } } : {}),
                 ...(b.k === 'for' || b.k === 'if' ? { x: ref(b.x!), ...(b.z != null ? { z: ref(b.z) } : {}) } : {}),
                 ...(b.k === 'ch' ? { c: b.c!.map(ref) } : {}),
@@ -302,18 +317,20 @@ export function shareRun(cx: Compiler, base?: { kept: ReadonlyMap<string, number
   };
   // from each definition, outer subtrees first: the first of a form is kept, a later one points at it
   const kept = new Map<string, number>(base?.kept ?? []), to = new Map<number, number>(), visited = new Set<number>(), sharedBy = new Set<number>();
+  const go = (id: number) => {
+    if (visited.has(id) || isDef(T[id]) || (base && id < base.min)) return;
+    visited.add(id);
+    const f = formOf(id), k = f === null ? undefined : kept.get(f);
+    if (k !== undefined && k !== id) { to.set(id, k); sharedBy.add(k); for (const x of subtree(id)) visited.add(x); return; }
+    if (f !== null) kept.set(f, id);
+    for (const x of kids(T[id]!)) go(x);
+  };
   for (const d of T) {
     if (!isDef(d)) continue;
-    const go = (id: number) => {
-      if (visited.has(id) || isDef(T[id]) || (base && id < base.min)) return;
-      visited.add(id);
-      const f = formOf(id), k = f === null ? undefined : kept.get(f);
-      if (k !== undefined && k !== id) { to.set(id, k); sharedBy.add(k); return; }
-      if (f !== null) kept.set(f, id);
-      for (const x of kids(T[id]!)) go(x);
-    };
     for (const x of kids(d)) go(x);
   }
+  // (then the page's, in their order: a definition's subtree is kept over one of the page's)
+  for (const x of [...pages].sort((a, b) => a - b)) go(x);
   if (!to.size) return { kept, owner };
   const point = (n: NodeDef) => {
     for (const b of n.b) {
@@ -332,7 +349,7 @@ export function shareRun(cx: Compiler, base?: { kept: ReadonlyMap<string, number
     for (const id of subtree(from)) {
       const t = T[id]!;
       drop(t.key);
-      for (const n of t.nodes) for (const b of n.b) { drop(b.f); drop(b.a); if (b.s) { drop(b.s.r); drop(b.s.o); } }
+      for (const n of t.nodes) { drop(n.state); for (const b of n.b) { drop(b.f); drop(b.a); if (b.s) { drop(b.s.r); drop(b.s.o); } } }
       T[id] = { id, nodes: [] };
       cx.headTemplates.delete(id);
     }
@@ -351,6 +368,7 @@ export function shareRun(cx: Compiler, base?: { kept: ReadonlyMap<string, number
     return j;
   };
   for (const k of sharedBy) {
+    if (!owner.has(k)) continue;
     const own = new Map([[T[owner.get(k)!]!.item!, '$pp']]);
     const swap = (i: number | undefined) => {
       if (i === undefined) return i;
@@ -363,7 +381,7 @@ export function shareRun(cx: Compiler, base?: { kept: ReadonlyMap<string, number
     for (const id of subtree(k)) {
       const t = T[id]!;
       if (t.key != null) t.key = swap(t.key) ?? null;
-      for (const n of t.nodes) for (const b of n.b) { if (b.f !== undefined) b.f = swap(b.f); if (b.s) { b.s.r = swap(b.s.r)!; b.s.o = swap(b.s.o)!; } }
+      for (const n of t.nodes) { if (n.state !== undefined) n.state = swap(n.state); for (const b of n.b) { if (b.f !== undefined) b.f = swap(b.f); if (b.a !== undefined) b.a = swap(b.a); if (b.s) { b.s.r = swap(b.s.r)!; b.s.o = swap(b.s.o)!; } } }
     }
   }
   return { kept, owner };
