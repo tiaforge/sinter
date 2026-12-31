@@ -142,17 +142,19 @@ To format by the visitor's browser locale in an app with `<html lang>`, give it 
 | `date(v, style, timeStyle)` | `date(c.born, 'long')` | `March 4, 1990` |
 | | `date(c.at, 'medium', 'short')` | `Mar 4, 1990, 9:30 AM` |
 | | `date(c.at, null, 'short')` | `9:30 AM` |
+| `date(v, opts)` | `date(c.born, { month: 'short', year: 'numeric' })` | `Mar 1990` |
 | `relative(v)` | `relative(c.at)` | `3 days ago` |
 | `number(v, opts)` | `number(c.total, { style: 'currency', currency: 'EUR' })` | `€12.50` |
 | `bytes(v)` | `bytes(f.size)` | `1.5 MB` |
 
-`style` and `timeStyle` are `'full'`, `'long'`, `'medium'` or `'short'`; the date defaults to `'medium'` and the time to none, and `null` leaves the date out (`time()` and `datetime()` were these two until 2026-11-20). `opts` are `Intl.NumberFormat` options. Missing or invalid values give an empty string, not `Invalid Date`.
+`style` and `timeStyle` are `'full'`, `'long'`, `'medium'` or `'short'`; the date defaults to `'medium'` and the time to none, and `null` leaves the date out (`time()` and `datetime()` were these two until 2026-11-20). `opts` are the options of `Intl.DateTimeFormat` for `date()` and of `Intl.NumberFormat` for `number()`. Missing or invalid values give an empty string, not `Invalid Date`.
 
 A calendar date, a string `YYYY-MM-DD` (`'2026-11-11'`), is the same day for every visitor: `date()` formats it in UTC,
 where it was parsed, so it never shows the day before west of Greenwich. A moment (a timestamp, a `Date`,
-`'2026-11-11T09:00:00Z'`) is shown in the visitor's time zone. In a page built in one language
+`'2026-11-11T09:00:00Z'`) is shown in the visitor's time zone, or in the `timeZone` of `opts`. In a page built in one language
 ([`localePrefix`](static-pages.md#languages), or a literal `<html lang>` in an app that sets no locale), `number()`, `bytes()`
-and `date()` of a calendar date over constants are written into the HTML at build time; moments, times and
+and `date()` of a calendar date over constants are written into the HTML at build time, and so is a moment with a `timeZone` in `opts` (a number, or a string with an
+offset); other moments, times and
 `relative()` are formatted in the browser.
 
 #### Date styles from the build
@@ -170,7 +172,7 @@ page whose only formatting is date styles builds none, before the first paint or
   `Intl` showed before, in the language data of the Node that built it and the same in every browser, as text
   formatted at build time already was. A browser without data for the page's language (Chromium has none for Icelandic,
   Welsh or Georgian, and formats their dates in English) now shows the language's own dates.
-- **What is still `Intl`'s, in the browser:** a date with a time or a time alone, `relative()`, `number()` and `bytes()`;
+- **What is still `Intl`'s, in the browser:** a date with a time or a time alone, `date(v, opts)`, `relative()`, `number()` and `bytes()`;
   a style that is not written as a literal (`date(v, style)`), unless another call on the page names it; a language
   whose dates are more than a pattern per month, which gets no table (another calendar or other digits: `th`, `fa`,
   `ar-SA`, `bn`); a year before 1600 or after 9999; and a page whose locale is not known at build time (the app's own

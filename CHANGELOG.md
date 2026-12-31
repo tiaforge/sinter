@@ -15,8 +15,16 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Added
+
+- `date()` takes the options of `Intl.DateTimeFormat` in place of a style: `date(c.born, { month: 'short', year: 'numeric' })`. A
+  moment with a `timeZone` in them is formatted at build time where the build knows it
+  ([formatters](docs/expressions.md#built-in-formatters)).
+
 ### Fixed
 
+- `date()` of a constant calendar date with a time style (`date('2026-11-11', 'medium', 'short')`) shows the time. A page built
+  in one language left it out.
 - On a page with `data-sn-signed-in`, a 401 that the page shows (a form that reads `$error`, or an action with a
   `data-sn-catch`) leaves the visitor there, with what they typed. The error flashed, and the page went to `signIn`
   ([pages that need a session](docs/apis.md#pages-that-need-a-session)).

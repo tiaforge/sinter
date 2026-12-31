@@ -27,6 +27,15 @@ const PAGE = `<!doctype html>
   <p id="c" data-sn-state="{ day: '2026-11-11' }" data-sn-text="date(day, 'long')"></p>
   <p id="d" data-sn-text="date(a.at, 'long')"></p>
   <p id="n" data-sn-text="number(a.n)"></p>
+  <p id="o" data-sn-text="date(a.at, { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'UTC' })"></p>
+  <div data-sn-state="{ first: '2026-11-11', ms: 1767225600000, at: '2026-01-01T00:30:00+02:00', local: '2026-01-01T00:30' }">
+    <p id="o1" data-sn-text="date(first, { month: 'short', year: '2-digit' })"></p>
+    <p id="o2" data-sn-text="date(ms, { dateStyle: 'full', timeZone: 'UTC' })"></p>
+    <p id="o3" data-sn-text="date(at, { dateStyle: 'short', timeZone: 'UTC' })"></p>
+    <p id="v1" data-sn-text="date(ms, { month: 'long' })"></p>
+    <p id="v2" data-sn-text="date(local, { month: 'long', timeZone: 'UTC' })"></p>
+    <p id="v3" data-sn-text="date(first, 'medium', 'short')"></p>
+  </div>
   <p id="l" data-sn-text="$locale ?? '-'"></p>
 </body>
 </html>
@@ -60,6 +69,13 @@ test('the HTML: a calendar date over constants in German', () => {
   expect(readFileSync(join(configured, 'index.html'), 'utf8')).not.toContain('11. November 2026');
 });
 
+test('the HTML: dates in Intl\'s options, where they are the same for every visitor', () => {
+  const html = readFileSync(join(plain, 'index.html'), 'utf8'), text = (id: string) => new RegExp(`<p id="${id}"[^>]*>([^<]*)<`).exec(html)![1];
+  expect(['o1', 'o2', 'o3'].map(text)).toEqual(['Nov. 26', 'Donnerstag, 1. Januar 2026', '31.12.25']);
+  // the visitor's time zone's, or a time: the browser's
+  expect(['v1', 'v2', 'v3'].map(text)).toEqual(['', '', '']);
+});
+
 /** the texts of the page at `out`; `early`: with only the head scripts (the page module is not served) */
 async function texts(out: string, early: boolean) {
   const site = serve(out);
@@ -76,14 +92,14 @@ async function texts(out: string, early: boolean) {
     await tab.goto(`http://127.0.0.1:${port}/`);
     await tab.waitForFunction(() => document.getElementById('n')!.textContent !== '');
     if (!early) await tab.waitForFunction(() => document.getElementById('l')!.textContent !== '');
-    const got = await tab.evaluate(() => Object.fromEntries(['c', 'd', 'n', 'l'].map((id) => [id, document.getElementById(id)!.textContent])));
+    const got = await tab.evaluate(() => Object.fromEntries(['c', 'd', 'n', 'l', 'o'].map((id) => [id, document.getElementById(id)!.textContent])));
     return { got, heads: scripts.filter((s) => /-head-/.test(s)).length };
   } finally { await browser.close(); site.close(); }
 }
 const long = (l: string) => new Intl.DateTimeFormat(l, { dateStyle: 'long' }).format(new Date('2026-01-26T10:00:00Z'));
 
 test.skipIf(!chromium)('the head scripts\' first paint and the page module write German; $locale is "de"', async () => {
-  const want = { c: '11. November 2026', d: long('de'), n: '1.234,5', l: 'de' };
+  const want = { c: '11. November 2026', d: long('de'), n: '1.234,5', l: 'de', o: 'Mo., 26. Januar' };
   const first = await texts(plain, true);
   expect(first.heads).toBeGreaterThan(0);
   expect(first.got).toEqual(want);
@@ -92,5 +108,5 @@ test.skipIf(!chromium)('the head scripts\' first paint and the page module write
 
 test.skipIf(!chromium)('configure({ locale }) in the config module: its locale, not the attribute', async () => {
   const live = await texts(configured, false);
-  expect(live.got).toEqual({ c: '11 novembre 2026', d: long('fr'), n: '1 234,5', l: 'fr' });
+  expect(live.got).toEqual({ c: '11 novembre 2026', d: long('fr'), n: '1 234,5', l: 'fr', o: 'lun. 26 janvier' });
 }, 60_000);

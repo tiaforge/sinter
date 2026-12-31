@@ -45,11 +45,16 @@ export const isCalendarDate = (v: unknown): v is string => typeof v == 'string' 
 
 /**
  * A date, a time, or both: `date(v)`, `date(v, 'long')`, `date(v, 'medium', 'short')` (with the time),
- * `date(v, null, 'short')` (the time only). A calendar date (`2026-03-04`) is that day wherever it is shown.
+ * `date(v, null, 'short')` (the time only), or `date(v, { month: 'short', year: 'numeric' })` with `Intl`'s own options.
+ * A calendar date (`2026-03-04`) is that day wherever it is shown.
  */
-export function date(v: unknown, style: Style | null = 'medium', timeStyle?: Style): string {
+export function date(v: unknown, style?: Style | null, timeStyle?: Style): string;
+export function date(v: unknown, options: Intl.DateTimeFormatOptions): string;
+export function date(v: unknown, style: Style | null | Intl.DateTimeFormatOptions = 'medium', timeStyle?: Style): string {
   const d = toDate(v);
   if (!d) return '';
+  // (a calendar date in the options' `timeZone` could be the day before: it is read in UTC there too)
+  if (style && typeof style == 'object') return fmt(Intl.DateTimeFormat, 'd', isCalendarDate(v) ? { ...style, timeZone: 'UTC' } : style).format(d);
   const o: Intl.DateTimeFormatOptions = { ...(style ? { dateStyle: style } : {}), ...(timeStyle ? { timeStyle } : {}) };
   if (!style && !timeStyle) o.dateStyle = 'medium';
   return fmt(Intl.DateTimeFormat, 'd', { ...o, timeZone: !timeStyle && isCalendarDate(v) ? 'UTC' : undefined }).format(d);
@@ -72,10 +77,10 @@ export function tableDate(t: string[], d: Date, utc: boolean): string | null {
  * The early file's `date` on a page in one language (`lang`): a date in a style the build wrote a table for (`t`) is
  * read off the table, without `Intl`, whose first formatter costs a document about 10 ms before the first paint
  * (docs/first-paint.md#the-early-script). Anything else is `date`'s: a time, a style without a table, a locale the
- * app's early module set that is not the page's, a year the tables do not serve.
+ * app's early module set that is not the page's, `Intl`'s own options, a year the tables do not serve.
  */
-export const $dates = (lang: string, t: Partial<Record<Style, string[]>>): typeof date => (v, style = 'medium', timeStyle) => {
-  const p = timeStyle || locale() !== lang ? undefined : t[style ?? 'medium'], d = p && toDate(v);
+export const $dates = (lang: string, t: Partial<Record<Style, string[]>>): typeof date => (v: unknown, style: any = 'medium', timeStyle?: Style) => {
+  const p = timeStyle || locale() !== lang ? undefined : t[(style ?? 'medium') as Style], d = p && toDate(v);
   return (d && tableDate(p!, d, isCalendarDate(v))) ?? date(v, style, timeStyle);
 };
 

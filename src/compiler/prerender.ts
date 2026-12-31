@@ -125,7 +125,7 @@ export function prerender(cx: Compiler, decideOnly = false) {
   for (const h of cx.opts.helpers.names) params.set(h, folding.fn(h));
   // a page in one language (`localePrefix`, `languages()`, or a literal `<html lang>`): what depends only on the
   // language is written as the browser would. A calendar date (`2026-11-11`) is the same day everywhere; a moment
-  // (`…T09:00Z`) is the visitor's time zone's
+  // (`…T09:00Z`) is the visitor's time zone's, unless the options name one
   const lang = pageLocale(cx);
   if (lang) {
     // the browser's own formatters, with the page's language as the locale for the call
@@ -137,7 +137,11 @@ export function prerender(cx: Compiler, decideOnly = false) {
     };
     params.set('number', (v: unknown, o?: Intl.NumberFormatOptions) => inLang(() => number(v, o)));
     params.set('bytes', (v: unknown) => inLang(() => bytes(v)));
-    params.set('date', (v: unknown, style?: 'full' | 'long' | 'medium' | 'short') => { if (!isCalendarDate(v)) throw NOT; return inLang(() => date(v, style)); });
+    params.set('date', (v: unknown, style?: any, timeStyle?: any) => {
+      const zoned = style?.timeZone && !timeStyle && (typeof v === 'number' || (typeof v === 'string' && /T.*(Z|[+-]\d\d:?\d\d)$/i.test(v)));
+      if (!zoned && (timeStyle || !isCalendarDate(v))) throw NOT;
+      return inLang(() => date(v, style));
+    });
   }
   for (const [ns, { members, module }] of Object.entries(cx.opts.helpers.namespaces)) for (const m of members) params.set(nsLocal(ns, m), isContentNsModule(module) ? stub : folding.fn(`${ns}$${m}`));
   // content namespaces (the built-in messages too): an entry in the page's language, formatted as the browser would
