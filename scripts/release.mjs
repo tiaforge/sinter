@@ -10,6 +10,8 @@
 //   and @tiaforge-ui/temper-inspect on npm (looked up with `npm view`).
 // - examples/dashboard, which StackBlitz installs from npm (the other examples use `file:../..`):
 //   the same versions as the starter, so the link in the README runs the sinter just released.
+//   Its typescript is an exact version: StackBlitz runs its own WebAssembly build of TypeScript 7, and
+//   `npm install` fails there on a version it has no build of (7.1.2 had none), so try a newer one there first.
 // - sinter-axum and sinter-axum-macros (packages/sinter-axum, the middleware crates).
 // - Sinter.AspNetCore (packages/sinter-aspnetcore, the ASP.NET Core middleware, on NuGet).
 // - @tiaforge-ui/sinter-markdown (packages/sinter-markdown, the markdown component library): its
