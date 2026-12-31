@@ -31,6 +31,9 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Performance
 
+- A component used several times on a page adds its loops and branches to the page's scripts and HTML once, where the uses differ
+  only in their data. A page with eight charts of a chart library ships 10 KB less JavaScript (44.5 to 34.6 KB gzip)
+  ([components](docs/components.md)).
 - A page after the first, whose shared scripts are in the browser's cache, shows its data 25 to 80 ms sooner on a slow phone. It no
   longer runs the [draw](docs/first-paint.md#the-draw) there, which the page script is as fast as, and a small page script is requested
   at the usual priority. The first visit keeps what the draw gains.

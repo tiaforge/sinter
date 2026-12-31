@@ -34,6 +34,8 @@ const COMPONENTS: Record<string, string> = {
   'c-choice': `<template data-sn-props="{ x: any }"><sn-component use="${CHOICE}[x.k]" data-sn-with="{ x }"></sn-component></template>`,
   // a link root, whose `href` its tag gives (`data-sn-href`)
   'c-link': `<template data-sn-props="{ x: any }"><a data-sn-text="x.t"></a></template>`,
+  // state, handlers and a model of its own in a template: written alike wherever it is used, a build keeps it once
+  'c-tick': `<template data-sn-props="{ x: any }"><div><template data-sn-for="z in [x]"><p data-sn-state="{ n: 0, open: z.on, v: '' }"><button class="k" data-sn-on-click="n += 1; open = !open; v += z.t" data-sn-text="z.t + n"></button><input data-sn-model="v"><template data-sn-if="open"><q data-sn-text="z.t + n + v"></q></template></p></template></div></template>`,
   // a component whose props have the inner component's names, with other values
   'c-out': `<template data-sn-props="{ n: any; x?: any }"><span><c-chain data-sn-with="{ x: n }"></c-chain></span></template>`,
 };
@@ -56,8 +58,8 @@ function markup(r: () => number, v: string, depth: number): string {
   let out = '';
   for (let i = 0; i < n; i++) {
     const kinds = depth > 0
-      ? ['text', 'el-text', 'el', 'math', 'plain', 'chain', 'tag', 'choice', 'out', 'list', 'href', 'link', 'slot', 'slot-tag', 'wrap', 'if', 'for', 'use', 'wrap-for-fill', 'wrap-if-fill', 'bare', 'bare-empty', 'forelse', 'wrap-forelse', 'empty', 'gate', 'gate-not', 'gate-else', 'gate-item']
-      : ['text', 'el-text', 'el', 'math', 'plain', 'chain', 'tag', 'choice', 'out', 'list', 'href', 'link', 'bare-empty', 'empty', 'gate-leaf'];
+      ? ['text', 'el-text', 'el', 'math', 'plain', 'chain', 'tag', 'choice', 'out', 'list', 'href', 'link', 'tick', 'slot', 'slot-tag', 'wrap', 'if', 'for', 'use', 'wrap-for-fill', 'wrap-if-fill', 'bare', 'bare-empty', 'forelse', 'wrap-forelse', 'empty', 'gate', 'gate-not', 'gate-else', 'gate-item']
+      : ['text', 'el-text', 'el', 'math', 'plain', 'chain', 'tag', 'choice', 'out', 'list', 'href', 'link', 'tick', 'bare-empty', 'empty', 'gate-leaf'];
     switch (pick(kinds)) {
       case 'text': out += `<template data-sn-text="${v}.t"></template>`; break;
       case 'el-text': out += `<span><template data-sn-text="${v}.t"></template></span>`; break;
@@ -67,6 +69,7 @@ function markup(r: () => number, v: string, depth: number): string {
       // a link's URL template: a path value, a query value left out when null, a list as a repeated key
       case 'href': out += `<a data-sn-href="/x/{${v}.t}?on={${v}.on ? 'y' : null}&amp;k={${v}.c.map((c) => c.k)}#{${v}.k}" data-sn-text="${v}.k"></a>`; break;
       case 'link': out += `<c-link data-sn-with="{ x: ${v} }" data-sn-href="/l/{${v}.k}/{${v}.t}"></c-link>`; break;
+      case 'tick': out += `<c-tick data-sn-with="{ x: ${v} }"></c-tick>`; break;
       case 'plain': out += `<c-plain data-sn-with="{ x: ${v} }"></c-plain>`; break;
       case 'chain': out += `<c-chain data-sn-with="{ x: ${v} }"></c-chain>`; break;
       case 'tag': out += `<c-tag data-sn-with="{ x: ${v} }"></c-tag>`; break;
@@ -120,11 +123,11 @@ function shape(n: Node): string {
 }
 
 const lit = (x: unknown) => JSON.stringify(x).replace(/"/g, "'");
-const SEEDS = Number(process.env.SN_FUZZ_SEEDS ?? 300), DEPTH = Number(process.env.SN_FUZZ_DEPTH ?? 2);
+const FIRST = Number(process.env.SN_FUZZ_FIRST ?? 1), SEEDS = Number(process.env.SN_FUZZ_SEEDS ?? 300), DEPTH = Number(process.env.SN_FUZZ_DEPTH ?? 2);
 
 test('random nested components: a state change renders what a fresh render, the constant build and the early takeover render', async () => {
   const failures: string[] = [];
-  for (let seed = 1; seed <= SEEDS; seed++) {
+  for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
     // each seed on the smallest core for its page (test/core-flags.ts)
     resetCore();
     const r = rng(seed);
@@ -164,6 +167,18 @@ test('random nested components: a state change renders what a fresh render, the 
       (build.root.querySelector('#w') as HTMLButtonElement).click();
       await build.settle();
       const inBuild = seen(build.root);
+      // every other `c-tick` pressed: each its own state, in a build as in dev, where nothing is shared
+      const pressed = async (x: typeof build) => {
+        [...x.root.querySelectorAll<HTMLButtonElement>('.k')].forEach((k, i) => { if (i % 2 === 0) k.click(); });
+        await x.settle();
+        return seen(x.root) + [...x.root.querySelectorAll('input')].map((i) => i.value).join('|');
+      };
+      const buildPressed = await pressed(build);
+      const dev = await render(page(a, true, ga), { components: COMPONENTS });
+      (dev.root.querySelector('#w') as HTMLButtonElement).click();
+      await dev.settle();
+      const devPressed = await pressed(dev);
+      if (devPressed !== buildPressed) failures.push(`seed ${seed} pressed: ${tpl}\n  data ${lit(b)}\n  build ${buildPressed}\n  dev   ${devPressed}`);
       // the server's result in the page: painted early, and taken over; an empty placeholder: once the module has loaded
       let cPainted = '';
       const comp = await render(computed(b), { components: COMPONENTS, dev: false, lazyHelpers: LAZY, compute: { helpers: ['crunch.unpack'], run: { 'crunch.unpack': unpack } }, firstPaint: { afterEarly: () => { cPainted = seen(document.body); } } });

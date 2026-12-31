@@ -32,6 +32,10 @@ it renders in the first frame like the rest of the page (build-time constants, t
 embedded data), and the page module adopts it. Nothing hydrates it, and a component costs nothing at
 runtime.
 
+In a build, loops and branches that several uses have alike are kept once, so using a component again adds little to the
+page. A prop that is another expression in each use (`label: 'Visits'`) keeps apart only what reads it in place; one read
+from a row's item is the same code in each.
+
 ## The file
 
 - The name contains a `-` (`article-preview.html` is `<article-preview>`).
