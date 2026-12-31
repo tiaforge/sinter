@@ -68,6 +68,17 @@ test('a calendar date is the same day for every visitor: formatted in UTC, where
   }
 });
 
+test('date() with Intl\'s options: a calendar date in UTC whatever they say, a moment in their time zone', () => {
+  configure({ locale: { get: () => 'en-IE', set: () => {} } });
+  try {
+    expect(date('2026-11-11', { month: 'short', year: 'numeric' })).toBe('Nov 2026');
+    expect(date('2026-11-01', { day: 'numeric', month: 'long', timeZone: 'America/Los_Angeles' })).toBe('1 November');
+    expect(date('2026-11-01T00:00:00Z', { day: 'numeric', month: 'long', timeZone: 'America/Los_Angeles' })).toBe('31 October');
+    expect(date(Date.UTC(2026, 0, 1), { dateStyle: 'long', timeZone: 'UTC' })).toBe('1 January 2026');
+    expect([date(null, { month: 'long' }), date('nonsense', { month: 'long' })]).toEqual(['', '']);
+  } finally { configure({ locale: null }); }
+});
+
 test('readUrl: an array parameter is every value of its name ([] when none); others the last; the early requests read it the same way', () => {
   const href = 'http://x/?tag=a&q=1&tag=b&q=2&constructor=x';
   expect(lists(href, ['tag', 'f'], readUrl(href))).toEqual({ tag: ['a', 'b'], f: [], q: '2' });

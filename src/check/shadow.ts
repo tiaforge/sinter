@@ -570,6 +570,7 @@ export interface Store<R, D extends string = never> {
 }
 type Style = 'short' | 'medium' | 'long' | 'full';
 export function date(v: unknown, style?: Style | null, timeStyle?: Style): string;
+export function date(v: unknown, options: Intl.DateTimeFormatOptions): string;
 export function relative(v: unknown, now?: unknown): string;
 export function number(v: unknown, opts?: Intl.NumberFormatOptions): string;
 export function bytes(v: unknown): string;

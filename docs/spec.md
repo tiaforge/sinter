@@ -308,6 +308,7 @@ Helpers are plain functions called like any JS function: `date(c.birthday, 'shor
 | Helper | Purpose |
 | --- | --- |
 | `date(v, style, timeStyle)` | `Intl.DateTimeFormat` with the current locale (`dateStyle`, `timeStyle`; `style` `null` leaves the date out; one function since 2026-11-20, was `date`, `time`, `datetime`); `date` of a calendar date (`YYYY-MM-DD`) with `timeZone: 'UTC'` (added 2026-11-11) |
+| `date(v, opts)` | the same with `Intl.DateTimeFormat`'s own options (added 2026-12-31); a calendar date is still formatted in UTC |
 | `relative(v)` | `Intl.RelativeTimeFormat`, e.g. "3 days ago" |
 | `number(v, opts)`, `bytes(v)` | `Intl.NumberFormat`, file sizes |
 
