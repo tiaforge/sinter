@@ -1207,11 +1207,20 @@ export function mount(root: Document | Element, o: MountOptions): App {
     return false;
   }
 
-  /** Writes the bindings that wait in a dialog that is open (it opened, or an expected close did not happen). */
+  /**
+   * Writes the bindings that wait in a dialog that is open (it opened, or an expected close did not happen). It is a render:
+   * the components in it connect and hear of their new props now, not at the next change of some state.
+   */
   function reveal(d: Element) {
+    const waited = deferred.size;
     for (const rb of [...deferred]) if (deferred.has(rb) && d.contains(rb.el)) { cur = []; walk([rb], 2); }
     // a select's options inside the dialog render after its model: set its value again
     syncSelects();
+    // (opened while a render runs: its own end does the rest)
+    if (!waited || flushing) return;
+    flushing = true;
+    try { for (const h of app.afterFlush) h([]); } finally { flushing = false; }
+    if (dirty.length && !scheduled) { scheduled = true; env.queueMicrotask(app.flush); }
   }
 
   /**

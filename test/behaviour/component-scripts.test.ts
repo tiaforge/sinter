@@ -50,6 +50,37 @@ test('per instance: connected with refs set, propsChanged once per render, state
   expect(log).toEqual(['gone 5']);
 });
 
+test('in a dialog a script runs as the dialog opens: connected, the new props, and what it writes then is rendered', async () => {
+  const log: string[] = [];
+  class NoteText extends Component<{ text: string }, {}, {}, { shown: string }> {
+    connected() { this.#read('connected'); }
+    propsChanged() { this.#read('props'); }
+    #read(why: string) { log.push(`${why} ${this.props.text}`); this.state.shown = this.props.text.toUpperCase(); }
+  }
+  const { root, flush, state } = await render(`
+    <div data-sn-state="{ note: '' }">
+      <dialog><template data-sn-if="note"><note-text data-sn-with="{ text: note }"></note-text></template></dialog>
+      <button data-sn-on-click="note = note + 'x'">more</button>
+    </div>`, {
+    components: { 'note-text': `<template data-sn-props="{ text: string }"><p data-sn-state="{ shown: '' }" data-sn-text="shown"></p></template>` },
+    scripts: { 'note-text': { NoteText } },
+  });
+  const dialog = root.querySelector('dialog')!;
+  const show = async (note: string) => {
+    state(root.querySelector('div')!).update((s) => { s.note = note; });
+    await flush();
+    dialog.setAttribute('open', '');
+    dialog.dispatchEvent(new Event('toggle'));
+    await flush();
+    const text = dialog.querySelector('p')!.textContent;
+    dialog.removeAttribute('open');
+    return text;
+  };
+  expect(await show('one')).toBe('ONE');
+  expect(await show('two')).toBe('TWO');
+  expect(log).toEqual(['connected one', 'props two']);
+});
+
 test('a default export works; the refs of a nested component and of slot content are not the outer one\'s', async () => {
   const seen: string[] = [];
   class Outer extends Component { connected() { seen.push(`outer ${String(!!this.refs.own)} ${String(!!this.refs.inner)} ${String(!!this.refs.slotted)}`); } }

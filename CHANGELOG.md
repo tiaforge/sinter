@@ -13,6 +13,13 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - Implementation details and benchmark figures go in the commit or the pull request. A speed-up or a size
   change is a Performance bullet with its headline number.
 
+## Unreleased
+
+### Fixed
+
+- The scripts of components in a `<dialog>` run as it opens: `connected()` and `propsChanged()` came only with the next change
+  of some state, so a component that renders what its script makes of a prop could show that of the dialog's last opening.
+
 ## 0.27.0 (2027-01-01)
 
 ### Added
