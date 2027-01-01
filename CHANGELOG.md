@@ -15,6 +15,12 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Changed
+
+- A write waits for its answer instead of failing after 30 seconds, since giving up on it did not stop the server. Requests that
+  load data keep the limit, and so does each try of a write with a retry policy. A page that counted on a slow write failing
+  sets its own limit in a middleware ([time limit](docs/configuration.md#time-limit)).
+
 ### Fixed
 
 - `ctx.request` sends a `File` or `Blob` body as it is, with its type as the `Content-Type` and without a time limit, as a

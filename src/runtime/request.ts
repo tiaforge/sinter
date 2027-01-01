@@ -7,6 +7,7 @@ import type { App, ResourceLoader } from './app.js';
 import { takeEarly } from './handoff.js';
 import * as F from './flags.js';
 
+/** how long a read waits, and each try of a write that a retry policy sends again; any other write waits for its answer */
 export const TIMEOUT = 30_000;
 
 export interface SendInit {
@@ -16,12 +17,14 @@ export interface SendInit {
   headers?: Record<string, string>;
   signal?: AbortSignal | undefined;
   /** `low`: the browser schedules it after the default-priority requests (data nobody can see yet) */
-  priority?: 'low';
+  priority?: 'low' | undefined;
   /**
    * The retry policy (the retry module): a policy name, or `false` for none. A write without one is
    * sent once; a GET without one uses the policy `retry.get` names, if any.
    */
-  retry?: string | false;
+  retry?: string | false | undefined;
+  /** a request that only loads data, whatever its method (a POST resource): it has the time limit. @internal */
+  read?: boolean;
   /** a write's retry: no further try once this aborts (a newer `latest` trigger replaced it); a running try is never aborted */
   stop?: AbortSignal;
 }
@@ -79,15 +82,14 @@ export const toError = (e: unknown) => (e instanceof SinterError ? e : new Sinte
 export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer {
   let inflight = 0, writes = 0, writing = 0;
 
-  const terminal = async (req: Request, files: boolean): Promise<Response> => {
+  const terminal = async (req: Request, waits: boolean): Promise<Response> => {
     const signal = req.signal, c = new AbortController(), abort = () => c.abort(signal.reason);
     signal.aborted ? abort() : signal.addEventListener('abort', abort);
-    // files take as long as they take, and fetch does not tell whether they move: no limit for them
-    const timer = files ? 0 : env.setTimeout(() => c.abort(), TIMEOUT, 'timeout');
+    const timer = waits ? 0 : env.setTimeout(() => c.abort(), TIMEOUT, 'timeout');
     try {
       const ahead = req.headers.has(PREFETCH_MARK);
       let out = req;
-      if (ahead) { const h = new Headers(out.headers); h.delete(PREFETCH_MARK); out = new Request(out, { headers: h }); }
+      if (ahead) (out = new Request(req)).headers.delete(PREFETCH_MARK);
       // the response the early file already requested for exactly this request, else a fetch; a
       // failed early request fails this one (a retry policy's next try fetches: it is taken once)
       const early = ahead || !F.EARLY_REQ ? undefined : takeEarly(req, c.signal);
@@ -111,7 +113,7 @@ export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer 
 
   async function raw(url: string, init: SendInit = {}): Promise<Response> {
     const target = new URL(url, env.href());
-    if (target.origin != new URL(env.href()).origin && !config.origins.some((o) => new URL(o).origin == target.origin)) {
+    if ([env.href(), ...config.origins].every((o) => new URL(o).origin != target.origin)) {
       throw new SinterError(0, null, `request to ${target.origin} refused: origin not allowed`);
     }
     const method = (init.method ?? 'GET').toUpperCase(), headers = new Headers(init.headers);
@@ -131,14 +133,17 @@ export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer 
     // build with APIs, `APIS`: the page modules' `$apis` is their only source)
     const api = F.APIS && config.apis.length ? apiFor(target.href, env.href()) : null;
     if (F.APIS && api?.h) for (const k in api.h) headers.has(k) || headers.set(k, api.h[k]!);
-    const credentials = F.APIS ? api?.c ?? 'same-origin' : 'same-origin';
+    const credentials = (F.APIS && api?.c) || 'same-origin';
     const write = method != 'GET' && method != 'HEAD';
     // mutations outlive the page: a navigation right after a click must not cancel the write
     // (keepalive bodies are limited to 64 KiB; larger ones and uploads go without it)
     const keepalive = write && (body == null || (typeof body == 'string' && bytes(body) < 60_000));
-    const run = chain.reduceRight<(r: Request) => Promise<Response>>((next, mw) => (r) => mw(r, next), (r) => terminal(r, files));
     // no retry module configured: sent once (dev builds warn about a `data-sn-retry` naming no policy)
     const retry = init.retry === false ? null : config.retry?.wrap(method, url, init, headers, layer, env);
+    // giving up on a write does not stop the server: it waits for its answer, unless a limit is what starts its next try.
+    // Files take as long as they take, and fetch does not tell whether they move
+    const waits = files || (write && !init.read && !retry);
+    const run = chain.reduceRight<(r: Request) => Promise<Response>>((next, mw) => (r) => mw(r, next), (r) => terminal(r, waits));
     const once = async () => {
       const res = await run(new Request(target, { method, headers, body, credentials, signal: init.signal, keepalive, priority: init.priority } as RequestInit));
       // also a 401 that middleware answered itself (fetch above clears before onUnauthorized runs)
@@ -176,7 +181,7 @@ export async function readBody(res: Response): Promise<unknown> {
   const body = await parseBody(res);
   if (!res.ok) {
     const b = body as any, m = typeof body == 'string' ? body.length < 200 && body.trim() : b?.message ?? b?.error;
-    const detail = typeof m == 'string' && m ? m : null;
+    const detail = (typeof m == 'string' && m) || null;
     throw new SinterError(res.status, body, detail ?? `${res.status} ${res.statusText}`.trim(), detail);
   }
   return body;
@@ -184,7 +189,7 @@ export async function readBody(res: Response): Promise<unknown> {
 
 /** 204 or empty → null; JSON content type → parsed; anything else → text. */
 export async function parseBody(res: Response): Promise<unknown> {
-  const text = res.status == 204 ? '' : await res.text();
+  const text = await res.text();
   if (!text) return null;
   if (!/[/+]json\b/i.test(res.headers.get('Content-Type') ?? '')) return text;
   try { return JSON.parse(text); } catch { throw new SinterError(res.status, text, 'invalid JSON'); }

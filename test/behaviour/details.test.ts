@@ -139,7 +139,7 @@ test('request layer: nothing is sent again without a retry policy', async () => 
 test('request layer: 30 s timeout, parsed bodies and error shapes', async () => {
   const { env, timers } = fakeEnv((req) => new Promise((_, reject) => req.signal.addEventListener('abort', () => reject(req.signal.reason))));
   const layer = createRequestLayer(env, []);
-  const p = layer.send('/slow', { method: 'POST' }).catch((e: SinterError) => e) as Promise<SinterError>;
+  const p = layer.send('/slow').catch((e: SinterError) => e) as Promise<SinterError>;
   await Promise.resolve();
   await Promise.resolve();
   expect(timers[0]!.ms).toBe(TIMEOUT);
