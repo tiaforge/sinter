@@ -75,6 +75,39 @@ export function applyAliases(cx: Compiler, doc?: DefaultTreeAdapterMap['document
   const under = (p: string[], x: string[]) => { const k = p.indexOf('**'), q = k < 0 ? p : p.slice(0, k); return q.length <= x.length && q.every((y, i) => seg(y, x[i]!)); };
   const deep = (p: string[]) => { const k = p.indexOf('**'); return k < 0 ? p : p.slice(0, k + 1); };
   resourceWrites(cx, list, seg);
+  /** what a write of `w` reaches through each alias, in their order: a path (`k`), or null for everything of `every` */
+  type Reached = { every: string[]; via: Array<{ i: number; k: string | null }> };
+  // the same for every handler that writes or reaches `w`: a page's handlers share most of their paths
+  const reached = new Map<string, Reached>();
+  const reach = (w: string): Reached => {
+    const hit = reached.get(w);
+    if (hit) return hit;
+    const W = w.split('.'), end = W[W.length - 1]!;
+    // the object the write changes: the one holding the field it assigns, or the one a method changes
+    const whole = (mutated.has(w) && end !== '#') || end === '**', O = end === '#' || end === '**' ? W.slice(0, -1) : whole ? W : W.slice(0, -1);
+    const fromState = W[0] !== '$r', r: Reached = { every: fromState ? STATE : ALL, via: [] };
+    const changes = (i: number, t: string[], s: string[] | null) => {
+      if (fromState && s?.[0] === '$r') return;
+      if (under(t, O)) {
+        if (!s) return void r.via.push({ i, k: null });
+        const out = t.includes('**') ? [...s, '**'] : [...s, ...W.slice(t.length)];
+        // the object written is a marked row element (`~`, by identity): the rows that hold it, not all of them
+        if (!t.includes('**') && O[t.length - 1] === '~' && out[s.length - 1] === '*') out[s.length - 1] = '~';
+        r.via.push({ i, k: deep(out).join('.') });
+      } else if (whole && O.length < t.length && under(O, t)) {
+        // a change of everything inside an object that holds the alias (a list's order, `#`, changes no object in it)
+        r.via.push({ i, k: s ? deep([...s, '**']).join('.') : null });
+      }
+    };
+    for (const [i, a] of list.entries()) {
+      changes(i, a.t, a.s);
+      if (a.s) changes(i, a.s, a.t);
+      // an untraceable object may be any of the page's: a change inside one may be inside it
+      else if (O.length >= 2) r.via.push({ i, k: [...a.t, '**'].join('.') });
+    }
+    reached.set(w, r);
+    return r;
+  };
   /**
    * `ws` with what it reaches through aliases; with `causes`, the untraceable aliases that would make it everything (-1: its
    * size), instead; with `roots`, without the aliases through a helper's result (`call`), those that would add to it instead
@@ -82,34 +115,13 @@ export function applyAliases(cx: Compiler, doc?: DefaultTreeAdapterMap['document
   const extend = (ws: string[], causes?: Set<number>, roots?: Set<number>): string[] => {
     // each path with the alias it came through, which it does not go back through
     const out = new Set(ws), queue: Array<[string, number]> = ws.map((w) => [w, -1]);
-    while (queue.length) {
+    for (let q = 0; q < queue.length; q++) {
       if (out.size > 400) { if (causes) causes.add(-1); else for (const a of ALL) out.add(a); break; }
-      const [w, from] = queue.shift()!, W = w.split('.'), end = W[W.length - 1]!;
-      // the object the write changes: the one holding the field it assigns, or the one a method changes
-      const whole = (mutated.has(w) && end !== '#') || end === '**', O = end === '#' || end === '**' ? W.slice(0, -1) : whole ? W : W.slice(0, -1);
-      let via = -1;
-      const add = (p: string[]) => { const k = p.join('.'); if (roots && list[via]!.call) roots.add(via); else if (!out.has(k)) { out.add(k); queue.push([k, via]); } };
-      const fromState = W[0] !== '$r', every = fromState ? STATE : ALL;
-      const changes = (t: string[], s: string[] | null) => {
-        if (fromState && s?.[0] === '$r') return;
-        if (under(t, O)) {
-          if (!s) return void (causes ? causes.add(via) : every.forEach((a) => add([a])));
-          const out = t.includes('**') ? [...s, '**'] : [...s, ...W.slice(t.length)];
-          // the object written is a marked row element (`~`, by identity): the rows that hold it, not all of them
-          if (!t.includes('**') && O[t.length - 1] === '~' && out[s.length - 1] === '*') out[s.length - 1] = '~';
-          add(deep(out));
-        } else if (whole && O.length < t.length && under(O, t)) {
-          // a change of everything inside an object that holds the alias (a list's order, `#`, changes no object in it)
-          if (s) add(deep([...s, '**'])); else if (causes) causes.add(via); else every.forEach((a) => add([a]));
-        }
-      };
-      for (const [i, a] of list.entries()) {
+      const [w, from] = queue[q]!, { every, via } = reach(w);
+      for (const { i, k } of via) {
         if (i === from) continue;
-        via = i;
-        changes(a.t, a.s);
-        if (a.s) changes(a.s, a.t);
-        // an untraceable object may be any of the page's: a change inside one may be inside it
-        else if (O.length >= 2) add([...a.t, '**']);
+        const add = (p: string) => { if (roots && list[i]!.call) roots.add(i); else if (!out.has(p)) { out.add(p); queue.push([p, i]); } };
+        if (k !== null) add(k); else if (causes) causes.add(i); else every.forEach(add);
       }
     }
     return [...out];

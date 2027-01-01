@@ -98,3 +98,9 @@ test('pack(): a plain message is its text for a page\'s modules; a brace of its 
   expect(t('n', { count: 3 })).toBe('3 items');
   (globalThis as any)[Symbol.for('sinter.i18n')] = undefined;
 });
+
+test('an id that is both a message and a group is refused, at any depth; one that only begins alike is not', () => {
+  expect(() => flatten({ 'inbox.title': 'T', inbox: 'I' }, 'en.json')).toThrow('`inbox` is both a message and a group');
+  expect(() => flatten({ a: { b: 'B', 'b.c.d': 'D' } }, 'en.json')).toThrow('`a.b` is both a message and a group');
+  expect([...flatten({ inbox: 'I', inboxes: { all: 'A' } }, 'en.json').keys()]).toEqual(['inbox', 'inboxes.all']);
+});

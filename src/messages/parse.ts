@@ -66,6 +66,11 @@ export function flatten(json: Record<string, unknown>, where: string, prefix = '
     else if (v && typeof v === 'object') flatten(v as Record<string, unknown>, where, `${id}.`, out);
     else throw new Error(`${where}: \`${id}\` is not a message`);
   }
-  for (const id of out.keys()) if ([...out.keys()].some((o) => o.startsWith(`${id}.`))) throw new Error(`${where}: \`${id}\` is both a message and a group of messages`);
+  // checked once, over the whole file; a group is what stands before a dot of an id
+  if (!prefix) {
+    const groups = new Set<string>();
+    for (const id of out.keys()) for (let i = id.indexOf('.'); i >= 0; i = id.indexOf('.', i + 1)) groups.add(id.slice(0, i));
+    for (const id of out.keys()) if (groups.has(id)) throw new Error(`${where}: \`${id}\` is both a message and a group of messages`);
+  }
   return out;
 }
