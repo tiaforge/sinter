@@ -240,7 +240,25 @@ Built in:
 | `takeReturnUrl(allow)` | on the login page: the stored URL if it is same-origin and under an allowed prefix, else `null`; removes it |
 | `clearStored()` | removes what sinter stored in the browser: `data-sn-persist` values, the page-load cache and next-page data. Call it on sign-in and sign-out (an API's `token` does it itself, and `signOut()` with it) |
 
-Requests time out after 30 seconds ([uploads](actions.md#uploads) may take longer), and nothing is sent twice unless a [retry policy](retry.md) says so.
+#### Time limit
+
+A request that loads data fails after 30 seconds: every GET, a `method="POST"` resource, and what a `call` resource's
+function sends. A write waits for its answer however long it takes, since giving up on it does not stop the server: the
+page would say it failed, and the user would send it again. Only a write with a [retry policy](retry.md) fails after 30
+seconds, each try of it, as that is what starts the next one; one with a file as its body never does. Nothing is sent twice
+unless a retry policy says so.
+
+While a write waits, its element stays busy. An app that would rather give up sets a limit in a middleware:
+
+```js
+const limit = (ms) => (request, next) =>
+  next(request.method === 'GET' ? request : new Request(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(ms)]) }));
+
+configure({ request: [limit(120_000)] });
+```
+
+The action then fails with `status: 0`, as on a network error. Abort with a reason, as `AbortSignal.timeout` does: after a
+bare `controller.abort()` the optimistic change is undone, but nothing is reported and `data-sn-catch` does not run.
 
 Failures reject with `$error`, an object of `status`, `body`, `message` and `detail`:
 

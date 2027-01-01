@@ -80,8 +80,8 @@ sent as JSON text.
 
 ### Uploads
 
-A `FormData` body (a form with a file input), a `File` or a `Blob` has no time limit: other requests fail after 30 seconds, and `fetch` does not
-tell whether an upload is still moving. It does not tell how much is sent either; a
+An upload has no [time limit](configuration.md#time-limit), with a retry policy neither: `fetch` does not tell whether a
+`FormData` body (a form with a file input), a `File` or a `Blob` is still moving. It does not tell how much is sent either; a
 [request middleware](configuration.md#the-request-layer) that sends such a request with `XMLHttpRequest` can.
 
 ### Confirmation
@@ -258,8 +258,8 @@ not wipe each other out when the first fails.
 
 - A `merge` on an item the base no longer has is ignored; a `remove` of an absent item does nothing.
 - On a paginated resource, `remove` also lowers `$meta.<name>.total` in the same layer (as a server event's `remove` does), and the range `to` stays within it.
-- A layer lives until its request settles: the 30 s timeout ([uploads](#uploads) may take longer), and with `data-sn-retry` every try of
-  its policy.
+- A layer lives until its request settles, however long [the answer](configuration.md#time-limit) takes, and with
+  `data-sn-retry` through every try of its policy.
 - A bulk action puts all its changes into one layer, so they roll back together.
 
 ### Typical cases

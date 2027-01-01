@@ -124,7 +124,7 @@ export type Navigator = (i: Intent) => Decision | void | undefined;
 export interface CallContext {
   /** aborts when the page is hidden (pagehide) or, for a resource, when its inputs change */
   signal: AbortSignal;
-  /** a request through the app's middleware chain (401 handling, origins, timeout); with the action's `data-sn-retry`, sent again as its policy says (its own `init.retry` wins) */
+  /** a request through the app's middleware chain (401 handling, origins, time limit); with the action's `data-sn-retry`, sent again as its policy says (its own `init.retry` wins) */
   request(url: string, init?: SendInit): Promise<unknown>;
   /** the element whose action this is; null for a resource */
   el: Element | null;
@@ -2126,7 +2126,7 @@ export function mount(root: Document | Element, o: MountOptions): App {
     const url = post?.key ?? target;
     let e = shared.get(url);
     if (!e) {
-      const c = new AbortController(), entry = { n: 0, c, p: req.raw(target, { signal: c.signal, ...(post ? { method: 'POST', body: post.body } : {}), ...(lo & 1 ? { priority: 'low' as const } : {}), ...(lo & 2 ? { retry: false as const } : {}) }).then(gotOf) };
+      const c = new AbortController(), entry = { n: 0, c, p: req.raw(target, { signal: c.signal, read: true, ...(post && { method: 'POST', body: post.body }), priority: lo & 1 ? 'low' : undefined, retry: lo & 2 ? false : undefined }).then(gotOf) };
       entry.p.catch(() => {}).finally(() => shared.get(url) == entry && shared.delete(url));
       shared.set(url, (e = entry));
     }

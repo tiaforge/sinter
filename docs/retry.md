@@ -92,7 +92,7 @@ policy's own schedule.
 
 | Response | What happens |
 | --- | --- |
-| network error or timeout | wait, then ask `sessionProbe`: 2xx sends again, 401 ends the write (the login redirect; the write is lost), anything else waits longer |
+| network error, or no answer for 30 seconds | wait, then ask `sessionProbe`: 2xx sends again, 401 ends the write (the login redirect; the write is lost), anything else waits longer |
 | 5xx | wait, send again |
 | 429, or 503 with `Retry-After` | wait at least `Retry-After`; when that is later than the policy's last try, fail at once |
 | 404 on a retried `DELETE` | success |

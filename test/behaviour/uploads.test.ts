@@ -22,7 +22,7 @@ function layerOf(fetch: Env['fetch']) {
 const hangs = (req: Request) => new Promise<Response>((_, no) => req.signal.addEventListener('abort', () => no(req.signal.reason)));
 const tick = () => new Promise((r) => setTimeout(r));
 
-test('a form with files has no time limit; other bodies keep 30 s', async () => {
+test('a form with files has no time limit; a read keeps 30 s', async () => {
   let answer = (_: Response) => {};
   const { layer, on } = layerOf(() => new Promise((ok) => { answer = ok; }));
   const p = layer.send('/files', { method: 'POST', body: files() });
@@ -31,7 +31,7 @@ test('a form with files has no time limit; other bodies keep 30 s', async () => 
   answer(new Response(null, { status: 204 }));
   expect(await p).toBe(null);
 
-  const other = layerOf(hangs), q = other.layer.send('/files', { method: 'POST', body: { title: 'a' } }).catch((e: SinterError) => e);
+  const other = layerOf(hangs), q = other.layer.send('/files').catch((e: SinterError) => e);
   await tick();
   expect([...other.on.values()].map((t) => t.ms)).toEqual([TIMEOUT]);
   [...other.on.values()][0]!.fn();
