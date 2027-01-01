@@ -76,17 +76,13 @@ export const isAbort = (e: unknown) => (e as Error)?.name == 'AbortError';
 
 export const toError = (e: unknown) => (e instanceof SinterError ? e : new SinterError(0, null, (e as Error)?.message || 'network error'));
 
-/** a body the browser sends as it is, and types itself */
-const isFiles = (body: unknown) => body instanceof FormData || body instanceof Blob;
-
 export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer {
   let inflight = 0, writes = 0, writing = 0;
 
-  const terminal = async (req: Request, init: SendInit): Promise<Response> => {
+  const terminal = async (req: Request, files: boolean): Promise<Response> => {
     const signal = req.signal, c = new AbortController(), abort = () => c.abort(signal.reason);
     signal.aborted ? abort() : signal.addEventListener('abort', abort);
-    // files take as long as they take, and fetch does not tell whether they move: no limit for a `FormData` or `Blob` body
-    const files = isFiles(init.body);
+    // files take as long as they take, and fetch does not tell whether they move: no limit for them
     const timer = files ? 0 : env.setTimeout(() => c.abort(), TIMEOUT, 'timeout');
     try {
       const ahead = req.headers.has(PREFETCH_MARK);
@@ -120,11 +116,13 @@ export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer 
     }
     const method = (init.method ?? 'GET').toUpperCase(), headers = new Headers(init.headers);
     let body = init.body as BodyInit | undefined;
+    // sent as they are, typed by the browser
+    const files = body instanceof FormData || body instanceof Blob;
     if (body == null || method == 'GET') body = undefined;
     else if (body instanceof URLSearchParams) {
       body = body.toString();
       headers.set('Content-Type', 'application/x-www-form-urlencoded;charset=UTF-8');
-    } else if (!isFiles(body)) {
+    } else if (!files) {
       body = JSON.stringify(body);
       headers.set('Content-Type', 'application/json');
     }
@@ -138,11 +136,11 @@ export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer 
     // mutations outlive the page: a navigation right after a click must not cancel the write
     // (keepalive bodies are limited to 64 KiB; larger ones and uploads go without it)
     const keepalive = write && (body == null || (typeof body == 'string' && bytes(body) < 60_000));
-    const run = chain.reduceRight<(r: Request) => Promise<Response>>((next, mw) => (r) => mw(r, next), (r) => terminal(r, init));
+    const run = chain.reduceRight<(r: Request) => Promise<Response>>((next, mw) => (r) => mw(r, next), (r) => terminal(r, files));
     // no retry module configured: sent once (dev builds warn about a `data-sn-retry` naming no policy)
     const retry = init.retry === false ? null : config.retry?.wrap(method, url, init, headers, layer, env);
     const once = async () => {
-      const res = await run(new Request(target, { method, headers, body: body ?? null, credentials, signal: init.signal ?? null, keepalive, priority: init.priority } as RequestInit));
+      const res = await run(new Request(target, { method, headers, body, credentials, signal: init.signal, keepalive, priority: init.priority } as RequestInit));
       // also a 401 that middleware answered itself (fetch above clears before onUnauthorized runs)
       if (res.status == 401) clearCached(env);
       return res;
