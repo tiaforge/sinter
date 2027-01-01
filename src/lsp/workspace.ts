@@ -222,7 +222,7 @@ export class Workspace {
 
   /** what the build's snapshot gives a compile (the editor runs no loaders): the collections, the content namespaces with the helpers, the content module */
   private snapshotOf(state: ProjectState) {
-    return snapshotOptions(state.root, state.project.contentFile, state.project.helpers);
+    return snapshotOptions(state.root, state.project.contentFile, state.project.helpers, state.project.libraries);
   }
 
   /** the project's listing of a folder for `file:` globs, kept until a file event (`otherChanged`) */

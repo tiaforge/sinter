@@ -50,6 +50,8 @@ part for a project that had the built-in messages (`sinter({ messages })`, remov
   map of `() => m.key()` functions. The build gives each page the messages its modules call, in its language, a plain
   message as its text ([the page's dictionary](#the-pages-dictionary)). A page whose modules call no message ships
   none of this module, and a module brings the formatter only when it calls a plural or a formatted placeholder.
+- **Component libraries** may ship messages of their own, under their prefix (`m.ui.…`): your files can change each one
+  and add languages ([docs/libraries.md](libraries.md#using-one)).
 - Your helpers module must not also export a namespace `m`: one name calls one namespace.
 - **Per tenant** ([docs/static-pages.md](static-pages.md#a-site-per-tenant-axes)):
   `inlang({ per: [tenants, locales], tenantFiles: (t) => './tenants/' + t.key + '/{locale}.json' })` reads a tenant's

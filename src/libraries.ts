@@ -8,6 +8,7 @@ import { dirname, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Diagnostic } from './compiler/diagnostics.js';
 import { componentHtml, findComponents } from './component-files.js';
+import { readLibraryMessages, type LibraryMessages } from './library-messages.js';
 
 export interface Library {
   /** the package name, `@acme/ui` */
@@ -28,6 +29,8 @@ export interface Library {
   helpers: string | null;
   /** its types module (`sinter.types.ts`), or null */
   types: string | null;
+  /** its messages (`messages/<language>.json`, docs/libraries.md#words), or null */
+  messages: LibraryMessages | null;
   /** the sinter versions it supports (`peerDependencies`), or null */
   peer: string | null;
   /** the package's version */
@@ -130,6 +133,7 @@ export function readLibrary(name: string, dir: string, diagnostics: Diagnostic[]
     name, dir, real, folder, prefix: prefixes[0] ?? null, public: pub, internal,
     helpers: firstOf(folder, 'sinter.helpers', ['.ts', '.js']),
     types: firstOf(folder, 'sinter.types', ['.ts', '.d.ts', '.js']),
+    messages: readLibraryMessages(name, prefixes[0] ?? null, folder, diagnostics),
     peer: pkg.peerDependencies?.[SINTER_PACKAGE] ?? null,
     version: pkg.version ?? null,
   };
