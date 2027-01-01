@@ -80,7 +80,7 @@ sent as JSON text.
 
 ### Uploads
 
-A `FormData` body (a form with a file input) has no time limit: other requests fail after 30 seconds, and `fetch` does not
+A `FormData` body (a form with a file input), a `File` or a `Blob` has no time limit: other requests fail after 30 seconds, and `fetch` does not
 tell whether an upload is still moving. It does not tell how much is sent either; a
 [request middleware](configuration.md#the-request-layer) that sends such a request with `XMLHttpRequest` can.
 
@@ -407,7 +407,8 @@ export async function sha256(file, ctx) {
   (headers, 401 handling, allowed origins, timeout); `signal` aborts when the page is hidden; `el`
   is the element, `null` for a resource.
 - `ctx.request(url, { method: 'POST', body: { username, password } })` encodes `body` as JSON
-  itself (or as a form with `FormData` or `URLSearchParams`). Pass the object, not
+  itself (or as a form with `FormData` or `URLSearchParams`; a `File` or `Blob` is sent as it is, with its
+  type as the `Content-Type` unless `headers` has one). Pass the object, not
   `JSON.stringify(…)`: a string is encoded too, so the server gets a JSON string and none of the
   fields. SN531 catches this in markup (`data-sn-body`), but not in your modules.
 - A thrown `SinterError` reaches `$error` as is; any other throw becomes

@@ -38,6 +38,18 @@ test('a form with files has no time limit; other bodies keep 30 s', async () => 
   expect((await q as SinterError).message).toBe('request timed out');
 });
 
+test('a file as the body is sent as it is, with its type and no time limit', async () => {
+  const sent: Request[] = [];
+  const { layer, on } = layerOf((req) => { sent.push(req); return new Promise(() => {}); });
+  void layer.send('/file', { method: 'POST', body: new File(['abc'], 'a.txt', { type: 'text/plain' }) });
+  void layer.send('/file', { method: 'PUT', body: new Blob(['{"a":1}'], { type: 'text/plain' }), headers: { 'Content-Type': 'application/x-own' } });
+  void layer.send('/file', { method: 'POST', body: new Blob(['abc']) });
+  await tick();
+  expect(on.size).toBe(0);
+  expect(sent.map((r) => r.headers.get('Content-Type'))).toEqual(['text/plain', 'application/x-own', null]);
+  expect(await Promise.all(sent.map((r) => r.text()))).toEqual(['abc', '{"a":1}', 'abc']);
+});
+
 test('`$event` in `then` and `catch` is the event that started the action, null with run()', async () => {
   const requests = mockRequests({ 'POST /ok': null, 'POST /no': { status: 500 } });
   const { root, settle } = await render(`
