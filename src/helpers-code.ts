@@ -21,7 +21,9 @@ export async function runHelpers(code: HelpersCode): Promise<Record<string, unkn
     if (name === 'getBuiltins') return code.builtins;
     const url = args[0] as string, found = modules.get(moduleKey(url, args[1] as string | undefined)) ?? modules.get(moduleKey(url));
     if (!found) throw new Error(`the build did not load ${url}`);
-    return { ...found };
+    // (the build's first answer for a module tells its runner to drop an older copy; here there is none, and dropping the
+    // one that is loading would load modules that import each other forever)
+    return { ...found, invalidate: false };
   };
   const runner = new ModuleRunner({
     hmr: false, sourcemapInterceptor: false,

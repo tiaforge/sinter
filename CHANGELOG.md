@@ -19,6 +19,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 - `ctx.request` sends a `File` or `Blob` body as it is, with its type as the `Content-Type` and without a time limit, as a
   `FormData` body. It was sent as the JSON text `{}` ([uploads](docs/actions.md#uploads)).
+- A build whose helpers import each other no longer runs its check of them (`SN534`) out of memory, which took half a minute or
+  more. An app that set `SN_CROSS_LATE=0` for this can remove it.
 
 ## 0.27.1 (2027-01-01)
 
