@@ -11,7 +11,7 @@ export const TIMEOUT = 30_000;
 
 export interface SendInit {
   method?: string;
-  /** JSON-serialized unless FormData or URLSearchParams (sent form-encoded) */
+  /** JSON-serialized unless FormData, a Blob or File (sent as it is, with its type) or URLSearchParams (sent form-encoded) */
   body?: unknown;
   headers?: Record<string, string>;
   signal?: AbortSignal | undefined;
@@ -76,14 +76,17 @@ export const isAbort = (e: unknown) => (e as Error)?.name == 'AbortError';
 
 export const toError = (e: unknown) => (e instanceof SinterError ? e : new SinterError(0, null, (e as Error)?.message || 'network error'));
 
+/** a body the browser sends as it is, and types itself */
+const isFiles = (body: unknown) => body instanceof FormData || body instanceof Blob;
+
 export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer {
   let inflight = 0, writes = 0, writing = 0;
 
   const terminal = async (req: Request, init: SendInit): Promise<Response> => {
     const signal = req.signal, c = new AbortController(), abort = () => c.abort(signal.reason);
     signal.aborted ? abort() : signal.addEventListener('abort', abort);
-    // files take as long as they take, and fetch does not tell whether they move: no limit for a `FormData` body
-    const files = init.body instanceof FormData;
+    // files take as long as they take, and fetch does not tell whether they move: no limit for a `FormData` or `Blob` body
+    const files = isFiles(init.body);
     const timer = files ? 0 : env.setTimeout(() => c.abort(), TIMEOUT, 'timeout');
     try {
       const ahead = req.headers.has(PREFETCH_MARK);
@@ -121,7 +124,7 @@ export function createRequestLayer(env: Env, chain: Middleware[]): RequestLayer 
     else if (body instanceof URLSearchParams) {
       body = body.toString();
       headers.set('Content-Type', 'application/x-www-form-urlencoded;charset=UTF-8');
-    } else if (!(body instanceof FormData)) {
+    } else if (!isFiles(body)) {
       body = JSON.stringify(body);
       headers.set('Content-Type', 'application/json');
     }

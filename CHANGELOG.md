@@ -13,6 +13,13 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 - Implementation details and benchmark figures go in the commit or the pull request. A speed-up or a size
   change is a Performance bullet with its headline number.
 
+## Unreleased
+
+### Fixed
+
+- `ctx.request` sends a `File` or `Blob` body as it is, with its type as the `Content-Type` and without a time limit, as a
+  `FormData` body. It was sent as the JSON text `{}` ([uploads](docs/actions.md#uploads)).
+
 ## 0.27.1 (2027-01-01)
 
 ### Fixed
