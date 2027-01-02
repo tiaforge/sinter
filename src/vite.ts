@@ -45,6 +45,7 @@ import { inlineScriptSource } from './component-files.js';
 import { inlineScriptHtml } from './compiler/components.js';
 import { LIBRARY_LAYER } from './compiler/components.js';
 import { librariesOf, libraryOf, ownLibrary, type Library } from './libraries.js';
+import { withLibraryMessages } from './library-messages.js';
 import { LAYERS_SHEET } from './compiler/markup-names.js';
 import { type FoldArg } from './compiler/types.js';
 import { didYouMean, docsUrl } from './compiler/diagnostics.js';
@@ -657,7 +658,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
               // a content namespace the early modules call through its module: its ids (`ns \0 id`), written into the page,
               // and the formatter for one that is not plain text (`withFormatter`)
               let fmt: { code: string; map: null } | undefined;
-              if (content?.namespaces.size && !id.includes('/node_modules/') && !sinterFile(id) && /\.[cm]?[jt]sx?$/.test(id)) {
+              if (content?.namespaces.size && !foreign(id) && !sinterFile(id) && /\.[cm]?[jt]sx?$/.test(id)) {
                 const by = new Map<string, string[]>();
                 let clean = true;
                 let code = src;
@@ -1214,8 +1215,10 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
    * apart from the file's stub, which has the file's id and calls nothing (the copy's chunk is what calls the messages)
    */
   const nsKey = (id: string) => (id.endsWith(OWN) ? id.slice(0, -OWN.length).replace(/\?.*$/, '') + OWN : id.replace(/\?.*$/, ''));
+  /** a package's module, whose message calls are not read: any but those of a component library with messages */
+  const foreign = (id: string) => id.includes('/node_modules/') && !(options.libraries?.length && libraryOf(proj().libraries, id.replace(/[?#].*$/, ''))?.messages);
   const collectNs = async (ctx: { error(m: string): never; resolve(source: string, importer?: string): Promise<{ id: string } | null> }, code: string, id: string) => {
-    if (!content?.namespaces.size || id.includes('/node_modules/') || sinterFile(id) || !/\.[cm]?[jt]sx?(\?|$)/.test(id)) return;
+    if (!content?.namespaces.size || foreign(id) || sinterFile(id) || !/\.[cm]?[jt]sx?(\?|$)/.test(id)) return;
     const file = id.replace(/\?.*$/, ''), by = new Map<string, string[]>();
     // SN350: a module that imports a namespace's module under another spelling (its file's path, an alias), which none
     // of the readings below would see
@@ -1876,16 +1879,21 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
   let content: LoadedContent | null = null;
   const loadCollections = async (): Promise<LoadedContent | null> => {
     const p = proj();
-    if (!p.contentFile || !resolved) return null;
-    const c = await loadContent({
+    if (!resolved) return null;
+    const own = !p.contentFile ? null : await loadContent({
       root, file: p.contentFile, command: dev ? 'serve' : 'build', readFile: p.readFile, listFiles: p.listFiles,
       env: loadEnv(resolved.mode, resolved.envDir === false ? root : resolved.envDir ?? root, ''),
       configFile: resolved.configFile ?? false, mode: resolved.mode, ...(resolved.configFile ? {} : { alias: resolved.resolve.alias }),
       ...(locales ? { locales: locales.list } : {}),
     });
+    // the component libraries' messages join the app's (docs/libraries.md#words)
+    const c = withLibraryMessages(own, p.libraries, { ...(locales ? { locales: locales.list } : {}), taken: !!p.helpers.namespaces.m });
     // what `sinter check` and the editor compile against (the last load that worked; with languages, the base one's),
     // and the types of the namespaces app code imports
-    if (!c.error) { writeSnapshot(root, p.contentFile, c, locales?.base ?? c.languages?.base); writeNamespaceTypes(p.contentFile, c); }
+    if (c && !c.error) {
+      if (p.contentFile) writeSnapshot(root, p.contentFile, c, locales?.base ?? c.languages?.base);
+      writeNamespaceTypes(p.contentFile ?? resolve(root, 'src/sinter.content.ts'), c);
+    }
     return c;
   };
   /** what every compile gets of the collections */
@@ -2550,7 +2558,7 @@ export default function sinter(options: SinterOptions = {}): SinterPlugins {
         warnedOptions.add('messages');
         config.logger.warn('sinter: project.inlang is not read: the messages are a content namespace now. Export `inlang()` from the content module (`export const messages = inlang()` and `export const locales = languages(({ root }) => inlangLocales(\'project.inlang\', root))`, from `@tiaforge-ui/sinter/messages/content`), or run `npx sinter migrate --write` (docs/messages.md)');
       }
-      if (declared && !options.localePrefix) config.logger.warn(`sinter: the content module declares languages (${declared.list.join(', ')}), and \`localePrefix\` is off: no page is built per language. Turn it on, \`sinter({ localePrefix: true })\`.`);
+      if (declared && declared.list.length > 1 && !options.localePrefix) config.logger.warn(`sinter: the content module declares languages (${declared.list.join(', ')}), and \`localePrefix\` is off: no page is built per language. Turn it on, \`sinter({ localePrefix: true })\`.`);
       if (options.localePrefix) {
         if (!declared) throw new Error('sinter({ localePrefix }): the site has no languages. Export them from the content module (src/sinter.content.ts): `export const locales = languages({ base: \'en\', list: [\'en\', \'de\'] })` from `@tiaforge-ui/sinter/content`, or from an inlang project, `languages(({ root }) => inlangLocales(\'project.inlang\', root))` from `@tiaforge-ui/sinter/messages/content`');
         locales = {

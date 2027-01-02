@@ -15,6 +15,8 @@ import { writeComponentTypes } from './components-build.js';
 import { componentHtml, findComponents } from './component-files.js';
 import { inlineScripts } from './compiler/components.js';
 import { typeExports } from './check/index.js';
+import { writeNamespaceTypes } from './content-node.js';
+import { ownMessagesType } from './library-messages.js';
 import { librariesOf, libraries as findLibraries, libraryOf, modulesDir, ownLibrary, type Library } from './libraries.js';
 import { appModule, isSelfReference, resolveImport, setAppAliases } from './fold-check.js';
 
@@ -311,6 +313,9 @@ export function project(root: string, options: ProjectOptions = {}): Project {
     try { exported = typeExports(readFileSync(file, 'utf8')); } catch { /* unreadable: reported by the check */ }
     if (exported.includes('Slot')) diagnostics.push({ severity: 'error', code: 'SN331', message: 'the types module exports a type named `Slot`, which is sinter\'s: `Slot<T>` in a component\'s props declares a slot that passes `T` to its fill', file, line: 1, col: 1, hint: 'rename the type (`TimeSlot`, `SlotInfo`)' });
   }
+  // a library's own repository: its messages' types, for the `m` its modules import
+  const self = libs.libraries.find((l) => l.dir === root), words = self && ownMessagesType(self);
+  if (words) writeNamespaceTypes(join(self!.folder, 'x'), { namespaces: new Map([['m', words]]) });
   return {
     root, helpers, helpersFile, contentFile: contentRel ? resolve(root, contentRel) : null, actions, actionsFile, readFile, listFiles, openapi, apis, diagnostics, complexity: complexityOf(options.complexity), expansionLimit: expansionLimitOf(options.expansionLimit), explainWrites: explainWritesOf(options.explainWrites), 
     isStatic: staticPages(root, options.static).has, swap: !!options.swap,

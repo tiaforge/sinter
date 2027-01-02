@@ -15,6 +15,12 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ## Unreleased
 
+### Added
+
+- Component libraries can ship their words in several languages: `messages/<language>.json` in the library's folder, called as
+  `m.<prefix>.…` in its markup and modules. Pages show them in their own language, and an app changes a word or adds a language
+  in its own message files, under the library's prefix ([words](docs/libraries.md#words)).
+
 ### Changed
 
 - A write waits for its answer instead of failing after 30 seconds, since giving up on it did not stop the server. Requests that
@@ -23,6 +29,8 @@ How to write an entry (from 0.21.0 on; older sections keep their own form):
 
 ### Fixed
 
+- With `languages(({ root }) => …)`, a collection or `inlang()` loaded `per` the languages gets `ctx.locale`: it was missing, so
+  every language had the base language's texts.
 - `ctx.request` sends a `File` or `Blob` body as it is, with its type as the `Content-Type` and without a time limit, as a
   `FormData` body. It was sent as the JSON text `{}` ([uploads](docs/actions.md#uploads)).
 - A build whose helpers import each other no longer runs its check of them (`SN534`) out of memory, which took half a minute or

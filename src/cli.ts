@@ -65,7 +65,7 @@ async function main(argv: string[]): Promise<number> {
   // snapshot's; typed from the content module (and the content namespaces' ids, so a page's calls are checked as the
   // build checks them)
   const locale = checkLocale(root, options as ProjectOptions & { localePrefix?: boolean });
-  const { snap, helpers, content: contentOpts } = snapshotOptions(root, p.contentFile, p.helpers);
+  const { snap, helpers, content: contentOpts } = snapshotOptions(root, p.contentFile, p.helpers, p.libraries);
   if (p.contentFile && !snap) console.error('sinter check: the content module\'s collections have no snapshot yet (vite build or vite dev writes one): what pages read of them is typed, not checked against their values');
   else if (snap?.stale) console.error('sinter check: the content module changed since the collections\' snapshot (vite build or vite dev writes a new one): their values may be out of date');
   // the helpers module in Node, as the build loads it: what folds, and so SN322, agrees with the build

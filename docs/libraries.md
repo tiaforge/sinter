@@ -70,6 +70,20 @@ events and fills as for the app's own:
   export type { Item } from '@acme/ui';
   ```
 
+- **Words.** A library that ships [messages](#words) speaks the page's language by itself: the app passes nothing.
+  To change a word, or to add a language the library lacks, write it in the app's own message files, under the
+  library's prefix:
+
+  ```json
+  { "ui": { "tree": { "expand": "Open {name}" } } }
+  ```
+
+  For each language of a page's chain the app's text comes first, then the library's; what none of them has is the
+  library's base language's, and reported at build like a missing message of the app's (`SN522`). A word the library
+  does not have, or a placeholder it gives no value for, fails the build. A group of the app's own messages cannot
+  have the prefix of such a library as its name, and the app's helpers module no namespace `m`. An app without
+  messages gets the words too: in the library's base language, or the one it names with
+  `languages({ base: 'de', list: ['de'] })` in its content module.
 - **Styles.** A library's scoped styles are in the cascade layer `sinter-lib`, which sinter declares
   first in the page's stylesheet. The app's unlayered CSS and its own layers win over a library's
   rules without raising specificity. An app that wants the libraries elsewhere among its layers
@@ -118,6 +132,9 @@ sinter/
     ui-tree.html
     internal/            the library's own
       ui-node.html
+  messages/              its words, a file per language
+    en.json
+    de.json
   sinter.helpers.ts      helpers, re-exported by the package's entry
   sinter.types.ts        the types its components name
   index.ts               the entry: export * from './sinter.helpers.js'; export type * from './sinter.types.js'
@@ -139,12 +156,45 @@ fixtures/
   component of the library (`SN331`), and `<sn-component use>` in a component with slots or tree
   placements names its candidates by a template string or a map, which choose among the library's
   own components, internal ones included (`SN312`, `SN339`). See [tree slots](components.md#tree-slots).
+- **Words** in `messages/`, one file per language: see [below](#words).
 - **Lazy packages.** A helper module of the library that imports a package of the app's `sinter({
   lazy })` loads whole when a let first needs it, as the app's own would. The app decides what is
   lazy, not the library. Keep helpers that do not need a heavy dependency in a module that does not
   import it, and re-export both from the entry: those stay ordinary helpers, usable in any binding,
   and the heavy module is not in the page's bundle. A lazy package that only the library depends on
   (in its own `node_modules`) is resolved from the library.
+
+### Words
+
+A library's texts are [messages](messages.md), in `messages/<language>.json` in its folder, in the format of an app's
+message files (nested keys, placeholders, plurals), all in one group named after the library's prefix:
+
+```json
+{ "ui": { "tree": { "expand": "Expand {name}", "moved": "{name} moved to {place}" } } }
+```
+
+Its markup and its modules (component scripts, helpers) call them as an app calls its own, by the full name:
+
+```html
+<button data-sn-attr="{ 'aria-label': m.ui.tree.expand({ name: item.label }) }"></button>
+```
+
+```ts
+import { m } from '@tiaforge-ui/sinter/messages';
+this.state.status = m.ui.tree.moved({ name, place });
+```
+
+They join the app's messages at build, so each page has its own language's texts, and only the ones it calls. The
+rules for [`m` in app code](messages.md) hold: `m.key` only, never `m[key]` or `m` passed on.
+
+- **The base language** is `en.json`, or the first file when there is none. It holds every message: another language's
+  file may leave some out, and may not have one the base lacks (`SN337`).
+- **An id is public.** Apps write texts under it, so renaming one, or a placeholder, breaks their build.
+- **Words about one use** (what this list is called) are props, as before: a message is the same text everywhere.
+- **Types.** `sinter check` in the library's repository writes `sinter/sinter.namespaces.d.ts`, which types `m` in its
+  modules; git-ignore it and leave it out of the package. An app's own generated file has the libraries' messages.
+- **In page tests** ([testing](testing.md)) the library's file goes in with the app's messages:
+  `render(page, { components, messages: { en: { ...en, ...uiEn } } })`.
 
 ### Checking a library
 
@@ -170,6 +220,6 @@ export * as ui from '@acme/ui';
 
 | Code | When |
 | --- | --- |
-| `SN337` (`invalid-library`) | A package in `libraries` is not installed, has no `"sinter"` field or folder with `components/`, has a component both public and internal, or names its components with more than one prefix; two libraries share a prefix, or an app component has a library's prefix |
+| `SN337` (`invalid-library`) | A package in `libraries` is not installed, has no `"sinter"` field or folder with `components/`, has a component both public and internal, or names its components with more than one prefix; its message files are not valid, or have an id outside the prefix or one the base language lacks; two libraries share a prefix, or an app component has a library's prefix |
 | `SN339` (`library-component`) | The app uses an internal component, a tag with a library's prefix names none of its components, or a `<sn-component use>` map in a library names a component outside it |
 | `SN537` (`library-version`, warning) | sinter's version is outside a library's `peerDependencies` range, or the library lists none |

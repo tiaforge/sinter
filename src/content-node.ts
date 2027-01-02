@@ -8,6 +8,8 @@ import { dirname, join, relative, sep } from 'node:path';
 import { checkLanguages, isCollection, type Collection, type CollectionContext, type Languages } from './content.js';
 import { fileEntry, filePath } from './compiler/files.js';
 import { importModule, type LoadOptions } from './helpers-node.js';
+import { checkedLibraryMessages } from './library-messages.js';
+import type { Library } from './libraries.js';
 
 /** what a build's compiles read: each collection's list and key, by its export's name */
 export type Collections = Map<string, { key: string; value: readonly unknown[] }>;
@@ -143,7 +145,7 @@ export async function loadContent(o: ContentOptions): Promise<LoadedContent> {
             get: (other) => run(other as Collection, [name], undefined) as never,
             env: o.env, command: o.command, root: o.root,
             // a `languages()` list among `per`: its entry's tag is the run's language
-            locale: lists.map((l, j) => (l.c.languages ? (at[j] as { tag: string }).tag : undefined)).find(Boolean),
+            locale: lists.map((l, j) => (l.c.languages || l.c.languagesOf ? (at[j] as { tag: string }).tag : undefined)).find(Boolean),
             value: ((x: Collection) => { const j = lists.findIndex((l) => l.c === x); return j < 0 ? undefined : at[j]; }) as CollectionContext['value'],
           };
           values.set(lists.map((l, j) => String((at[j] as Record<string, unknown>)?.[l.key])).join('\0'), checked(await c.load(ctx), name, c.key));
@@ -259,7 +261,7 @@ export function writeSnapshot(root: string, file: string, c: LoadedContent, base
  * next to the content module as `sinter.namespaces.d.ts` when a namespace has both a `module` and `types`: each fills
  * its module's `Entries` interface. Rewritten on every load that worked, so it can be git-ignored.
  */
-export function writeNamespaceTypes(file: string, c: LoadedContent): void {
+export function writeNamespaceTypes(file: string, c: Pick<LoadedContent, 'namespaces'>): void {
   const typed = [...(c.namespaces ?? new Map()).values()].filter((d) => d.module && d.type).sort((a, b) => a.name.localeCompare(b.name));
   const out = join(dirname(file), 'sinter.namespaces.d.ts');
   if (!typed.length) return;
@@ -301,13 +303,14 @@ export function snapshotLanguages(root: string): Languages | null {
 
 /**
  * What a compile that runs no loaders (`sinter check`, the editor) takes from the build's snapshot: the collections, the
- * content namespaces' ids (the helpers with them) and the content module, for its types. `snap`: the snapshot read.
+ * content namespaces' ids (the helpers with them) and the content module, for its types; the libraries' messages from
+ * their files. `snap`: the snapshot read.
  */
-export function snapshotOptions<H extends { namespaces: Record<string, { module: string; members: string[] }> }>(root: string, contentFile: string | null, helpers: H) {
-  if (!contentFile) return { snap: null, helpers, content: {} };
-  const snap = readSnapshot(root, contentFile);
-  const ns = snap ? snapshotNamespaces(root, helpers) : { helpers };
-  return { snap, helpers: ns.helpers, content: { contentModule: contentFile, ...(snap ? { collections: snap.collections } : {}), ...(ns.contentNs ? { contentNs: ns.contentNs } : {}) } };
+export function snapshotOptions<H extends { namespaces: Record<string, { module: string; members: string[] }> }>(root: string, contentFile: string | null, helpers: H, libraries: readonly Library[]) {
+  const snap = contentFile ? readSnapshot(root, contentFile) : null;
+  const own = snap ? snapshotNamespaces(root, helpers) : { helpers };
+  const ns = checkedLibraryMessages(libraries, own.helpers, own.contentNs);
+  return { snap, helpers: ns.helpers, content: { ...(contentFile ? { contentModule: contentFile } : {}), ...(snap ? { collections: snap.collections } : {}), ...(ns.contentNs ? { contentNs: ns.contentNs } : {}) } };
 }
 
 /** The last snapshot, and whether the content module changed since (`stale`), or null when there is none. */
